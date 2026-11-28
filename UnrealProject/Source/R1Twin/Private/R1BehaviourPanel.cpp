@@ -4,6 +4,7 @@
 #include "R1PanelStyle.h"
 #include "R1Showcase.h"
 #include "R1SkillBrain.h"
+#include "R1UniteBrain.h"
 #include "R1WalkCourse.h"
 #include "R1FollowCamera.h"
 #include "R1MotorAudio.h"
@@ -740,6 +741,25 @@ void AR1BehaviourPanel::DrawTabStrip(float X0, float X, float Inner, float Panel
 		Y += 36.f;
 	}
 	DrawLine(TEXT("Pick a behaviour and press Play. Nothing physical moves."), X, Y, DimCol, 0.8f);
+	// full-body UNITE brain (R1UniteBrain.h, -R1UniteBrain=<onnx>): what runs, or why it was refused (R14/R41)
+	for (TObjectIterator<UR1UniteBrainComponent> It; It; ++It)
+	{
+		const UR1UniteBrainComponent* U = *It;
+		if (!U || U->GetWorld() != GetWorld() || !U->IsConfigured()) continue;
+		const R1Unite::FStatus& S = U->GetStatus();
+		if (S.bOverride)
+			DrawLine(TEXT("SIM-ONLY OVERRIDE (-R1AllowNonPortable): foreign NON-PORTABLE brain. Never for the robot."), X, Y, StopCol, 0.8f);
+		DrawLine(FString::Printf(TEXT("UNITE brain  %s"), *S.Summary()).Left(110), X, Y, S.bAccepted ? TextCol : StopCol, 0.8f);
+		if (U->IsRunning())
+		{
+			const FVector C = U->GetCommand();
+			DrawLine(FString::Printf(TEXT("  off the stand: pelvis %.2f m, falls %d, %d steps, %.0f us | cmd %+.2f %+.2f %+.2f (WASD/QE, Shift)"),
+				U->GetPelvisZ(), U->GetFalls(), U->GetSteps(), U->GetInferenceUs(), C.X, C.Y, C.Z), X, Y, DimCol, 0.78f);
+		}
+		for (int32 i = 0; i < FMath::Min(S.Problems.Num(), 2); ++i) DrawLine(TEXT("  refused: ") + S.Problems[i].Left(100), X, Y, StopCol, 0.78f);
+		for (int32 i = 0; i < FMath::Min(S.NotPortable.Num(), 2); ++i) DrawLine(TEXT("  not portable: ") + S.NotPortable[i].Left(96), X, Y, WarnCol, 0.78f);
+		break;
+	}
 	DrawRect(DividerCol, X0, Y + 2.f, PanelW, 1.f);
 	Y += 8.f;
 }

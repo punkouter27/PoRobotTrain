@@ -1,5 +1,6 @@
 // Written for UE 5.7; NOT YET COMPILED (see docs/ue5_setup.md).
 #include "R1TwinGameMode.h"
+#include "R1UniteBrain.h"
 #include "R1Twin.h"
 #include "R1FollowCamera.h"
 #include "R1BehaviourPanel.h"
@@ -178,5 +179,10 @@ void AR1TwinGameMode::SpawnSkillBrain()
 	SkillBrain->ArticulationActorTag = ArticulationActorTag;
 	Host->AddInstanceComponent(SkillBrain);
 	SkillBrain->RegisterComponent();
+	// full-body UNITE brains (131 -> 28, e.g. from PoBoxUnreal): idle until -R1UniteBrain=<onnx> or the panel starts one
+	UR1UniteBrainComponent* Unite = NewObject<UR1UniteBrainComponent>(Host, TEXT("UniteBrain"));
+	Unite->ArticulationActorTag = ArticulationActorTag;
+	Host->AddInstanceComponent(Unite);
+	Unite->RegisterComponent();
 	UE_LOG(LogR1Twin, Log, TEXT("R1TwinGameMode: scenario lab brain spawned (skills load on BeginPlay)."));
 }
