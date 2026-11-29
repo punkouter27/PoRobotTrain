@@ -1,4 +1,5 @@
 .venv/
+.venv-train/
 external/
 logs/
 datasets/
