@@ -10,7 +10,7 @@
   "timestep": 0.005,
   "mujoco": "4.0.0",
   "hashes": {
-    "morphology_sha256": "011b3ffb8e776ff96716dac2080c6a1b7201e90cccff411d3ade03810d23992c",
+    "morphology_sha256": "b49bb36630232e25eebfd43e76bfb3f81b9d738fbd7f0bc7e48e4eb105a13ca3",
     "interface_sha256": "94377ebae772ff6ce29d36bfbd90a71c86ffaba5cbc88a2639ac0bf3332650e9",
     "physics_sha256": "7072afd507e5c21da2ac81a72a2bf7fba5bd8f3b9130ae23f14c0c9b58df9c4a",
     "interface_sha256_16": "94377ebae772ff6c"
@@ -50,5 +50,5 @@
     "policy_rate_hz": 50.0,
     "num_slots": 31
   },
-  "pinned_at": "2026-11-28T15:39:08Z"
+  "pinned_at": "2026-11-28T19:13:27Z"
 }
