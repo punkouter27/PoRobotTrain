@@ -27,6 +27,8 @@ def push(skill_id: str) -> None:
     remote = f"{ROBOT_DIR}/{SKILLS_SUBDIR}/{skill_id}"
     subprocess.run(["ssh", *SSH_OPTS, ROBOT, f"mkdir -p {remote}"], check=True, timeout=20)
     files = [f"{st['dir']}/policy.onnx", f"{st['dir']}/deploy.yaml"]
+    if (Path(st["dir"]) / "policy.json").exists():  # UNITE sidecar (R10): the onnx never travels without it
+        files.append(f"{st['dir']}/policy.json")
     subprocess.run(["scp", "-q", *SSH_OPTS, *files, f"{ROBOT}:{remote}/"], check=True, timeout=60)
     import yaml
 

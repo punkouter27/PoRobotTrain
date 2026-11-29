@@ -131,7 +131,20 @@ namespace
 			for (float R : RawRoles) S.RoleIndices.Add(static_cast<int32>(R));
 		}
 		S.bUnitePortable = (S.NumObs == R1Skills::UniteNumObs && S.NumActions == R1Skills::UniteNumAct);
-		if (S.bUnitePortable && S.RoleIndices.Num() != K)
+		FString Interface;
+		const TSharedPtr<FJsonObject>* UniteTable = nullptr;
+		if (S.bUnitePortable && J->TryGetStringField(TEXT("interface"), Interface) && Interface == TEXT("unite")
+			&& J->TryGetObjectField(TEXT("unite"), UniteTable) && UniteTable && UniteTable->IsValid())
+		{
+			S.bUniteContract = true;
+			J->TryGetStringField(TEXT("interface_sha256"), S.UniteInterfaceSha);
+			if (S.RoleIndices.Num() != K)
+			{
+				S.Reason = TEXT("UNITE deploy.json has no role_indices for its joints");
+				return true;
+			}
+		}
+		if (S.bUnitePortable && !S.bUniteContract && S.RoleIndices.Num() != K)   // grandfathered 526e01aa layout
 		{
 			S.RoleIndices.Reset();
 			for (const FName& N : S.Joints)

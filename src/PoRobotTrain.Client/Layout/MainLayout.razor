@@ -86,11 +86,29 @@
         Ui.Changed += OnChanged;
         Nav.LocationChanged += OnLocation;
         await Ui.InitAsync();
+        GuardStep();
+    }
+
+    /// <summary>Each load starts at step 1: a step page (or the Library) whose earlier steps are not done this visit
+    /// sends you back to step 1, also for bookmarks and typed URLs.</summary>
+    private void GuardStep()
+    {
+        var page = Page;
+        var locked = page == "library" ? !Ui.StepDone(1)
+            : page.StartsWith("step/", StringComparison.Ordinal) && int.TryParse(page[5..], out var n) && !Ui.StepUnlocked(n);
+        if (locked)
+        {
+            Nav.NavigateTo("/step/1", replace: true);
+        }
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+    private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        GuardStep();
+        InvokeAsync(StateHasChanged);
+    }
 
     protected override void OnParametersSet() => _errorBoundary?.Recover();
 

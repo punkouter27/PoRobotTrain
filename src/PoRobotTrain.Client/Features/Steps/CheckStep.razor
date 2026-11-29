@@ -62,11 +62,14 @@
         @if (Ui.ConnectionKnown)
         {
             <span class="ok">@(Ui.RealConnected ? "Both robots are ready." : "Virtual robot ready; the real robot is not connected (you can still practise every step).")</span>
-            <a class="po-btn po-btn--blue step-next" href="/step/2">Next: step 2, coded moves →</a>
+            <a class="po-btn po-btn--blue step-next" href="/step/2">Next: step 2, coded moves (optional) →</a>
+            <a class="po-btn po-btn--blue-soft step-next" href="/step/3">Skip to step 3, train skills →</a>
         }
         else
         {
-            <span class="po-muted">Step 2 opens once the real robot's connection is known.</span>
+            <span class="po-muted">@(Ui.Online
+                ? "Looking for the real robot… Step 2 opens as soon as it is found or known to be absent (you can practise without it)."
+                : "Start the behaviour service first (see above). It finds out whether the real robot is connected; step 2 opens either way.")</span>
         }
     </section>
     @if (!string.IsNullOrEmpty(_toast))

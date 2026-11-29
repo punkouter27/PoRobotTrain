@@ -10,7 +10,8 @@ Contract shared by training and runtime (this module is the single source; keep 
 compatible because it runs on the R1 Jetson):
 
   joints   : the skill's ``powered`` joints, in this order (subset of head_pitch_joint, head_yaw_joint)
-  obs      : [q - default (k), dq (k), last_action (k), command (3)]           -> 3k + 3 floats
+  new brains: UNITE obs[131] -> action[28] (UniteLayout, from configs/contract.py); only command-free skills
+  legacy   : [q - default (k), dq (k), last_action (k), command (3)]           -> 3k + 3 floats (kept runnable)
   action   : target = default + action_scale * clip(a, -5, 5), clipped to the soft limits
   rate     : 50 Hz policy (POLICY_DT); the backends tick faster and hold the last target between steps
   command  : hold_centre    [0, 0, 0]
@@ -43,48 +44,181 @@ SOFT_LIMIT_FACTOR = 0.9
 NUM_CMD = 3
 SKILLS_SUBDIR = "head_skills"
 
-# UNITE cross-platform portable contract (unitree_r1_a5: 131 obs -> 28 role-ordered actions)
-UNITE_N_OBS = 131
-UNITE_N_ACT = 28
-UNITE_ROLE_INDEX = {HEAD_PITCH: 25, HEAD_YAW: 26}
-UNITE_ROLE_MASK = np.array(
-    [1.0 if i not in (13, 27) else 0.0 for i in range(UNITE_N_ACT)],
-    dtype=np.float32,
+# ----------------------------------------------------------------------------- UNITE role-ordered interface
+# Every head skill trained here is a UNITE brain (PoPunkouterSoftware/docs/unite/RULES.md R6-R9): obs[131] -> action[28],
+# role-ordered, exactly the pinned contract's slot table. Nothing is hand-copied: UniteLayout.from_contract() reads
+# RobotControl/configs/contract.py at training time, and the same table is written into deploy.yaml ("unite") so the
+# robot (no contract file on the Jetson) and Unreal pack the observation from the policy's own folder.
+#
+# Head skills run on the stand, so the skill takes no command: velocity_commands = 0 and gait_phase = 0 (the contract's
+# rule for |command| < 0.1). That is why only command-free skills (Hold Centre, taught poses) are UNITE-trainable: the
+# contract has no slot for a Look At target or a nod/shake/glance phase (UNITE_TRAINABLE / unite_why_not).
+UNITE_SLOTS = (
+    "joint_pos_rel",
+    "joint_vel",
+    "prev_action",
+    "base_ang_vel",
+    "projected_gravity",
+    "velocity_commands",
+    "gait_phase",
+    "role_mask",
+    "morphology_onehot",
 )
 
 
-def pack_unite_obs(
-    powered: Sequence[str],
-    q_rel: np.ndarray,
-    dq: np.ndarray,
-    last_action: np.ndarray,
-    cmd: np.ndarray,
-) -> np.ndarray:
-    """Pack head-skill observations into the canonical UNITE 131-dim role-ordered vector."""
-    q_rel = np.asarray(q_rel, dtype=np.float32)
-    batched = q_rel.ndim == 2
-    n = q_rel.shape[0] if batched else 1
-    q2 = q_rel if batched else q_rel[None, :]
-    dq2 = np.asarray(dq, dtype=np.float32).reshape(n, -1)
-    la2 = np.asarray(last_action, dtype=np.float32).reshape(n, -1)
-    c2 = np.asarray(cmd, dtype=np.float32).reshape(n, -1)
-    obs = np.zeros((n, UNITE_N_OBS), dtype=np.float32)
-    obs[:, 8] = -1.0  # projected_gravity = [0, 0, -1] upright on stand
+class UniteLayout:
+    """The contract's 131/28 interface as plain numbers (numpy only, Python 3.8: it also runs on the Jetson).
+
+    ``pack`` follows ``contract.observation.slots[*].rule`` (RobotControl/execution/role_interface.py RoleObs is the
+    reference; tests/test_unite_head_skill.py checks the two agree on the contract goldens' layout)."""
+
+    def __init__(self, table: dict):
+        self.table = dict(table)
+        self.n_obs = int(table["n_obs"])
+        self.n_action = int(table["n_action"])
+        self.roles = list(table["roles"])
+        self.mask = np.asarray(table["role_mask"], dtype=np.float32)
+        self.role_joint = list(table["role_joint"])  # joint name per role, None when the creature has no joint there
+        self.role_default = np.asarray(table["role_default"], dtype=np.float64)
+        self.onehot = np.zeros(int(table["onehot_size"]), dtype=np.float32)
+        mid = int(table["morphology_id"])
+        if 0 <= mid < self.onehot.shape[0]:
+            self.onehot[mid] = 1.0
+        self.slots = {k: (int(v[0]), int(v[1]), float(v[2])) for k, v in table["slots"].items()}
+        self.action_clip = (float(table["action_clip"][0]), float(table["action_clip"][1]))
+        self.interface_sha256 = str(table.get("interface_sha256", ""))
+        missing = [s for s in UNITE_SLOTS if s not in self.slots]
+        if missing or len(self.roles) != self.n_action or self.mask.shape[0] != self.n_action:
+            raise ValueError(f"UNITE table is incomplete (missing slots {missing}, {len(self.roles)} roles)")
+        if sum(v[1] for v in self.slots.values()) != self.n_obs:
+            raise ValueError("UNITE slot sizes do not add up to n_obs")
+
+    @classmethod
+    def from_contract(cls) -> UniteLayout:
+        """The pinned contract (needs the full contract.json from PoPunkouterSoftware/docs/unite: training only)."""
+        from ..configs import contract as C
+
+        c = C.load()
+        if not c.has_full:
+            raise C.ContractMismatch(
+                "the full UNITE contract is not on this machine (PoPunkouterSoftware/docs/unite); a UNITE brain "
+                "cannot be trained from the lock alone"
+            )
+        f = c.full
+        roles = list(f["roles"]["canonical_order"])
+        role_joint = [None] * len(roles)
+        role_default = [0.0] * len(roles)
+        for j in f["morphology"]["joints"]:
+            r = j.get("role")
+            if r in roles:
+                role_joint[roles.index(r)] = j["name"]
+                role_default[roles.index(r)] = float(j.get("default") or 0.0)
+        return cls(
+            {
+                "creature": c.creature,
+                "interface_sha256": c.hashes["interface_sha256"],
+                "n_obs": c.n_obs,
+                "n_action": c.n_action,
+                "roles": roles,
+                "role_mask": [int(m) for m in f["roles"]["mask"]],
+                "role_joint": role_joint,
+                "role_default": role_default,
+                "morphology_id": int(f["roles"].get("morphology_id", 0)),
+                "onehot_size": int(f["roles"].get("morphology_onehot_size", 8)),
+                "slots": {
+                    s["name"]: [int(s["start"]), int(s["size"]), float(s["scale"])] for s in f["observation"]["slots"]
+                },
+                "action_clip": [float(x) for x in f["action"].get("clip", [-ACTION_CLIP, ACTION_CLIP])],
+            }
+        )
+
+    def role_of(self, joint: str) -> int:
+        return self.role_joint.index(joint)
+
+    def joint_cols(self, names: Sequence[str]) -> np.ndarray:
+        """For each role, its column in ``names`` (joint-map order), or -1."""
+        idx = {n: i for i, n in enumerate(names)}
+        return np.array(
+            [idx.get(j, -1) if (j is not None and self.mask[r] > 0) else -1 for r, j in enumerate(self.role_joint)]
+        )
+
+    def pack(
+        self,
+        q_role: np.ndarray,
+        dq_role: np.ndarray,
+        prev_action: np.ndarray,
+        gyro: Optional[np.ndarray] = None,
+        gravity: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """(n, 28) absolute joint angles / velocities in role order (anything for unmapped roles), the raw previous
+        policy output (n, 28), the pelvis gyro (n, 3, body frame) and projected gravity (n, 3) -> (n, 131) float32.
+
+        On the stand the pelvis is held: gyro 0 and gravity (0, 0, -1) are the defaults. No command on the stand:
+        velocity_commands and gait_phase are 0."""
+        q_role = np.atleast_2d(np.asarray(q_role, dtype=np.float64))
+        n = q_role.shape[0]
+        on = self.mask.astype(np.float64)
+        blocks = {
+            "joint_pos_rel": (q_role - self.role_default) * on,
+            "joint_vel": np.atleast_2d(np.asarray(dq_role, dtype=np.float64)) * on,
+            "prev_action": np.atleast_2d(np.asarray(prev_action, dtype=np.float64)) * on,
+            "base_ang_vel": np.zeros((n, 3)) if gyro is None else np.atleast_2d(gyro),
+            "projected_gravity": np.tile([0.0, 0.0, -1.0], (n, 1)) if gravity is None else np.atleast_2d(gravity),
+            "velocity_commands": np.zeros((n, 3)),
+            "gait_phase": np.zeros((n, 2)),
+            "role_mask": np.tile(self.mask, (n, 1)),
+            "morphology_onehot": np.tile(self.onehot, (n, 1)),
+        }
+        obs = np.zeros((n, self.n_obs), dtype=np.float32)
+        for name, v in blocks.items():
+            start, size, scale = self.slots[name]
+            obs[:, start : start + size] = v * scale
+        return obs
+
+    def from_joint_map(self, names: Sequence[str], q_all: np.ndarray, dq_all: np.ndarray) -> tuple:
+        """(n, J) joint-map-order arrays -> (n, 28) role-order arrays (0 for unmapped roles)."""
+        cols = self.joint_cols(names)
+        q_all, dq_all = np.atleast_2d(q_all), np.atleast_2d(dq_all)
+        n = q_all.shape[0]
+        q_role, dq_role = np.tile(self.role_default, (n, 1)), np.zeros((n, self.n_action))
+        have = cols >= 0
+        q_role[:, have] = q_all[:, cols[have]]
+        dq_role[:, have] = dq_all[:, cols[have]]
+        return q_role, dq_role
+
+
+# ----------------------------------------------------------------------------- grandfathered 131/28 (retired layout)
+# Brains exported before 2026-11-29 with --portable used the RETIRED interface 526e01aa (gravity at 6..8, joints from 9,
+# command at 121). They are registered legacy in agents/registry.json (R22): kept runnable, never promoted or ported.
+# A brain uses this path only when its deploy.yaml has no "unite" table. Never train or export with it.
+LEGACY_526E01AA_N_OBS = 131
+LEGACY_526E01AA_ROLE = {HEAD_PITCH: 25, HEAD_YAW: 26}
+
+
+def pack_legacy_526e01aa_obs(powered: Sequence[str], q_rel, dq, last_action, cmd) -> np.ndarray:
+    obs = np.zeros(LEGACY_526E01AA_N_OBS, dtype=np.float32)
+    obs[8] = -1.0
     for k, j in enumerate(powered):
-        r = UNITE_ROLE_INDEX[j]
-        obs[:, 9 + r] = q2[:, k]
-        obs[:, 37 + r] = dq2[:, k]
-        obs[:, 65 + r] = la2[:, k]
-    obs[:, 93:121] = UNITE_ROLE_MASK
-    obs[:, 121 : 121 + c2.shape[1]] = c2
-    return obs if batched else obs[0]
+        r = LEGACY_526E01AA_ROLE[j]
+        obs[9 + r], obs[37 + r], obs[65 + r] = q_rel[k], dq[k], last_action[k]
+    obs[93:121] = [0.0 if i in (13, 27) else 1.0 for i in range(28)]
+    obs[121 : 121 + len(cmd)] = cmd
+    return obs
 
 
-def unpack_unite_action(powered: Sequence[str], action: np.ndarray) -> np.ndarray:
-    """Extract the powered head-joint actions from a 28-dim UNITE action vector."""
-    a = np.asarray(action, dtype=np.float64)
-    idx = [UNITE_ROLE_INDEX[j] for j in powered]
-    return a[:, idx] if a.ndim == 2 else a[idx]
+# Skills that fit the UNITE interface: they need no command input. Look At needs a target and the periodic skills a phase
+# and size, and the contract has no slot for either (velocity_commands is vx/vy/wz, gait_phase is the walk clock).
+def unite_why_not(skill_id: str) -> str:
+    """Empty when the skill can be trained as a UNITE brain, else the reason (shown in the web app)."""
+    sk = SKILLS.get(skill_id)
+    if sk is None:
+        return f"{skill_id!r} is not a head skill"
+    if sk.id == "hold_centre" or sk.pose is not None:
+        return ""
+    return (
+        f"{sk.label} needs a command (a target or a rhythm) and the UNITE R1 contract has no input for one, so it "
+        "cannot be trained as a UNITE brain yet. Its existing brain still runs (legacy)."
+    )
 
 
 @dataclass(frozen=True)
@@ -272,6 +406,13 @@ def skill_status(skill_id: str, version: Optional[int] = None) -> dict:
     return {"state": "untrained", "reason": "not trained yet", "dir": None, "metrics": {}, "trained_at": None}
 
 
+def brain_interface(folder) -> Optional[str]:
+    """ "unite" (contract 131/28 with its table), "legacy" (anything older), or None (no brain in that folder)."""
+    if not folder or not (Path(folder) / "deploy.yaml").exists():
+        return None
+    return "unite" if _load_yaml(Path(folder) / "deploy.yaml").get("unite") else "legacy"
+
+
 def load_validated(skill_id: str, version: Optional[int] = None) -> Tuple[Path, dict]:
     st = skill_status(skill_id, version)
     if st["state"] != "ready":
@@ -281,21 +422,24 @@ def load_validated(skill_id: str, version: Optional[int] = None) -> Tuple[Path, 
 
 
 class OnnxPolicy:
-    def __init__(self, path: Path, num_obs: int):
+    """A head-skill ONNX. ``unite`` (a UniteLayout) means a UNITE 131/28 brain; otherwise the legacy 3k+3 layout."""
+
+    def __init__(self, path: Path, num_obs: int, unite: Optional[UniteLayout] = None):
         import onnxruntime as ort
 
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1
         self.sess = ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
         self.inp = self.sess.get_inputs()[0].name
-        shape = self.sess.get_inputs()[0].shape
-        got = shape[-1]
-        if got not in (num_obs, UNITE_N_OBS):
-            raise RuntimeError(
-                f"{path.name} expects {got} observations, this skill builds {num_obs} (or {UNITE_N_OBS})"
-            )
+        got = self.sess.get_inputs()[0].shape[-1]
+        # a 131-wide brain without a "unite" table is the grandfathered retired layout (pack_legacy_526e01aa_obs)
+        self.legacy_526e01aa = unite is None and got == LEGACY_526E01AA_N_OBS
+        want = unite.n_obs if unite is not None else (got if self.legacy_526e01aa else num_obs)
+        if got != want:
+            raise RuntimeError(f"{path.name} expects {got} observations, this skill builds {want}")
         self.num_obs = int(got)
-        self.is_unite = self.num_obs == UNITE_N_OBS
+        self.unite = unite
+        self.is_unite = unite is not None
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
         return self.sess.run(None, {self.inp: obs.reshape(1, -1).astype(np.float32)})[0][0]
@@ -321,7 +465,14 @@ class TrainedHeadBehaviour:
         onnx_path, dep = (None, {}) if policy is not None else load_validated(sk.id, version)
         if dep and list(dep.get("joint_names", [])) != list(sk.powered):
             raise RuntimeError(f"{sk.id}: deploy.yaml joints {dep.get('joint_names')} != {list(sk.powered)}")
-        self.policy = policy if policy is not None else OnnxPolicy(onnx_path, obs_size(sk))
+        if policy is None:
+            unite = UniteLayout(dep["unite"]) if dep.get("unite") else None
+            policy = OnnxPolicy(onnx_path, obs_size(sk), unite=unite)
+        self.policy = policy
+        self.unite: Optional[UniteLayout] = getattr(policy, "unite", None)
+        if self.unite is not None:
+            self.unite_powered = [self.unite.role_of(j) for j in sk.powered]
+            self.unite_prev = np.zeros((1, self.unite.n_action))
         self.jm = joint_map
         self.amp_deg = min(float(params.amplitude_deg), sk.max_deg)
         self.size = self.amp_deg / sk.max_deg if sk.max_deg > 0 else 1.0
@@ -400,12 +551,25 @@ class TrainedHeadBehaviour:
         ph = None if self.skill.period_s <= 0 else np.array([(t / self.skill.period_s) % 1.0])
         return reference(self.skill, cmd[None, :], ph)[0]
 
-    def _policy_step(self, t: float, q: np.ndarray, dq: np.ndarray) -> None:
+    def _policy_step(self, t: float, q: np.ndarray, dq: np.ndarray, q_all=None, dq_all=None) -> None:
         self.cmd = self.command_at(t)
-        if getattr(self.policy, "is_unite", False):
-            obs = pack_unite_obs(self.skill.powered, q - self.default, dq, self.last_action, self.cmd)
+        u = self.unite
+        if u is not None:
+            # UNITE: the whole body's joints in role order (the stand holds the pelvis: gyro 0, gravity (0, 0, -1));
+            # only the skill's head roles are applied, every other role stays PD-held / unpowered as before.
+            names = list(q_all)
+            q_role, dq_role = u.from_joint_map(
+                names, np.array([q_all[n] for n in names]), np.array([dq_all[n] for n in names])
+            )
+            raw = np.asarray(self.policy(u.pack(q_role, dq_role, self.unite_prev)[0]), dtype=np.float64).reshape(-1)
+            if raw.shape[0] != u.n_action or not np.all(np.isfinite(raw)):
+                raise FloatingPointError("policy produced a non-finite or wrong-size action")
+            self.unite_prev = raw[None, :]
+            a = np.clip(raw[self.unite_powered], u.action_clip[0], u.action_clip[1])
+        elif getattr(self.policy, "legacy_526e01aa", False):
+            obs = pack_legacy_526e01aa_obs(self.skill.powered, q - self.default, dq, self.last_action, self.cmd)
             raw = np.asarray(self.policy(obs), dtype=np.float64).reshape(-1)
-            a = np.clip(unpack_unite_action(self.skill.powered, raw), -ACTION_CLIP, ACTION_CLIP)
+            a = np.clip(raw[[LEGACY_526E01AA_ROLE[j] for j in self.skill.powered]], -ACTION_CLIP, ACTION_CLIP)
         else:
             obs = np.concatenate([q - self.default, dq, self.last_action, self.cmd]).astype(np.float32)
             a = np.clip(np.asarray(self.policy(obs), dtype=np.float64).reshape(-1), -ACTION_CLIP, ACTION_CLIP)
@@ -421,7 +585,7 @@ class TrainedHeadBehaviour:
         if t + 1e-9 >= self.next_policy_t:
             if np.all(np.isfinite(qv)) and np.all(np.isfinite(dqv)):
                 try:
-                    self._policy_step(t, qv, dqv)
+                    self._policy_step(t, qv, dqv, q, dq)
                 except FloatingPointError as exc:
                     self.abort_reason = str(exc)
                     return None

@@ -59,9 +59,20 @@ class HeadSkillConfig:
     w_joint_acc: float = -1e-6
     acc_limit: float = 80.0
     w_acc_violation: float = -0.1
+    # UNITE (portable) only: the 26 non-head role outputs are asked to stay at 0 (= the role's default pose)
+    w_idle_roles: float = -0.05
+    obs_noise_gyro: float = 0.05
+    obs_noise_gravity: float = 0.02
     seed: int = 0
     portable: bool = False
     nthread: int = field(default_factory=lambda: max(1, (os.cpu_count() or 4) - 1))
+
+
+def _projected_gravity(quat_wxyz: np.ndarray) -> np.ndarray:
+    """(n, 4) body quaternion (w, x, y, z) -> (n, 3) world (0, 0, -1) expressed in the body frame (R^T g)."""
+    w, x, y, z = (quat_wxyz[:, i] for i in range(4))
+    # third row of R (world z axis in body coordinates) negated
+    return -np.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], axis=1)
 
 
 class HeadSkillEnv:
@@ -81,8 +92,17 @@ class HeadSkillEnv:
         self.k = len(self.ctrl_idx)
         self.passive_idx = np.array(jm.groups["left_leg"] + jm.groups["right_leg"])
         self.portable = bool(cfg.portable)
-        self.num_actions = hs.UNITE_N_ACT if self.portable else self.k
-        self.num_obs = hs.UNITE_N_OBS if self.portable else hs.obs_size(self.skill)
+        # UNITE: obs[131] -> action[28] from the pinned contract (behaviours/head_skills.py UniteLayout). The policy
+        # outputs all 28 roles; only the skill's head roles drive actuators, the rest are penalised toward 0 so the
+        # brain asks every other role to stay at its default in any app that applies all 28.
+        self.unite = hs.UniteLayout.from_contract() if self.portable else None
+        if self.unite is not None:
+            self.head_roles = np.array([self.unite.role_of(j) for j in self.skill.powered])
+            self.idle_roles = np.array(
+                [r for r in range(self.unite.n_action) if self.unite.mask[r] > 0 and r not in set(self.head_roles)]
+            )
+        self.num_actions = self.unite.n_action if self.portable else self.k
+        self.num_obs = self.unite.n_obs if self.portable else hs.obs_size(self.skill)
 
         self.kp_all, self.kd_all, self.effort_all = jm.kp.copy(), jm.kd.copy(), jm.effort.copy()
         self.default_all = jm.defaults.copy()
@@ -98,6 +118,9 @@ class HeadSkillEnv:
         self.q_cols = self.qpos_off + 7 + self.ctrl_idx
         self.dq_cols = self.qvel_off + 6 + self.ctrl_idx
         self.q_all_cols = self.qpos_off + 7 + np.arange(self.nu)
+        self.dq_all_cols = self.qvel_off + 6 + np.arange(self.nu)
+        self.quat_cols = self.qpos_off + 3 + np.arange(4)  # free joint (pelvis, welded to the stand) w x y z
+        self.gyro_cols = self.qvel_off + 3 + np.arange(3)  # free-joint angular velocity, body frame
         self.frc_cols = np.array(
             [
                 m.sensor_adr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SENSOR, j.replace("_joint", "") + "_frc")]
@@ -115,6 +138,7 @@ class HeadSkillEnv:
         self.ctrl = np.zeros((n, 1, self.nu))
         self.q, self.dq, self.prev_dq = np.zeros((n, k)), np.zeros((n, k)), np.zeros((n, k))
         self.last_action, self.prev_action = np.zeros((n, k)), np.zeros((n, k))
+        self.raw_action = np.zeros((n, self.num_actions))  # UNITE prev_action slot: the raw 28-wide policy output
         self.delayed_target = np.tile(self.default, (n, 1))
         self.frc = np.zeros((n, k))
         self.cmd = np.zeros((n, hs.NUM_CMD))
@@ -213,6 +237,7 @@ class HeadSkillEnv:
         self.q[ids] = self.state[ids][:, self.q_cols]
         self.dq[ids] = self.prev_dq[ids] = 0.0
         self.last_action[ids] = self.prev_action[ids] = 0.0
+        self.raw_action[ids] = 0.0
         self.delayed_target[ids] = self.default
         self.ep_step[ids] = 0
         if sk.period_s > 0:  # half the episodes start at the beginning of the cycle (like the runtime), half anywhere
@@ -227,9 +252,27 @@ class HeadSkillEnv:
         if not self._eval:
             q = q + self.rng.uniform(-self.cfg.obs_noise_pos, self.cfg.obs_noise_pos, q.shape)
             dq = dq + self.rng.uniform(-self.cfg.obs_noise_vel, self.cfg.obs_noise_vel, dq.shape)
-        if self.portable:
-            return hs.pack_unite_obs(self.skill.powered, q - self.default, dq, self.last_action, self.cmd)
+        if self.unite is not None:
+            return self._unite_obs()
         return np.concatenate([q - self.default, dq, self.last_action, self.cmd], axis=1).astype(np.float32)
+
+    def _unite_obs(self) -> np.ndarray:
+        """The contract's 131 floats from the whole body (every mapped role, not just the head), with the pelvis gyro and
+        projected gravity read from the free joint (welded to the stand, so ~0 and ~(0, 0, -1) like the runtime's)."""
+        c = self.cfg
+        q_all = self.state[:, self.q_all_cols]
+        dq_all = self.state[:, self.dq_all_cols]
+        quat = self.state[:, self.quat_cols]
+        gyro = self.state[:, self.gyro_cols]
+        if not self._eval:
+            q_all = q_all + self.rng.uniform(-c.obs_noise_pos, c.obs_noise_pos, q_all.shape)
+            dq_all = dq_all + self.rng.uniform(-c.obs_noise_vel, c.obs_noise_vel, dq_all.shape)
+            gyro = gyro + self.rng.normal(0.0, c.obs_noise_gyro, gyro.shape)
+        grav = _projected_gravity(quat)
+        if not self._eval:
+            grav = grav + self.rng.normal(0.0, c.obs_noise_gravity, grav.shape)
+        q_role, dq_role = self.unite.from_joint_map(self.jm.names, q_all, dq_all)
+        return self.unite.pack(q_role, dq_role, self.raw_action, gyro, grav)
 
     def targets_from_action(self, action: np.ndarray) -> np.ndarray:
         a = np.clip(action, -hs.ACTION_CLIP, hs.ACTION_CLIP)
@@ -238,8 +281,12 @@ class HeadSkillEnv:
     def step(self, action: np.ndarray):
         c = self.cfg
         action = np.asarray(action, dtype=np.float64)
-        if self.portable and action.shape[-1] == hs.UNITE_N_ACT:
-            action = hs.unpack_unite_action(self.skill.powered, action)
+        r_idle = np.zeros(self.n)
+        if self.unite is not None:
+            self.raw_action[:] = action
+            lo, hi = self.unite.action_clip
+            r_idle = c.w_idle_roles * np.sum(np.clip(action[:, self.idle_roles], lo, hi) ** 2, axis=1)
+            action = action[:, self.head_roles]
         ref = self.reference()  # what this step's observation asked for
         self.prev_action[:] = self.last_action
         self.last_action[:] = action
@@ -278,7 +325,7 @@ class HeadSkillEnv:
         r_lim = c.w_limits * np.sum(over, axis=1)
         r_tau = pen["pen_torque_sq"]
         r_accv = c.w_acc_violation * np.sum(np.abs(acc) > c.acc_limit, axis=1)
-        reward = r_track + r_fine + r_rate + r_vel + r_acc + r_lim + r_tau + r_accv
+        reward = r_track + r_fine + r_rate + r_vel + r_acc + r_lim + r_tau + r_accv + r_idle
 
         self.ep_step += 1
         self.cmd_timer -= hs.POLICY_DT
@@ -293,6 +340,7 @@ class HeadSkillEnv:
             "max_acc": float(np.abs(acc).max()),
             "r_track": float((r_track + r_fine).mean()),
             "max_frc": float(np.abs(self.frc).max()),
+            "pen_idle_roles": float(r_idle.mean()),
             **{k: float(v.mean()) for k, v in pen.items()},
         }
         obs = self.get_obs()

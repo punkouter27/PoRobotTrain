@@ -14,12 +14,12 @@
             @if (unlocked)
             {
                 <a href="@route" aria-current="@(here ? "step" : null)">
-                    <span class="stepnav__n">@(Ui.StepDone(n) && !here ? "✓" : n.ToString())</span>@title
+                    <span class="stepnav__n">@(Ui.StepDone(n) && !here ? "✓" : n.ToString())</span>@title@(UiState.IsOptional(n) && !Ui.StepDone(n) ? " (optional)" : string.Empty)
                 </a>
             }
             else
             {
-                <span title="Finish step @(n - 1) first" aria-disabled="true"><span class="stepnav__n">@n</span>@title</span>
+                <span title="Finish the earlier steps first" aria-disabled="true"><span class="stepnav__n">@n</span>@title</span>
             }
         </li>
     }

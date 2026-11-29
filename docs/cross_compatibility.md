@@ -82,10 +82,35 @@ The v2 head skills are the right shape but the **wrong layout**. They were expor
 against the retired `GLOBAL/rl_training/standards/unite` contract (`526e01aa`: root velocity 0..2,
 gravity 6..8, joints from 9). The lock was re-pinned on 2026-11-28 to
 `PoPunkouterSoftware/docs/unite` (`94377eba`: joints from 0). The registry detects this by the
-`interface_sha256` in each `policy.unite.json`, not by shape. They keep running on the robot through
-`behaviours/head_skills.pack_unite_obs`, which still writes the old layout. `train_head_skill --portable`
-is disabled until that packer is rebuilt on `execution/role_interface.py`. A same-shape export from the
-old packer would pass the shape-only guard while meaning something else.
+`interface_sha256` in each `policy.unite.json`, not by shape. They keep running (robot, virtual robot,
+Unreal) through `behaviours/head_skills.pack_legacy_526e01aa_obs`, used only for a 131-wide brain whose
+`deploy.yaml` has no `unite` table. Nothing new is ever exported with it.
+
+### Head skills are trained as UNITE brains (2026-11-29)
+
+`train_head_skill` (the web app's Train button) trains **only** UNITE brains:
+
+- obs[131] → action[28] built by `behaviours/head_skills.UniteLayout`, whose slot table comes from
+  `configs/contract.py` and is checked against `RoleObs` in `tests/test_unite_head_skill.py` (R6–R8, R12);
+- plain MLP, no normaliser in the graph (R9); one R24 line naming the contract and interface hash;
+- the export ends in `policy_guard.check(strict=True, write_sidecar=True)`, so anything that is not the
+  contract's 131/28 aborts, and `policy.json` (the R10 sidecar) is written beside `policy.onnx` (R11);
+- `deploy.yaml` / `deploy.json` carry the contract table (`unite`) and the head `role_indices`, so the Jetson
+  (no contract file) and Unreal's skill lab build the same 131 floats (Unreal through `R1Unite::BuildObs`,
+  refusing a brain whose `interface_sha256` differs from `UniteRuntime.json`, R14);
+- the policy outputs all 28 roles; only the head roles drive motors, and the other 26 are trained toward 0
+  (`w_idle_roles`), checked by validation, so an app that applies all 28 holds the body at its default pose.
+
+Only command-free skills fit: Hold Centre and taught poses. Look At needs a target and Nod / Shake / Glance
+need a phase and size; the contract has no slot for either (`velocity_commands` is vx/vy/wz, `gait_phase`
+is the walk clock), so Train refuses them (`head_skills.unite_why_not`). Their existing brains stay
+runnable as legacy. Making them UNITE needs a skill-command slot in the contract: a `roles_version` /
+interface bump in `PoPunkouterSoftware/docs/unite`, which is a fleet-wide retrain (R5, R27).
+
+These brains have no `<policy>.training.json` card (the R35–R40 standard is written for locomotion), so the
+sidecar records `portable: false`. They load in any app by interface hash (R13), and this repo's own loaders
+accept them; an app that demands `--require-portable` refuses them until a card standard for stand skills
+exists.
 
 ## 5. `RobotControl/execution/role_interface.py` — the runtime that consumes the interface
 

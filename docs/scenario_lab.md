@@ -24,7 +24,7 @@ the **Walk (sim)** tab needs the behaviour service (`python -m robotcontrol.beha
 | Section | What it does |
 |---|---|
 | **Brain** | One button per trained skill (Hold Centre, Look At, Nod Yes, Shake No, Glance Around). A skill that has not passed its validation gate is locked; click it to see why. Pick the size (10 / 20 / 30°) and run length (6 / 12 / 30 s), then **Play**. **Reload** picks up a skill you just trained in the web app. |
-| **Place** | Where the virtual robot lives: **In a room** (an empty room around the stand) or **Outside (concrete)** (an open area with a concrete floor and expansion joints every 4 m). The robot stays on its stand in both, because the stand holds it up in the physics. Only the surroundings change, they are visual only, and the app remembers your pick. |
+| **Place** | Where the virtual robot lives: **In a room** (an empty room around the stand) or **Outside (concrete)** (an open area with a concrete floor and expansion joints every 4 m). The robot lies on its back on the floor in both (see "Off the stand" below). Only the surroundings change, they are visual only, and the app remembers your pick. |
 | **Target** | The orange ball that **Look At** follows. *Script* repeats the web app's demo sequence. *Manual*: the arrow keys or the Left / Right / Up / Down buttons move it. *Orbit* traces a figure-8 in front of the robot. A ball outside the trained reach (±40° yaw, ±20° pitch, capped by the size) is clamped, and the result card says so. |
 | **Disturb** | **Push** the head (a real MuJoCo force on `head_yaw_link`, stronger than the 0.86 Nm yaw motor). Add 20–80 ms of **delay** and 0.5–2° of joint-angle **noise**, or weaken the head **motors** to 75 / 50 %. These test whether the brain copes. |
 | **Timeline** | Chain skills into a scene: **+ Add current** appends the selected skill, size and length. **Play timeline** runs the steps in order, and **Loop** repeats them. |
@@ -84,7 +84,22 @@ reloads the skills (picking up a just-trained or rolled-back version), switches 
 While a Python client drives URLab, the lab lets go of the actuators and waits. That covers the web app's twin
 preview with *Twin engine: Unreal*, the live mirror of a real run, and the walk sandbox.
 
-## The stand
+## Off the stand: flat on its back (2026-11-29)
+
+The lab plays behaviours **off the stand**. When the lab starts, and again at every **Play** and **Play timeline**,
+the virtual robot is put flat on its back on the floor: the stand weld is switched off, the drawn stand is hidden,
+and the pelvis is placed at the settled supine pose (3.7 cm up, chest up, tilted about 12 deg by the back pack;
+measured in MuJoCo with `scene_stand.xml`, weld off, 4 s drop). The legs stay passive and the waist and arms are held
+at the stand pose, as before. The camera orbits the robot on the floor.
+
+When a Python client takes over (the web app's virtual-robot preview with *Twin engine: Unreal*, the live mirror,
+the walk sandbox), the lab switches the stand weld back on, because those are stand runs.
+
+The head brains were trained on the stand. Lying down changes the load on the neck, which is the point of the test;
+their observation still gets the runtime's nominal upright gravity, as on the real robot's stand runner.
+Code: `FR1UrlabBridge::SetFreeOnFloor` (`R1ArticulationBridge.cpp`), `UR1SkillBrainComponent::LieOnBack` (`R1SkillBrain.cpp`).
+
+## The stand (web app runs and training)
 
 The virtual robot hangs on the R1 EDU stand the way the real one does: two posts and a crossbar behind the robot
 at mid-back height, an arm forward, and a hook that latches onto the back pack where the Jetson sits. Nothing is at

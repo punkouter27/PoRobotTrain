@@ -1,6 +1,8 @@
 #include "R1SkillBrain.h"
 #include "R1Twin.h"
 #include "R1Showcase.h"
+#include "R1FollowCamera.h"
+#include "EngineUtils.h"
 #include "MjUeConvert.h"
 
 #include "NNE.h"
@@ -292,8 +294,32 @@ bool UR1SkillBrainComponent::Play(int32 SkillIndex, float InSizeDeg, float Durat
 		return false;
 	}
 	TimelineIndex = -1;
+	LieOnBack();   // every run starts from the same place: flat on its back, off the stand
 	StartSkill(SkillIndex, InSizeDeg, DurationS);
 	return true;
+}
+
+void UR1SkillBrainComponent::LieOnBack()
+{
+	if (!Bridge)
+	{
+		return;
+	}
+	// The settled supine pose of scene_stand.xml with the weld off and the joints at the stand pose (MuJoCo, 4 s
+	// drop from 0.3 m): pelvis 3.7 cm up, chest up, tilted about 12 deg by the back pack, head towards -x.
+	const FVector PelvisMj(0.0, 0.0, 0.04);
+	const FQuat PelvisQMj(0.0, -0.6304, 0.0, 0.7763);   // FQuat(x, y, z, w)
+	HoldPose();
+	if (!Bridge->SetFreeOnFloor(true, PelvisMj, PelvisQMj))
+	{
+		UE_LOG(LogR1Twin, Warning, TEXT("R1SkillBrain: could not take the robot off the stand (mock bridge?)"));
+		return;
+	}
+	// the camera orbits the robot on the floor, not the empty spot where the stand was
+	for (TActorIterator<AR1FollowCamera> It(GetWorld()); It; ++It)
+	{
+		It->StandFocusUe = FVector(15.0, 0.0, 10.0) - It->FocusOffsetUe;
+	}
 }
 
 bool UR1SkillBrainComponent::PlayTimeline(FString& OutWhy)
@@ -320,6 +346,7 @@ bool UR1SkillBrainComponent::PlayTimeline(FString& OutWhy)
 		return false;
 	}
 	TimelineIndex = 0;
+	LieOnBack();
 	StartSkill(Timeline[0].Skill, Timeline[0].SizeDeg, Timeline[0].DurationS);
 	return true;
 }
@@ -344,6 +371,21 @@ void UR1SkillBrainComponent::StartSkill(int32 SkillIndex, float InSizeDeg, float
 	Ref.SetNumZeroed(K);
 	Obs.SetNumZeroed(S.NumObs);
 	Action.SetNumZeroed(S.bUnitePortable ? R1Skills::UniteNumAct : K);
+	if (S.bUniteContract)
+	{
+		// UNITE brain: the 131 floats come from the contract's own runtime table, and only for the interface it was
+		// trained on (R14: refuse, never reorder or pad)
+		UniteRt = R1Unite::FRuntime::Load(R1Unite::FRuntime::DefaultPath());
+		if (!UniteRt.bValid || UniteRt.InterfaceSha != S.UniteInterfaceSha || UniteRt.NObs != S.NumObs || UniteRt.NAction != Action.Num())
+		{
+			Readout.RobotWouldStop = FString::Printf(TEXT("policy incompatible: %s was trained for UNITE interface %s, this app has %s"),
+				*S.Label, *S.UniteInterfaceSha.Left(16), UniteRt.bValid ? *UniteRt.InterfaceSha.Left(16) : *UniteRt.Error);
+			UE_LOG(LogR1Twin, Error, TEXT("R1SkillBrain: %s"), *Readout.RobotWouldStop);
+			Active = INDEX_NONE;
+			return;
+		}
+		FMemory::Memzero(UnitePrev, sizeof(UnitePrev));
+	}
 	PrevRef.SetNumZeroed(K);
 	DelayQueue.SetNum(5);   // up to 4 steps (80 ms) of extra delay
 	for (TArray<float>& D : DelayQueue)
@@ -603,6 +645,8 @@ void UR1SkillBrainComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		if (!bHadExternal)
 		{
+			// the web app's preview and live mirror are stand runs: give them the stand back
+			Bridge->SetFreeOnFloor(false, FVector::ZeroVector, FQuat::Identity);
 			Bridge->SetInEngineControl(false);
 			Active = -1;
 			TimelineIndex = -1;
@@ -621,6 +665,7 @@ void UR1SkillBrainComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		Bridge->SetInEngineControl(true);
 		ApplyGains();
 		HoldPose();
+		LieOnBack();
 		bSessionStarted = true;
 		bHadExternal = false;
 	}
@@ -958,8 +1003,28 @@ void UR1SkillBrainComponent::PolicyStep()
 	float Cmd[R1Skills::NumCmd];
 	FillCommand(S, T, Cmd);
 	const float Noise = FMath::DegreesToRadians(NoiseDeg);
-	if (S.bUnitePortable)
+	if (S.bUniteContract)
 	{
+		// UNITE brain: every mapped role's joint (not only the head), role-ordered, through the contract builder. On the
+		// stand the pelvis is welded: gyro 0 and identity orientation (gravity (0, 0, -1)); a stand skill has no command.
+		for (int32 r = 0; r < R1Unite::MaxRoles; ++r)
+		{
+			const bool bHas = !UniteRt.Joint[r].IsNone() && UniteRt.Mask[r] != 0.f;
+			UniteQ[r] = bHas ? Bridge->GetJointPos(UniteRt.Joint[r]) : 0.0;
+			UniteDq[r] = bHas ? Bridge->GetJointVel(UniteRt.Joint[r]) : 0.0;
+		}
+		for (int32 i = 0; i < K; ++i)
+		{
+			UniteQ[S.RoleIndices[i]] += (Noise > 0.f ? NoiseRng.FRandRange(-Noise, Noise) : 0.f);
+		}
+		static const double Upright[4] = {1.0, 0.0, 0.0, 0.0};
+		static const double NoSpin[3] = {0.0, 0.0, 0.0};
+		static const float NoCmd[3] = {0.f, 0.f, 0.f};
+		R1Unite::BuildObs(UniteRt, UniteQ, UniteDq, Upright, NoSpin, UnitePrev, NoCmd, 0.0, Obs.GetData());
+	}
+	else if (S.bUnitePortable)
+	{
+		// grandfathered retired 526e01aa layout (R22): kept runnable, never used for a new brain
 		FMemory::Memzero(Obs.GetData(), Obs.Num() * sizeof(float));
 		Obs[8] = -1.f;   // projected_gravity = [0, 0, -1] upright on stand
 		for (int32 i = 0; i < K; ++i)
@@ -999,6 +1064,10 @@ void UR1SkillBrainComponent::PolicyStep()
 	const bool bOk = M->Instance->RunSync(MakeArrayView(&In, 1), MakeArrayView(&Out, 1)) == UE::NNE::IModelInstanceRunSync::ERunSyncStatus::Ok;
 	Readout.InferMs = static_cast<float>((FPlatformTime::Seconds() - T0) * 1000.0);
 	// disturbance: extra action delay (a ring of DelaySteps + 1 preallocated target vectors)
+	if (S.bUniteContract && bOk)
+	{
+		for (int32 r = 0; r < R1Unite::MaxRoles; ++r) UnitePrev[r] = Action[r];   // prev_action: the raw policy output
+	}
 	DelayHead = (DelayHead + 1) % DelayQueue.Num();
 	TArray<float>& Tgt = DelayQueue[DelayHead];
 	for (int32 i = 0; i < K; ++i)

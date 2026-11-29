@@ -613,3 +613,16 @@ a.chooser__card { text-decoration: none; }
 .pose-list { display: flex; flex-direction: column; gap: 6px; }
 .pose-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--po-border); padding-top: 6px; font-size: 13px; }
 @media (max-width: 900px) { .pose-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* training window (Features/Skills/TrainProgressModal.razor): blue while running, green / red when done */
+.tm-modal { width: min(560px, 94vw); background: var(--po-surface, #121826); border-color: var(--po-blue); border-top-color: var(--po-blue); }
+.tm-modal h2 { color: #8ab8ff; }
+.tm-modal--ok { border-color: var(--po-status-good); border-top-color: var(--po-status-good); }
+.tm-modal--ok h2 { color: #5fd35f; }
+.tm-modal--bad { border-color: var(--po-status-crit); border-top-color: var(--po-status-crit); }
+.tm-modal--bad h2 { color: #ff7b7b; }
+.tm-grid { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin-top: 12px; font-size: 0.9rem; }
+.tm-grid > span { color: #9aa3b5; }
+.tm-line { font-family: monospace; font-size: 0.78rem; color: #9aa3b5; margin-top: 8px; overflow-wrap: anywhere; }
+.tm-ok { color: #5fd35f; font-weight: 600; }
+.tm-bad { color: #ff7b7b; font-weight: 600; }

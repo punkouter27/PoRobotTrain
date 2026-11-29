@@ -115,7 +115,7 @@ def _runtime_rollout(skill_id: str, onnx_path: Path, seed: int = 0) -> dict:
 
     sk = hs.SKILLS[skill_id]
     jm = JointMap.load()
-    pol = hs.OnnxPolicy(onnx_path, hs.obs_size(sk))
+    pol = _load_policy(onnx_path.parent, sk)
     amp = 0.0 if sk.pose is not None else EVAL_AMP_DEG.get(skill_id, sk.max_deg)
     beh = hs.SKILL_CLASSES[skill_id](
         jm, SweepParams(amplitude_deg=max(amp, 1.0), duration_s=_duration(sk)), check_tracking=True, policy=pol
@@ -155,17 +155,23 @@ def _runtime_rollout(skill_id: str, onnx_path: Path, seed: int = 0) -> dict:
     }
 
 
-def _parity(folder: Path, sk: hs.HeadSkill, portable: bool = False) -> float:
+def _load_policy(folder: Path, sk: hs.HeadSkill) -> hs.OnnxPolicy:
+    """The folder's ONNX, as a UNITE brain when deploy.yaml carries the contract table (every new export does)."""
+    dep = yaml.safe_load((folder / "deploy.yaml").read_text(encoding="utf-8")) or {}
+    unite = hs.UniteLayout(dep["unite"]) if dep.get("unite") else None
+    return hs.OnnxPolicy(folder / "policy.onnx", hs.obs_size(sk), unite=unite)
+
+
+def _parity(folder: Path, sk: hs.HeadSkill, pol: hs.OnnxPolicy) -> float:
     import torch
 
     from .ppo import ActorCritic
 
-    n_obs = hs.UNITE_N_OBS if portable else hs.obs_size(sk)
-    n_act = hs.UNITE_N_ACT if portable else len(sk.powered)
-    ac = ActorCritic(n_obs, n_act, hidden=(128, 64), use_obs_norm=not portable)
+    n_obs = pol.num_obs
+    n_act = pol.unite.n_action if pol.is_unite else len(sk.powered)
+    ac = ActorCritic(n_obs, n_act, hidden=(128, 64), use_obs_norm=not pol.is_unite)
     ac.load_state_dict(torch.load(folder / "model.pt", map_location="cpu"))
     ac.eval()
-    pol = hs.OnnxPolicy(folder / "policy.onnx", n_obs)
     x = np.random.default_rng(0).normal(size=(256, n_obs)).astype(np.float32)
     with torch.no_grad():
         ref = ac.act_inference(torch.from_numpy(x)).numpy()
@@ -173,23 +179,49 @@ def _parity(folder: Path, sk: hs.HeadSkill, portable: bool = False) -> float:
     return float(np.abs(ref - got).max())
 
 
+IDLE_ROLE_MAX = 0.5  # |action| for a non-head role: 0.5 * action_scale (0.25-0.4 rad) would already be a visible move
+
+
+def _idle_roles_check(pol: hs.OnnxPolicy) -> float:
+    """Largest non-head role output over the nominal stand observation plus head offsets: what a full-body UNITE app
+    would apply to the rest of the body. Head-only brains must keep it near 0 (trained with w_idle_roles)."""
+    u = pol.unite
+    head = [u.role_of(j) for j in (hs.HEAD_PITCH, hs.HEAD_YAW)]
+    q = np.tile(u.role_default, (64, 1))
+    rng = np.random.default_rng(1)
+    q[:, head] += rng.uniform(-0.3, 0.3, (64, len(head)))
+    obs = u.pack(q, np.zeros_like(q), np.zeros((64, u.n_action)))
+    out = pol.sess.run(None, {pol.inp: obs})[0]
+    idle = [r for r in range(u.n_action) if u.mask[r] > 0 and r not in head]
+    return float(np.abs(out[:, idle]).max())
+
+
 def validate(skill_id: str, folder: Path) -> dict:
     sk = hs.SKILLS[skill_id]
     onnx_path = folder / "policy.onnx"
-    pol = hs.OnnxPolicy(onnx_path, hs.obs_size(sk))
+    pol = _load_policy(folder, sk)
     portable = pol.is_unite
+    if pol.legacy_526e01aa:  # grandfathered retired layout: the training env no longer builds it
+        raise SystemExit(f"{skill_id}: {folder} is a legacy 526e01aa brain; it is kept runnable but not re-validated")
 
     def batch_policy(obs):
         return pol.sess.run(None, {pol.inp: obs.astype(np.float32)})[0]
 
     bar_nom, bar_dr, bar_rt = bars(skill_id)
     failures = []
-    parity = _parity(folder, sk, portable=portable)
+    parity = _parity(folder, sk, pol)
     if not parity < 1e-4:
         failures.append(f"ONNX/PyTorch mismatch {parity:.2e}")
     nominal = _env_rollout(skill_id, batch_policy, 1, randomised=False, seed=123, portable=portable)
     randomised = _env_rollout(skill_id, batch_policy, 8, randomised=True, seed=7, portable=portable)
     runtime = _runtime_rollout(skill_id, onnx_path)
+    if portable:
+        idle = _idle_roles_check(pol)
+        if idle > IDLE_ROLE_MAX:
+            failures.append(
+                f"UNITE: non-head role outputs reach {idle:.2f} (> {IDLE_ROLE_MAX}); another app applying all 28 "
+                "actions would move the body"
+            )
     for name, res, bar in (("nominal", nominal, bar_nom), ("randomised", randomised, bar_dr)):
         if not res["mean_err_deg"] < bar:
             failures.append(f"{name} mean error {res['mean_err_deg']:.2f} deg >= {bar} deg")
@@ -208,6 +240,7 @@ def validate(skill_id: str, folder: Path) -> dict:
         "bars_deg": {"nominal": bar_nom, "randomised": bar_dr, "runtime": bar_rt, "other_joints": MAX_OTHER_DEG},
         "metrics": {
             "onnx_parity": parity,
+            "interface": "unite" if portable else "legacy",
             "nominal": nominal,
             "randomised": randomised,
             "runtime": runtime,

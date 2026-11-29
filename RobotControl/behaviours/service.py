@@ -22,6 +22,7 @@ Endpoints (JSON):
   GET  /skills/detail?id=<skill>&version=<n>   training curve (train_log.csv) + the full validation report
   POST /skills/activate {"behaviour", "version"}   make a stored version that passed the gate the active one
   POST /skills/push {"behaviour"}  copy the active version to the robot (job "push"); moves nothing
+  POST /skills/share {"behaviour"} publish the active UNITE version to the UNITE brain store (job "share", R44)
   POST /lab/play {"behaviour", "size"}   ask the Unreal scenario lab to play a skill (simulation only)
   GET  /lab/poll?seen=<seq>    the Unreal lab's poll: the latest play request (and proof that Unreal is running)
   Operator console (health, events, history, power, IMU, camera, versions, e-stop, limits, modes, poses, motions,
@@ -75,6 +76,10 @@ from .voice_intent import interpret as interpret_intent
 
 CHECK_VALID_S = 300.0
 ROBUSTNESS_REPORT = PROJECT_ROOT / "logs/robustness/latest.json"
+# the UNITE brain store (RULES.md R44): read by path, never imported or copied (R26/R27)
+UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
+UNITE_BRAINS_TOOL = UNITE_DIR / "tools" / "brains.py"
+UNITE_BRAINS_INDEX = UNITE_DIR / "brains.json"
 ROBOT_COPIES = (
     PROJECT_ROOT / "logs/head_skills/robot_copies.json"
 )  # which skill version the robot has (from skill_push)
@@ -186,6 +191,7 @@ def robot_copies() -> dict:
 def skills_report() -> list:
     out = []
     copies = robot_copies()
+    shared = unite_store_shas()
     for sid, sk in head_skills.SKILLS.items():
         st = head_skills.skill_status(sid)
         m = st.get("metrics") or {}
@@ -212,9 +218,24 @@ def skills_report() -> list:
                 "version": skill_versions.active_version(sid),
                 "versions": [{k: v[k] for k in SESSION_FIELDS} for v in versions],
                 "robot": robot,
+                # UNITE: can Train make a UNITE brain for it, and is the brain that runs now a UNITE one
+                "trainable": not head_skills.unite_why_not(sid),
+                "train_why_not": head_skills.unite_why_not(sid),
+                "interface": head_skills.brain_interface(st.get("dir")),
+                # the active version is in the UNITE brain store (brains.json lists its sha256)
+                "shared": bool(active) and active.get("sha256") in shared,
             }
         )
     return out
+
+
+def unite_store_shas() -> set:
+    """policy_sha256 of every brain in the UNITE store index (PoPunkouterSoftware/docs/unite/brains.json, R44)."""
+    try:
+        ix = json.loads(UNITE_BRAINS_INDEX.read_text(encoding="utf-8"))
+        return {b.get("policy_sha256") for b in ix.get("brains", [])}
+    except (OSError, ValueError):
+        return set()
 
 
 def skill_detail(skill_id: str, version: Optional[int]) -> dict:
@@ -884,6 +905,9 @@ class Service:
         sid = str(body.get("behaviour") or body.get("skill") or "")
         if sid != "all" and sid not in head_skills.SKILLS:
             return {"ok": False, "error": f"{sid!r} is not a trainable skill", "_code": 400}
+        why = head_skills.unite_why_not(sid) if sid != "all" else ""
+        if why:  # this app trains UNITE brains only (RULES.md R6-R11)
+            return {"ok": False, "error": why, "_code": 400}
         cmd = [sys.executable, "-u", "-m", "robotcontrol.training.train_head_skill", sid]
         iters = body.get("iters")
         if iters is not None:
@@ -940,6 +964,40 @@ class Service:
                 [sys.executable, "-u", "-m", "robotcontrol.behaviours.skill_push", sid],
                 {"amplitude": 0.0, "behaviour": sid},
             )
+        return {"ok": True}
+
+    def share_skill(self, body: dict) -> dict:
+        """Publish the active version to the UNITE brain store (RULES.md R44) with UNITE's own tool, so other apps can
+        fetch it: blob stpobrains/brains/<creature>/<sha256>/ + an entry in PoPunkouterSoftware/docs/unite/brains.json.
+        UNITE brains only; a legacy brain stays in this repo (R22). Moves nothing."""
+        sid = str(body.get("behaviour") or "")
+        why = trained_why_not(sid) if sid in head_skills.SKILLS else f"{sid!r} is not a trained skill"
+        if why:
+            return {"ok": False, "error": why, "_code": 400}
+        st = head_skills.skill_status(sid)
+        folder = Path(st["dir"])
+        if head_skills.brain_interface(folder) != "unite" or not (folder / "policy.json").is_file():
+            return {
+                "ok": False,
+                "error": f"{head_skills.SKILLS[sid].label}'s active brain is legacy, not UNITE: only UNITE brains go to "
+                "the shared store. Train it again to make a UNITE brain.",
+                "_code": 400,
+            }
+        if not UNITE_BRAINS_TOOL.is_file():
+            return {"ok": False, "error": f"UNITE is not on this PC ({UNITE_BRAINS_TOOL} is missing)", "_code": 400}
+        dep = head_skills._load_yaml(folder / "deploy.yaml")
+        version = dep.get("version") or skill_versions.active_version(sid) or 1
+        err = ((dep.get("validation") or {}).get("metrics") or {}).get("track_err_deg")
+        note = f"PoRobotTrain head skill {sid} v{version}: stand only, head roles powered; validated" + (
+            f", {err:.1f} deg on the virtual robot" if isinstance(err, (int, float)) else ""
+        )
+        cmd = [sys.executable, "-u", str(UNITE_BRAINS_TOOL), "publish", str(folder / "policy.onnx"),
+               "--app", "PoRobotTrain", "--name", f"r1_head_{sid}_v{version}", "--note", note]  # fmt: skip
+        with self.lock:
+            if self.job:
+                return {"ok": False, "error": f"{self.job} is running", "_code": 409}
+            self._start("share", cmd, {"amplitude": 0.0, "behaviour": sid})
+            self._skills_at = 0.0
         return {"ok": True}
 
     def lab_play(self, body: dict) -> dict:
@@ -1303,6 +1361,8 @@ def make_handler(svc: Service):
                     return self._reply(svc.activate_skill(body))
                 if self.path == "/skills/push":
                     return self._reply(svc.push_skill(body))
+                if self.path == "/skills/share":
+                    return self._reply(svc.share_skill(body))
                 if self.path == "/skills/duel":
                     return self._reply(svc.skill_duel(body))
                 if self.path == "/gap":

@@ -16,7 +16,7 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
     public bool Advanced { get; private set; }
 
     /// <summary>The five-step flow (Layout/StepNav.razor): 1 Check, 2 Coded moves, 3 Train, 4 Virtual robot, 5 Real robot.
-    /// A step unlocks when the one before it is done. Done steps are remembered per browser.</summary>
+    /// A step unlocks when the one before it is done. Progress is per visit: every load of the app starts at step 1.</summary>
     public static readonly (int N, string Title, string Route)[] Steps =
     [
         (1, "Check", "/step/1"),
@@ -30,26 +30,35 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
 
     public bool StepDone(int n) => _stepsDone.Contains(n);
 
-    public bool StepUnlocked(int n) => n <= 1 || Enumerable.Range(1, n - 1).All(StepDone);
+    /// <summary>Optional steps: they never block a later step (2 Coded moves is practice only).</summary>
+    public static readonly IReadOnlySet<int> OptionalSteps = new HashSet<int> { 2 };
 
-    /// <summary>The first step that is not done yet (5 when everything is).</summary>
-    public int CurrentStep => Enumerable.Range(1, 5).FirstOrDefault(n => !StepDone(n), 5);
+    public static bool IsOptional(int n) => OptionalSteps.Contains(n);
 
-    public async Task MarkStepAsync(int n)
+    public bool StepUnlocked(int n) => n <= 1 || Enumerable.Range(1, n - 1).All(k => IsOptional(k) || StepDone(k));
+
+    /// <summary>The first required step that is not done yet (5 when everything is).</summary>
+    public int CurrentStep => Enumerable.Range(1, 5).FirstOrDefault(n => !IsOptional(n) && !StepDone(n), 5);
+
+    /// <summary>Marks a step done. Steps complete in order only: a step whose earlier steps are not done is ignored.</summary>
+    public Task MarkStepAsync(int n)
     {
-        if (_stepsDone.Add(n))
+        if (StepUnlocked(n) && _stepsDone.Add(n))
         {
-            await SetAsync("po.steps", string.Join(',', _stepsDone.Order()));
             Changed?.Invoke();
         }
+        return Task.CompletedTask;
     }
 
-    public async Task ResetStepsAsync()
+    public Task ResetStepsAsync()
     {
         _stepsDone.Clear();
-        await SetAsync("po.steps", string.Empty);
         Changed?.Invoke();
+        return Task.CompletedTask;
     }
+
+    /// <summary>Time ("at") of the service's last preview result when this visit began; only newer previews count.</summary>
+    private double? _previewBaselineAt;
 
     /// <summary>Last skill used, and its size (deg).</summary>
     public string LastSkill { get; private set; } = "hold_centre";
@@ -86,12 +95,13 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
             System.Globalization.CultureInfo.InvariantCulture, out var sz) && sz is >= 1 and <= 30 ? sz : LastSize;
         Engine = await GetAsync("po.engine") == "unreal" ? "unreal" : "builtin";
         TourDone = await GetAsync("po.tour") == "done";
-        foreach (var part in (await GetAsync("po.steps") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries))
+        // Every load starts at step 1: step progress is not restored. Drop the key older builds saved.
+        try
         {
-            if (int.TryParse(part, out var n) && n is >= 1 and <= 5)
-            {
-                _stepsDone.Add(n);
-            }
+            await js.InvokeVoidAsync("localStorage.removeItem", "po.steps");
+        }
+        catch (JSException)
+        {
         }
         TourOpen = !TourDone;
         Loaded = true;
@@ -163,13 +173,16 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         && !string.Equals(Status?.Job, "snapshot", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Steps that follow from facts: 1 once the connection is known, 3 once a trained skill is ready, and 2 / 4 / 5
-    /// when the service reports a clean virtual preview of a coded move / trained skill, or a clean run of a skill.</summary>
+    /// when the service reports a clean virtual preview of a coded move / trained skill made during this visit.
+    /// Steps still complete in order (MarkStepAsync), so a fresh load always begins at step 1.</summary>
     private async Task AutoCompleteStepsAsync()
     {
         if (Status is null)
         {
             return;
         }
+        var preview = Status.Results.GetValueOrDefault("preview");
+        _previewBaselineAt ??= preview?.At ?? 0;
         if (ConnectionKnown)
         {
             await MarkStepAsync(1);
@@ -179,7 +192,7 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
             await MarkStepAsync(3);
         }
         var kind = (string? id) => Status.Behaviours.FirstOrDefault(b => b.Id == id)?.Kind;
-        if (Status.Previewed is { } p && Status.Results.GetValueOrDefault("preview") is { Ok: true })
+        if (Status.Previewed is { } p && preview is { Ok: true } && preview.At > _previewBaselineAt)
         {
             await MarkStepAsync(kind(p.Behaviour) == "trained" ? 4 : 2);
         }

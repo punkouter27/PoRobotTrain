@@ -428,7 +428,6 @@
 
     public void Dispose()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
+        _cts?.Cancel(); // not disposed: a poll still in flight reads _cts.Token after the page closes
     }
 }

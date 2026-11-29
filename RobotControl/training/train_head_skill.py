@@ -1,4 +1,9 @@
-"""Train one head skill (PPO, domain randomisation), export ONNX + deploy.yaml, then run the validation gate.
+"""Train one head skill as a UNITE brain (PPO, domain randomisation), export ONNX + sidecar + deploy.yaml, validate.
+
+Every policy trained here uses the UNITE R1 interface (PoPunkouterSoftware/docs/unite/RULES.md R6-R11): obs[131] ->
+action[28], role-ordered from RobotControl/configs/contract.py, plain MLP with no normaliser in the graph, and the export
+ends in RobotControl/training/policy_guard.py (strict) which writes policy.json, the sidecar other apps check. Only
+command-free skills (Hold Centre, taught poses) can be expressed in that interface (head_skills.unite_why_not).
 
     .venv/Scripts/python.exe -u -m robotcontrol.training.train_head_skill look_at
     .venv/Scripts/python.exe -u -m robotcontrol.training.train_head_skill all --iters 250
@@ -100,18 +105,21 @@ def export(ac: ActorCritic, env: HeadSkillEnv, out: Path, meta: dict) -> Path:
         p = model.metadata_props.add()
         p.key, p.value = k, str(v)
     onnx.save(model, str(onnx_path))
-    sk, jm = env.skill, env.jm
+    sk, jm, u = env.skill, env.jm, env.unite
     idx = [jm.index_of(j) for j in sk.powered]
     deploy = {
         "policy_name": f"r1_head_{sk.id}",
         "skill": sk.id,
         "label": sk.label,
-        "interface": "unite_131_28" if env.portable else "legacy_head_skill",
+        "interface": "unite",
+        "interface_sha256": u.interface_sha256,
         "step_dt": hs.POLICY_DT,
         "num_obs": env.num_obs,
         "num_actions": env.num_actions,
         "joint_names": list(sk.powered),
-        "role_indices": [hs.UNITE_ROLE_INDEX[j] for j in sk.powered] if env.portable else [],
+        "role_indices": [u.role_of(j) for j in sk.powered],
+        # the contract's slot table, so the robot (no contract file) and Unreal build the same 131 floats
+        "unite": u.table,
         "motor_slots": [int(jm.motor_slots[i]) for i in idx],
         "default_joint_pos": [float(jm.defaults[i]) for i in idx],
         "kp": [float(jm.kp[i]) for i in idx],
@@ -119,26 +127,12 @@ def export(ac: ActorCritic, env: HeadSkillEnv, out: Path, meta: dict) -> Path:
         "action_scale": [float(jm.action_scale[i]) for i in idx],
         "action_clip": [hs.ACTION_CLIP] * len(sk.powered),
         "soft_limit_factor": hs.SOFT_LIMIT_FACTOR,
-        "observations": (
-            [
-                {"name": "root_lin_vel", "size": 3},
-                {"name": "root_ang_vel", "size": 3},
-                {"name": "projected_gravity", "size": 3},
-                {"name": "joint_pos_rel", "size": hs.UNITE_N_ACT},
-                {"name": "joint_vel", "size": hs.UNITE_N_ACT},
-                {"name": "last_action", "size": hs.UNITE_N_ACT},
-                {"name": "role_mask", "size": hs.UNITE_N_ACT},
-                {"name": "command", "size": 10},
-            ]
-            if env.portable
-            else [
-                {"name": "joint_pos_rel", "size": env.num_actions},
-                {"name": "joint_vel", "size": env.num_actions},
-                {"name": "last_action", "size": env.num_actions},
-                {"name": "command", "size": hs.NUM_CMD},
-            ]
-        ),
-        "command": "hold: [0,0,0]; look_at: [yaw, pitch, 0] rad; periodic: [sin, cos, size]",
+        "observations": [
+            {"name": name, "start": s[0], "size": s[1], "scale": s[2]}
+            for name, s in sorted(u.slots.items(), key=lambda kv: kv[1][0])
+        ],
+        "command": "none (stand skill): velocity_commands = 0, gait_phase = 0",
+        "actions": "28 roles; only role_indices drive actuators, the other roles are trained toward 0 (default pose)",
         "period_s": sk.period_s,
         "max_deg": sk.max_deg,
         "metadata": meta,
@@ -147,7 +141,8 @@ def export(ac: ActorCritic, env: HeadSkillEnv, out: Path, meta: dict) -> Path:
 
     from .policy_guard import check as guard_check  # UNITE R10/R11: gate every export
 
-    guard_check(onnx_path, write_sidecar=env.portable)
+    # strict: a head skill export that is not the contract's 131/28 aborts here (R11), it never falls back to legacy
+    guard_check(onnx_path, write_sidecar=True, strict=True)
     return onnx_path
 
 
@@ -160,23 +155,25 @@ def train(
     progress=(0, 1),
     checkpoint_every: int = 0,
     scratch: Optional[Path] = None,
-    portable: bool = False,
 ) -> Path:
-    """Train, export into a staging folder, validate, then move it into place. Returns the policy folder.
+    """Train a UNITE brain (obs[131] -> action[28] from the pinned contract, plain MLP, no normaliser in the graph),
+    export into a staging folder, validate, then move it into place. Returns the policy folder.
 
     ``scratch``: export + validate into that folder only (no version stored or activated)."""
-    if portable:
-        # behaviours.head_skills.pack_unite_obs writes the retired 526e01aa 131 layout (gravity at 6..8,
-        # joints from 9). The pinned contract is 94377eba (joints from 0). The export guard only sees shapes,
-        # so a 131/28 export from this packer would pass it while meaning something else (R6/R8/R11).
-        raise SystemExit(
-            "train_head_skill --portable is disabled: pack_unite_obs emits the retired 526e01aa layout. "
-            "Rebuild it on RobotControl/execution/role_interface.py (the 94377eba builder) first."
-        )
+    why = hs.unite_why_not(skill_id)
+    if why:
+        raise SystemExit(f"[{skill_id}] not trained: {why}")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(seed)
-    env = HeadSkillEnv(HeadSkillConfig(skill=skill_id, num_envs=num_envs, seed=seed, portable=portable))
-    ac = ActorCritic(env.num_obs, env.num_actions, hidden=(128, 64), init_noise_std=0.8, use_obs_norm=not portable)
+    env = HeadSkillEnv(HeadSkillConfig(skill=skill_id, num_envs=num_envs, seed=seed, portable=True))
+    # R24: one line naming the contract and interface this run trains against
+    print(
+        f"[{skill_id}] UNITE contract {env.unite.table['creature']} interface {env.unite.interface_sha256[:16]} "
+        f"obs {env.num_obs} -> action {env.num_actions}",
+        flush=True,
+    )
+    # R9: no normaliser (it would be baked into the exported graph); the contract's slot scales are the scaling
+    ac = ActorCritic(env.num_obs, env.num_actions, hidden=(128, 64), init_noise_std=0.8, use_obs_norm=False)
     ppo = PPO(ac, device)
     N, T = num_envs, horizon
     print(f"[{skill_id}] device={device} envs={N} obs={env.num_obs} act={env.num_actions} iters={iters}", flush=True)
@@ -318,21 +315,21 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--checkpoint-every", type=int, default=0, help="save weights every N iterations (montage)")
     ap.add_argument("--scratch", type=Path, default=None, help="train into this folder only; store no version")
-    ap.add_argument(
-        "--portable", action="store_true", help="train on the UNITE 131->28 portable contract (no baked obs_norm)"
-    )
     args = ap.parse_args(argv)
     if args.checkpoint_every < 0:
         ap.error("--checkpoint-every must be >= 0")
     (MODELS_DIR / hs.SKILLS_SUBDIR).mkdir(parents=True, exist_ok=True)
-    skills = list(hs.SKILLS) if args.skill == "all" else [args.skill]
+    # every head skill is trained as a UNITE brain; "all" means every skill the UNITE contract can express
+    skills = [s for s in hs.SKILLS if not hs.unite_why_not(s)] if args.skill == "all" else [args.skill]
+    if args.skill != "all" and hs.unite_why_not(args.skill):
+        ap.error(hs.unite_why_not(args.skill))
     plan = [(s, args.iters or DEFAULT_ITERS.get(s, POSE_ITERS)) for s in skills]
     total, done, ok = sum(n for _, n in plan), 0, True
     if args.scratch and len(plan) > 1:
         ap.error("--scratch trains one skill")
     for s, n in plan:
         dest = train(s, n, args.num_envs, seed=args.seed, progress=(done, total),
-                     checkpoint_every=args.checkpoint_every, scratch=args.scratch, portable=args.portable)  # fmt: skip
+                     checkpoint_every=args.checkpoint_every, scratch=args.scratch)  # fmt: skip
         done += n
         if args.scratch:
             return 0

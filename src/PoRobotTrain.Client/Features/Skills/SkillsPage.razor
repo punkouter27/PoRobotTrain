@@ -25,7 +25,8 @@
             <span class="po-pill @(Training ? "po-pill--blue" : _online ? "po-pill--ok" : "po-pill--bad")">@(Training ? "TRAINING" : _online ? "READY" : "OFFLINE")</span>
         </div>
         <div class="btn-row">
-            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)" Click='() => TrainAsync("all")'>Train all (≈20 min)</RadzenButton>
+            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)" title="Every skill the UNITE format can hold: Hold Centre and the taught poses" Click='() => TrainAsync("all")'>Train all UNITE skills</RadzenButton>
+            <span class="po-muted">Every brain trained here is a UNITE brain (131 → 28, with a <code>policy.json</code> sidecar), so the same <code>policy.onnx</code> runs on the virtual robot, in the Unreal app and on the R1.</span>
             @if (!_online)
             {
                 <span class="po-muted">Behaviour service offline: start <code>python -m robotcontrol.behaviours.service</code>.</span>
@@ -73,6 +74,10 @@
             {
                 <div class="po-muted" style="font-family:monospace;font-size:0.8rem;margin-top:4px;">@LastTrainLine</div>
             }
+            @if (!_modalOpen)
+            {
+                <RadzenButton class="po-plain po-btn" style="margin-top:8px" Click="ShowTrainingWindow">Show training window</RadzenButton>
+            }
         }
         @if (!string.IsNullOrEmpty(_toast))
         {
@@ -112,7 +117,17 @@
             <section class="po-card sk-card">
                 <div class="ctrl-top">
                     <b class="sk-title">@s.Label</b>
-                    <span class="po-pill @StateClass(s.State)">@StateText(s.State)</span>
+                    <span>
+                        @if (s.Interface == "unite")
+                        {
+                            <span class="po-pill po-pill--ok" title="UNITE brain: the shared 131 → 28 R1 format with a sidecar (policy.json). Other UNITE apps and the Unreal app can load it.">UNITE</span>
+                        }
+                        else if (s.Interface == "legacy")
+                        {
+                            <span class="po-pill" title="Older format: runs here, cannot be moved to other apps.">LEGACY</span>
+                        }
+                        <span class="po-pill @StateClass(s.State)">@StateText(s.State)</span>
+                    </span>
                 </div>
                 <div class="po-muted">@Plain(s.Desc)</div>
                 @if (s.State == "ready")
@@ -134,10 +149,14 @@
                 }
                 <div class="btn-row">
                     <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open Virtual | Real robot with this skill" : "Train it first")" Click="() => Use(s.Id)">Use</RadzenButton>
-                    <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)" Click="() => TrainAsync(s.Id)">
+                    <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle || !s.Trainable)" title="@(s.Trainable ? "Train a UNITE brain for this skill" : s.TrainWhyNot)" Click="() => TrainAsync(s.Id)">
                         @(IsTrainingSkill(s.Id) ? "Training…" : s.State == "untrained" ? "Train" : "Retrain")
                     </RadzenButton>
                 </div>
+                @if (!s.Trainable)
+                {
+                    <div class="po-muted" style="font-size:0.85rem">Not trainable as UNITE yet: it needs a target or a rhythm, and the UNITE R1 format has no input for one.@(s.State == "ready" ? " Its existing brain still runs here." : string.Empty)</div>
+                }
             </section>
         }
     </div>
@@ -146,22 +165,28 @@
     <TeachPosePanel Skills="Skills" Online="_online" IsIdle="IsIdle" OnTrain="TrainAsync" />
 </div>
 
+<TrainProgressModal Open="_modalOpen" Status="_status" SkillId="@(_trainingSkill ?? string.Empty)" BaselineAt="_trainBaseline"
+                    StartError="@_trainError" OnClose="() => _modalOpen = false" />
+
 @code {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private static readonly IReadOnlyList<SkillInfoDto> Fallback =
     [
         new("hold_centre", "Hold Centre", "Holds the head still, facing forward.", ["head_pitch", "head_yaw"], 30, "untrained", "service offline"),
-        new("look_at", "Look At", "Turns the head to a target angle and settles.", ["head_pitch", "head_yaw"], 30, "untrained", "service offline"),
-        new("nod_yes", "Nod Yes", "Nods 'yes'.", ["head_pitch"], 15, "untrained", "service offline"),
-        new("shake_no", "Shake No", "Shakes 'no'.", ["head_yaw"], 20, "untrained", "service offline"),
-        new("glance_around", "Glance Around", "Glances left, right and down.", ["head_pitch", "head_yaw"], 25, "untrained", "service offline"),
+        new("look_at", "Look At", "Turns the head to a target angle and settles.", ["head_pitch", "head_yaw"], 30, "untrained", "service offline", Trainable: false),
+        new("nod_yes", "Nod Yes", "Nods 'yes'.", ["head_pitch"], 15, "untrained", "service offline", Trainable: false),
+        new("shake_no", "Shake No", "Shakes 'no'.", ["head_yaw"], 20, "untrained", "service offline", Trainable: false),
+        new("glance_around", "Glance Around", "Glances left, right and down.", ["head_pitch", "head_yaw"], 25, "untrained", "service offline", Trainable: false),
     ];
 
     private RobotStatusDto? _status;
     private bool _online;
     private string? _toast;
     private string? _trainingSkill;
+    private bool _modalOpen;
+    private double _trainBaseline;
+    private string? _trainError;
     private CancellationTokenSource? _cts;
 
     private bool IsStep => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/') == "step/3";
@@ -256,10 +281,26 @@
 
     private async Task TrainAsync(string id)
     {
+        // the window follows this run until the service records a newer "train" result than the current one
+        _trainBaseline = _status?.Results.GetValueOrDefault("train")?.At ?? 0;
         var res = await Api.TrainSkillAsync(id);
-        _trainingSkill = res.Ok ? id : null;
-        _toast = res.Ok ? (id == "all" ? "Training every skill on this PC…" : $"Training {id.Replace('_', ' ')} on this PC…") : res.Error;
+        _trainingSkill = id;
+        _trainError = res.Ok ? null : res.Error ?? "the service refused";
+        _toast = null;
+        _modalOpen = true;
         await PollOnceAsync();
+    }
+
+    /// <summary>Reopen the window for a run in progress (also one started elsewhere, e.g. the Library).</summary>
+    private void ShowTrainingWindow()
+    {
+        if (string.IsNullOrEmpty(_trainingSkill))
+        {
+            _trainingSkill = _status?.Progress?.Skill is { Length: > 0 } sk ? sk : "all";
+            _trainBaseline = _status?.Results.GetValueOrDefault("train")?.At ?? 0;
+        }
+        _trainError = null;
+        _modalOpen = true;
     }
 
     private void Use(string id) => Nav.NavigateTo($"{(IsStep ? "/step/4" : "/mission")}?behaviour={Uri.EscapeDataString(id)}");
@@ -267,7 +308,6 @@
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
-        _cts?.Cancel();
-        _cts?.Dispose();
+        _cts?.Cancel(); // not disposed: a poll still in flight reads _cts.Token after the page closes
     }
 }

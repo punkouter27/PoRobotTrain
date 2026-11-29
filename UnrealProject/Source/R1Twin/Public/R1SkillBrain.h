@@ -14,6 +14,7 @@
 #include "NNERuntimeCPU.h"
 #include "R1ArticulationBridge.h"
 #include "R1SkillLibrary.h"
+#include "R1UniteBrain.h"
 #include "R1MotorModel.h"
 #include "R1PanelData.h"
 #include "Math/RandomStream.h"
@@ -189,6 +190,8 @@ private:
 	void UpdateTargetDirection(float DeltaTime);
 	void UpdateProps();
 	void FinishActive();
+	/** Off the stand: weld off, stand hidden, robot flat on its back on the floor (the lab's starting position). */
+	void LieOnBack();
 
 	TArray<FR1SkillDef> Skills;
 	TMap<int32, FModel> Models;
@@ -209,6 +212,12 @@ private:
 	float T = 0.f;
 	float Accumulator = 0.f;
 	TArray<float> Q, Dq, LastAction, Target, Ref, PrevRef, Obs, Action;
+	/** UNITE skills: the contract runtime table (UnrealProject/Config/UniteRuntime.json) and the raw 28-wide previous
+	 *  action (the contract's prev_action slot). Loaded once per skill start, so the policy loop does not allocate. */
+	R1Unite::FRuntime UniteRt;
+	float UnitePrev[R1Unite::MaxRoles] = {};
+	double UniteQ[R1Unite::MaxRoles] = {};
+	double UniteDq[R1Unite::MaxRoles] = {};
 	TArray<TArray<float>> DelayQueue;
 	int32 DelayHead = 0;
 	float LastJumpT = 0.f;

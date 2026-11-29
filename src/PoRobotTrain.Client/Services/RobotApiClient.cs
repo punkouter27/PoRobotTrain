@@ -77,6 +77,10 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<CommandResultDto> PushSkillAsync(string skill, CancellationToken ct = default) =>
         PostAsync("/api/robot/skills/push", new SkillRequest(skill), RobotJsonContext.Default.SkillRequest, ct);
 
+    /// <summary>Publish the active UNITE version to the UNITE brain store (PoPunkouterSoftware, R44) so other apps can use it.</summary>
+    public Task<CommandResultDto> ShareSkillAsync(string skill, CancellationToken ct = default) =>
+        PostAsync("/api/robot/skills/share", new SkillRequest(skill), RobotJsonContext.Default.SkillRequest, ct);
+
     /// <summary>Ask the Unreal scenario lab to play a skill (simulation only).</summary>
     public async Task<LabPlayResultDto> LabPlayAsync(string skill, double size, CancellationToken ct = default)
     {

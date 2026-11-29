@@ -55,6 +55,11 @@
             }
         </div>
         <div class="po-muted">@PlainDesc</div>
+        @if (Mode == "coded" && StepN == 2)
+        {
+            @* step 2 is optional (UiState.OptionalSteps): step 3 is open whether or not a coded move was played *@
+            <RadzenButton class="po-plain po-btn po-btn--blue step-next" style="margin-top:10px" Click="NextStepAsync">Next: step 3, train skills →</RadzenButton>
+        }
     </section>
 
     @* ---------------------------------------------------------------- the one next step *@
@@ -65,7 +70,19 @@
                 <RadzenButton class="po-plain po-btn po-btn--blue mc-next__btn" Disabled="@(!IsIdle || !Ready)" Click="PlayVirtualAsync">
                     @(IsIdle ? $"▶ Play {Info?.Label}{(SessionVersion is int sv ? $" (session v{sv})" : string.Empty)} on the virtual robot" : Busy)
                 </RadzenButton>
+                @if (PlayingVirtual)
+                {
+                    <RadzenButton class="po-plain po-btn po-btn--orange-soft" Click="StopVirtualAsync" title="Stop the skill on the virtual robot now">■ Stop</RadzenButton>
+                }
                 <div class="mc-next__why @StatusClass">@VirtualStatus</div>
+                @if (IsIdle && SelectedSkill is { State: "ready", Interface: "unite" } sk)
+                {
+                    @* after watching it: publish this brain to the UNITE store (PoPunkouterSoftware, R44) for the other apps *@
+                    <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@sk.Shared" Click="() => ShareAsync(sk.Id)"
+                                  title="@(sk.Shared ? "Already in the UNITE brain store" : "Publish this brain to the UNITE brain store so other UNITE apps can use it")">
+                        @(sk.Shared ? "In UNITE store ✓" : "Share to UNITE")
+                    </RadzenButton>
+                }
                 @if (Ui.StepDone(4))
                 {
                     <a class="po-btn po-btn--blue-soft step-next" href="/step/5">Next: step 5, real robot →</a>
@@ -98,10 +115,6 @@
             <div class="mc-next__why @StatusClass">@StatusText</div>
         </div>
         <div class="estop-note">Robot emergency stop: <b>remote L2 + B, hold 5 s</b>. E-STOP at the top stops this app.</div>
-        @if (Mode == "coded" && Ui.StepDone(2))
-        {
-            <a class="po-btn po-btn--blue-soft step-next" href="/step/3">Next: step 3, train skills →</a>
-        }
     </section>
     }
 
@@ -462,6 +475,27 @@
         await PollOnceAsync();
     }
 
+    private void NextStepAsync() => Nav.NavigateTo("/step/3");
+
+    /// <summary>A virtual-robot run is in progress (the service's "preview" job).</summary>
+    private bool PlayingVirtual => string.Equals(_status?.Job, "preview", StringComparison.OrdinalIgnoreCase);
+
+    private SkillInfoDto? SelectedSkill => _status?.Skills?.FirstOrDefault(s => s.Id == _behaviour);
+
+    private async Task StopVirtualAsync()
+    {
+        var res = await Api.StopAsync();
+        _toast = res.Ok ? "Stopped the skill on the virtual robot." : res.Error;
+        await PollOnceAsync();
+    }
+
+    private async Task ShareAsync(string id)
+    {
+        var res = await Api.ShareSkillAsync(id);
+        _toast = res.Ok ? "Publishing to the UNITE brain store… the button shows ✓ when it is there." : res.Error;
+        await PollOnceAsync();
+    }
+
     private async Task PlayVirtualAsync()
     {
         await Ui.SetSkillAsync(_behaviour, _amp);
@@ -518,7 +552,6 @@
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
-        _cts?.Cancel();
-        _cts?.Dispose();
+        _cts?.Cancel(); // not disposed: a poll still in flight reads _cts.Token after the page closes
     }
 }

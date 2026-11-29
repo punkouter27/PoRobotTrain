@@ -72,7 +72,14 @@ public sealed record SkillInfoDto(
     [property: JsonPropertyName("randomised_err_deg")] double? RandomisedErrDeg = null,
     [property: JsonPropertyName("version")] int? Version = null,
     [property: JsonPropertyName("versions")] List<SkillVersionDto>? Versions = null,
-    [property: JsonPropertyName("robot")] SkillRobotCopyDto? Robot = null);
+    [property: JsonPropertyName("robot")] SkillRobotCopyDto? Robot = null,
+    // UNITE (PoPunkouterSoftware/docs/unite): Train makes UNITE brains only; skills that need a command cannot be one yet
+    [property: JsonPropertyName("trainable")] bool Trainable = true,
+    [property: JsonPropertyName("train_why_not")] string? TrainWhyNot = null,
+    // "unite" | "legacy" | null: the interface of the brain that runs now
+    [property: JsonPropertyName("interface")] string? Interface = null,
+    // the active version is in the UNITE brain store (PoPunkouterSoftware/docs/unite/brains.json)
+    [property: JsonPropertyName("shared")] bool Shared = false);
 
 /// <summary>One stored version of a trained skill (RobotControl/behaviours/skill_versions.py), newest first.</summary>
 public sealed record SkillVersionDto(

@@ -15,6 +15,8 @@
 #include "MuJoCo/Components/Sensors/MjSensor.h"
 #include "MuJoCo/Core/AMjManager.h"
 #include "MuJoCo/Core/MjPhysicsEngine.h"
+#include "MuJoCo/Components/MjComponent.h"
+#include <mujoco/mujoco.h>
 #endif
 
 // =====================================================================================================
@@ -419,6 +421,64 @@ void FR1UrlabBridge::StartInEngineSession()
 	if (M) { M->SetPaused(false); }
 	UE_LOG(LogR1Twin, Log, TEXT("FR1UrlabBridge: in-engine session started (reset to '%s': %s, physics unpaused)"),
 		*Home, bReset ? TEXT("ok") : TEXT("failed"));
+#endif
+}
+
+bool FR1UrlabBridge::SetFreeOnFloor(bool bFree, const FVector& PelvisPosMj, const FQuat& PelvisQuatMj)
+{
+#if R1_WITH_URLAB && R1_URLAB_API_VERIFIED
+	AMjArticulation* Art = Cast<AMjArticulation>(ArticulationActor.Get());
+	AAMjManager* M = AAMjManager::GetManager();
+	UMjPhysicsEngine* E = M ? M->PhysicsEngine : nullptr;
+	mjModel* m = E ? E->GetModel() : nullptr;
+	mjData* d = E ? E->GetData() : nullptr;
+	if (!Art || !m || !d)
+	{
+		return false;
+	}
+	// the drawn stand (body "stand", visual geoms only, no collision) disappears with the weld
+	TArray<USceneComponent*> Comps;
+	Art->GetComponents<USceneComponent>(Comps);
+	for (USceneComponent* C : Comps)
+	{
+		const UMjComponent* Mj = Cast<UMjComponent>(C);
+		const FString N = Mj && !Mj->MjName.IsEmpty() ? Mj->MjName : C->GetName();
+		if (N == TEXT("stand") || N.EndsWith(TEXT("_stand")))
+		{
+			C->SetVisibility(!bFree, true);
+			C->SetHiddenInGame(bFree, true);
+		}
+	}
+	const FString Prefix = Art->GetPrefixForDiagnostics();
+	const int32 Root = mj_name2id(m, mjOBJ_BODY, TCHAR_TO_UTF8(*(Prefix + RootBodyName.ToString())));
+	const int32 Jnt = Root >= 0 && m->body_jntnum[Root] > 0 ? m->body_jntadr[Root] : -1;
+	int32 Welds = 0;
+	{
+		// the physics thread steps this mjData under CallbackMutex (see StartInEngineSession)
+		FScopeLock Lock(&E->CallbackMutex);
+		for (int32 i = 0; i < m->neq; ++i)
+		{
+			const char* Name = mj_id2name(m, mjOBJ_EQUALITY, i);
+			if (Name && FString(UTF8_TO_TCHAR(Name)).EndsWith(TEXT("stand_weld")))
+			{
+				d->eq_active[i] = bFree ? 0 : 1;
+				++Welds;
+			}
+		}
+		if (bFree && Jnt >= 0 && m->jnt_type[Jnt] == mjJNT_FREE)
+		{
+			const int32 Q = m->jnt_qposadr[Jnt], V = m->jnt_dofadr[Jnt];
+			d->qpos[Q + 0] = PelvisPosMj.X; d->qpos[Q + 1] = PelvisPosMj.Y; d->qpos[Q + 2] = PelvisPosMj.Z;
+			d->qpos[Q + 3] = PelvisQuatMj.W; d->qpos[Q + 4] = PelvisQuatMj.X; d->qpos[Q + 5] = PelvisQuatMj.Y; d->qpos[Q + 6] = PelvisQuatMj.Z;
+			for (int32 k = 0; k < 6; ++k) d->qvel[V + k] = 0.0;
+			mj_forward(m, d);
+		}
+	}
+	UE_LOG(LogR1Twin, Log, TEXT("FR1UrlabBridge: %s (%d weld(s), free root %s)"), bFree ? TEXT("off the stand, on the floor") : TEXT("back on the stand"),
+		Welds, Jnt >= 0 ? TEXT("ok") : TEXT("missing"));
+	return Jnt >= 0;
+#else
+	return false;
 #endif
 }
 

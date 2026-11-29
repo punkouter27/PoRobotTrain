@@ -37,7 +37,12 @@ struct R1TWIN_API FR1SkillDef
 
 	int32 NumObs = 0;
 	int32 NumActions = 0;
-	bool bUnitePortable = false;    // UNITE 131->28 role-ordered portable contract
+	bool bUnitePortable = false;    // any 131->28 brain (the contract layout, or the grandfathered 526e01aa one)
+	/** deploy.json "interface": "unite" with the contract table: a UNITE brain. Its 131 floats come from R1Unite::BuildObs
+	 *  (the C++ builder proven against UNITE's goldens), and only when UniteInterfaceSha equals UniteRuntime.json's.
+	 *  bUnitePortable without this is the retired 526e01aa layout, kept runnable (R22). */
+	bool bUniteContract = false;
+	FString UniteInterfaceSha;
 	TArray<int32> RoleIndices;      // canonical 28-role index per powered joint
 	float PeriodS = 0.f;      // periodic skills: one cycle; 0 = command driven
 	float MaxDeg = 30.f;

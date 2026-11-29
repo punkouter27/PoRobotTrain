@@ -240,9 +240,12 @@ def test_service_check_pushes_validated_skill_before_read_only_check(svc, monkey
 
 def test_train_job_runs_on_this_pc_only(svc):
     assert svc.train_skill({"behaviour": "dance"})["ok"] is False
-    assert svc.train_skill({"behaviour": "nod_yes", "iters": 5}) == {"ok": True}
+    # UNITE only: a skill that needs a command cannot be a UNITE brain, so Train refuses it instead of making a legacy one
+    refused = svc.train_skill({"behaviour": "nod_yes", "iters": 5})
+    assert refused["ok"] is False and refused["_code"] == 400 and "UNITE" in refused["error"]
+    assert svc.train_skill({"behaviour": "hold_centre", "iters": 5}) == {"ok": True}
     job, cmd, _ = svc.started[-1]
-    assert job == "train" and cmd[-4:] == ["robotcontrol.training.train_head_skill", "nod_yes", "--iters", "5"]
+    assert job == "train" and cmd[-4:] == ["robotcontrol.training.train_head_skill", "hold_centre", "--iters", "5"]
     assert not any("ssh" in str(c) for c in cmd)
     assert svc.train_skill({"behaviour": "all"})["_code"] == 409  # busy
 

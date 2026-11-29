@@ -80,6 +80,10 @@ public:
 
 	/** Start a standalone in-engine session: reset to the 'home' keyframe and unpause physics. */
 	virtual void StartInEngineSession() {}
+
+	/** bFree: switch the stand weld off, hide the drawn stand and put the root at this pose (MuJoCo world, metres,
+	 *  quat as FQuat(x, y, z, w)), joints unchanged. !bFree: weld back on and stand visible (pose untouched). */
+	virtual bool SetFreeOnFloor(bool bFree, const FVector& PelvisPosMj, const FQuat& PelvisQuatMj) { return false; }
 };
 
 /**
@@ -145,6 +149,7 @@ public:
 	virtual bool IsExternallyStepped() const override;
 	virtual void SetInEngineControl(bool bClaim) override;
 	virtual void StartInEngineSession() override;
+	virtual bool SetFreeOnFloor(bool bFree, const FVector& PelvisPosMj, const FQuat& PelvisQuatMj) override;
 
 private:
 	bool bConnected = false;
