@@ -285,3 +285,21 @@ powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name>
 /diag's "Reach kernel (WebGPU vs CPU)" row names the adapter that ran and its tolerance (`js/twin/gpu_tolerance.js`,
 owner decision 2026-11-24): 0.1 mm on a discrete or unclassified GPU, up to 0.5 mm on an integrated one;
 `tests/test_reach_tolerance.py` runs `reach_tolerance.test.mjs` with node.
+
+## Reinforcement-learning training must use UNITE
+
+Owner rule (2026-11-29), for every Po app. Any new RL training in this repo, for any creature or robot, uses the UNITE
+framework at `../PoPunkouterSoftware/docs/unite`. Read its `RULES.md` before training. This applies whenever this repo
+trains an RL policy, including the first time it does.
+
+- **Train against the creature's contract.** Use `docs/unite/creatures/<creature>/contract.json`, which fixes the
+  131-observation / 28-action role-ordered interface and the contract physics, and use the real-Earth envelope in
+  `training-envelope.json`. If the body has no contract there, stop and report. Do not invent one.
+- **Export to the UNITE format.** That means a plain-MLP ONNX with no normalisation in the graph and a sidecar beside it.
+  It must pass `tools/verify_policy.py`. It may be called portable only after it passes the 10-corner envelope eval.
+- **Read UNITE by path.** Never copy UNITE files into this repo. Loaders and observation builders here are this repo's
+  own code; repos share no code.
+- **Load portable brains unchanged.** A brain trained elsewhere is not retrained or re-exported here. One example is the
+  Unitree R1 walk brain at `PoRobotTrain/logs/unite/r1_walk_*/policy.onnx`.
+- **Legacy brains are grandfathered.** Shipped non-UNITE brains keep running and are not migrated. New training runs,
+  including retrains of those brains, use UNITE.
