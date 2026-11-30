@@ -197,6 +197,44 @@ def run_guard(onnx: Path, creature: str) -> int:
     return r.returncode
 
 
+def _pair(text: str, name: str) -> tuple[float, float]:
+    try:
+        lo, hi = (float(x) for x in text.split(","))
+    except ValueError:
+        raise SystemExit(f"{name}: expected two numbers like 0.1,0.45, got {text!r}") from None
+    return lo, hi
+
+
+def _apply_hard_cases(cfg: EnvConfig, a: argparse.Namespace) -> None:
+    """Apply --terrain-mix/--terrain-hard/--push-interval/--push-bias/--weight (all default to the stock run)."""
+    if a.terrain_mix:
+        p_flat, p_slope = _pair(a.terrain_mix, "--terrain-mix")
+        if p_flat < 0 or p_slope < 0 or p_flat + p_slope > 1:
+            raise SystemExit("--terrain-mix: shares must be >= 0 and add up to <= 1 (the rest is rough)")
+        cfg.terrain.p_flat, cfg.terrain.p_slope = p_flat, p_slope
+    if a.terrain_hard is not None:
+        if not 0.0 <= a.terrain_hard <= 1.0:
+            raise SystemExit("--terrain-hard: a fraction in [0, 1]")
+        cfg.terrain.slope_lo_frac = cfg.terrain.rough_lo_frac = a.terrain_hard
+    if a.push_interval:
+        lo, hi = _pair(a.push_interval, "--push-interval")
+        need = cfg.randomisation.push_interval_s
+        if lo <= 0 or lo > need[0] or hi < need[1]:
+            raise SystemExit(f"--push-interval {lo},{hi} must cover the envelope's {need[0]}..{need[1]} s (R37)")
+        cfg.randomisation.push_interval_s = (lo, hi)
+    if a.push_bias <= 0:
+        raise SystemExit("--push-bias must be > 0")
+    cfg.push_bias = a.push_bias
+    for item in a.weight:
+        name, _, value = item.partition("=")
+        if name not in cfg.weights:
+            raise SystemExit(f"--weight: unknown reward term {name!r} (known: {', '.join(cfg.weights)})")
+        new = float(value)
+        if new * cfg.weights[name] < 0:
+            raise SystemExit(f"--weight {name}: the sign is fixed (R38); {cfg.weights[name]} -> {new} flips it")
+        cfg.weights[name] = new
+
+
 def main():
     ap = argparse.ArgumentParser(description="Train a portable UNITE locomotion brain on the GPU")
     ap.add_argument("--out", type=Path, required=True)
@@ -235,6 +273,18 @@ def main():
         help="head skill (implies --skill stand): hold head_pitch,head_yaw at these angles (rad) while "
         "standing; Hold Centre is 0,0",
     )
+    # Hard-case emphasis (fine-tuning toward the 10-corner eval). Every option changes how OFTEN hard cases come up,
+    # never the R37 ranges the card reports, so the card still covers training-envelope.json randomisation_min.
+    ap.add_argument("--terrain-mix", metavar="P_FLAT,P_SLOPE",
+                    help="share of flat and slope patches, the rest rough (default 0.3,0.35)")
+    ap.add_argument("--terrain-hard", type=float, metavar="FRAC",
+                    help="slope/rough amplitude drawn in [FRAC, 1] x the envelope max (default 0.25 slope, 0.3 rough)")
+    ap.add_argument("--push-interval", metavar="LO,HI",
+                    help="seconds between pushes (default 4,10); must still cover the envelope's 4..10")
+    ap.add_argument("--push-bias", type=float, default=1.0,
+                    help="> 1 skews push size toward push_max_mps (same 0..0.8 m/s range); default 1 = uniform")
+    ap.add_argument("--weight", action="append", default=[], metavar="TERM=VALUE",
+                    help="override a reward weight, sign kept (e.g. task_torque_sat=-4); repeatable")
     ap.add_argument("--skill-name", help="name recorded in the card (default: --skill)")
     ap.add_argument("--head-weight", type=float, default=1.0, help="weight of task_head_track")
     ap.add_argument(
@@ -268,6 +318,7 @@ def main():
     )
     if head_target:
         cfg.weights["task_head_track"] = a.head_weight
+    _apply_hard_cases(cfg, a)
     env = UniteEnv(cfg)
     c = env.contract
     # R24: one line naming the contract and interface hash this run trains against
@@ -314,6 +365,13 @@ def main():
         "head_target": head_target,
         "skill_name": a.skill_name,
         "iters": a.iters,
+        "hard_cases": {
+            "terrain_mix": [cfg.terrain.p_flat, cfg.terrain.p_slope],
+            "terrain_lo_frac": [cfg.terrain.slope_lo_frac, cfg.terrain.rough_lo_frac],
+            "push_interval_s": list(cfg.randomisation.push_interval_s),
+            "push_bias": cfg.push_bias,
+            "weight_overrides": a.weight,
+        },
     }
     (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 

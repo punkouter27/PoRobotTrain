@@ -73,6 +73,10 @@ class TerrainSpec:
     rough_max_m: float = 0.03
     p_flat: float = 0.3
     p_slope: float = 0.35  # the rest is rough
+    # a slope / rough patch draws its amplitude in [lo_frac, 1] x the envelope maximum; raise lo_frac to train
+    # nearer the 10-corner eval's extremes (8 deg, 3 cm) without narrowing the R37 ranges the card reports
+    slope_lo_frac: float = 0.25
+    rough_lo_frac: float = 0.3
     seed: int = 0
     # force every patch to one kind (evaluation corners): "flat" | "slope" | "rough" | None
     only: Optional[str] = None

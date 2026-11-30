@@ -144,6 +144,7 @@ class EnvConfig:
     commands: Commands = field(default_factory=Commands)
     terrain: S.TerrainSpec = field(default_factory=S.TerrainSpec)
     weights: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
+    push_bias: float = 1.0  # > 1 skews push magnitudes toward push_max_mps[1] (1.0 = uniform, the default)
     reset_roll_pitch_max_rad: float = 0.05
     reset_joint_std_rad: float = 0.02
     reset_base_pos_std_m: float = 0.01
@@ -411,8 +412,8 @@ class UniteEnv:
         else:
             r = self.rand(k)
             kind = torch.where(r < spec.p_flat, 0, torch.where(r < spec.p_flat + spec.p_slope, 1, 2))
-            slope = self.rand(k, lo=0.25, hi=1.0) * rc.terrain_slope_max_deg[1]
-            rough = self.rand(k, lo=0.3, hi=1.0) * min(rc.terrain_rough_max_m[1], spec.rough_max_m)
+            slope = self.rand(k, lo=spec.slope_lo_frac, hi=1.0) * rc.terrain_slope_max_deg[1]
+            rough = self.rand(k, lo=spec.rough_lo_frac, hi=1.0) * min(rc.terrain_rough_max_m[1], spec.rough_max_m)
         slope = torch.where(kind == 1, slope, torch.zeros_like(slope))
         proud = torch.where(kind == 2, rough, torch.full_like(rough, -0.01))  # flat/slope: bumps 1 cm under the floor
         head = self.rand(k, lo=0.0, hi=2 * math.pi)
@@ -758,7 +759,11 @@ class UniteEnv:
             pid = push.nonzero().squeeze(-1)
             k = pid.numel()
             ang = self.rand(k, lo=0, hi=2 * math.pi)
-            mag = self.rand(k, lo=rc.push_max_mps[0], hi=rc.push_max_mps[1])
+            if self.cfg.push_bias == 1.0:
+                mag = self.rand(k, lo=rc.push_max_mps[0], hi=rc.push_max_mps[1])
+            else:  # same range, skewed toward strong pushes (u ** (1/bias)); the card's push range is unchanged
+                u = self.rand(k) ** (1.0 / self.cfg.push_bias)
+                mag = rc.push_max_mps[0] + u * (rc.push_max_mps[1] - rc.push_max_mps[0])
             self.qvel[pid, self.free_v] += mag * torch.cos(ang)
             self.qvel[pid, self.free_v + 1] += mag * torch.sin(ang)
             self.push_t_next[pid] = self.time[pid] + self.rand(k, lo=rc.push_interval_s[0], hi=rc.push_interval_s[1])
