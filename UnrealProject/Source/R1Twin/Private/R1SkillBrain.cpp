@@ -2,6 +2,8 @@
 #include "R1Twin.h"
 #include "R1Showcase.h"
 #include "R1FollowCamera.h"
+#include "R1UniteBrain.h"
+#include "UObject/UObjectIterator.h"
 #include "EngineUtils.h"
 #include "MjUeConvert.h"
 
@@ -288,6 +290,27 @@ bool UR1SkillBrainComponent::Play(int32 SkillIndex, float InSizeDeg, float Durat
 		OutWhy = TEXT("a Python client is driving the virtual robot (web app preview or walk sandbox)");
 		return false;
 	}
+	if (S.bFullBody)
+	{
+		// trained the UNITE way (full body, standing on the floor): the full-body runner drives every joint and the
+		// robot stands on the floor; it refuses a brain that is not UNITE portable (R41) unless this repo registered it
+		for (TObjectIterator<UR1UniteBrainComponent> It; It; ++It)
+		{
+			if (It->GetWorld() != GetWorld()) continue;
+			EndScenario();
+			Active = -1;
+			TimelineIndex = -1;
+			if (It->Start(S.OnnxPath))
+			{
+				UE_LOG(LogR1Twin, Log, TEXT("R1SkillBrain: %s is a full-body UNITE brain: playing it standing on the floor"), *S.Id);
+				return true;
+			}
+			OutWhy = FString::Printf(TEXT("%s refused: %s"), *S.Label, *FString::Join(It->GetStatus().Problems, TEXT("; ")));
+			return false;
+		}
+		OutWhy = TEXT("no full-body UNITE runner in this level");
+		return false;
+	}
 	if (!EnsureBridge() || !EnsureModel(SkillIndex, OutWhy))
 	{
 		if (OutWhy.IsEmpty()) OutWhy = TEXT("no articulation");
@@ -425,6 +448,10 @@ void UR1SkillBrainComponent::StartSkill(int32 SkillIndex, float InSizeDeg, float
 
 void UR1SkillBrainComponent::Stop()
 {
+	for (TObjectIterator<UR1UniteBrainComponent> It; It; ++It)
+	{
+		if (It->GetWorld() == GetWorld() && It->IsRunning()) It->StopBrain();   // a full-body skill (see Play)
+	}
 	EndScenario();
 	Active = -1;
 	TimelineIndex = -1;

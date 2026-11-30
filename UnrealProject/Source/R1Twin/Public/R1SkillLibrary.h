@@ -43,6 +43,9 @@ struct R1TWIN_API FR1SkillDef
 	 *  bUnitePortable without this is the retired 526e01aa layout, kept runnable (R22). */
 	bool bUniteContract = false;
 	FString UniteInterfaceSha;
+	/** deploy.json "body": "full": trained standing free on the floor with every joint driven (UNITE envelope). The lab
+	 *  plays it through UR1UniteBrainComponent (all 28 actions, real gravity and gyro), standing on the floor. */
+	bool bFullBody = false;
 	TArray<int32> RoleIndices;      // canonical 28-role index per powered joint
 	float PeriodS = 0.f;      // periodic skills: one cycle; 0 = command driven
 	float MaxDeg = 30.f;

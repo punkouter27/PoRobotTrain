@@ -107,10 +107,33 @@ is the walk clock), so Train refuses them (`head_skills.unite_why_not`). Their e
 runnable as legacy. Making them UNITE needs a skill-command slot in the contract: a `roles_version` /
 interface bump in `PoPunkouterSoftware/docs/unite`, which is a fleet-wide retrain (R5, R27).
 
-These brains have no `<policy>.training.json` card (the R35–R40 standard is written for locomotion), so the
-sidecar records `portable: false`. They load in any app by interface hash (R13), and this repo's own loaders
-accept them; an app that demands `--require-portable` refuses them until a card standard for stand skills
-exists.
+### Head skills are trained full-body on the floor (2026-11-29, supersedes the stand training above)
+
+A brain is only *portable* when its training card proves it was trained across the whole real-Earth envelope
+and passes all 10 test corners (R35-R41). A head-only brain welded to the stand cannot honestly claim that, so
+`train_head_skill` (the web app's Train button) now trains the UNITE way by default:
+
+- `training/unite/train.py --head-target PITCH,YAW --skill-name <skill>`: the R1 stands **free on the floor**
+  with every joint driven by the brain (zero velocity command, the `stand` skill) and holds its head at the target
+  (`task_head_track`), under the full envelope: friction 0.3-1.5, 8 deg slopes, 3 cm rough ground, 0.8 m/s
+  pushes, -1/+3 kg, CoM offsets, weak motors, PD gain spread, 0-25 ms latency, sensor noise and gyro bias
+  (MuJoCo Warp on the GPU, `.venv-train`, 4096 worlds, about 147M steps by default);
+- the card is `skill.kind: "posture"` with `head_target_rad`; the 10-corner evaluation records falls, torque,
+  joint-limit hits and the head error per corner (`eval.json`); the sidecar is written by `policy_guard`;
+- `train_head_skill` packages the run as the next head-skill version (`policy.onnx`, `policy.json`,
+  `policy.training.json`, `train_log.csv`, `eval.json`, `deploy.yaml` with `body: full`) and writes the R45 run
+  report;
+- the gate (`validate_head_skill.validate_floor`) passes only when the sidecar says **portable**, the head
+  error is under the skill's bars on the flat floor and at the worst corner, and the robot's own stand runner
+  (head joints powered, every other motor unpowered) runs it to the end. A failed run never replaces the active
+  version.
+
+Where it runs: another app, or Unreal's full-body UNITE runner (the lab's Play button for a `body: full`
+skill), applies all 28 actions and the R1 stands on the floor. The physical R1's stand runner still powers only
+the head (AGENTS.md safety contract); the brain's head output is checked on that path by the gate.
+
+`train_head_skill --stand` keeps the old head-only stand trainer for quick dev brains (never portable).
+`train_head_skill <skill> --from-run logs/unite/head/<run>` packages a finished floor run without training.
 
 ## 5. `RobotControl/execution/role_interface.py` — the runtime that consumes the interface
 

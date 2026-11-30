@@ -26,6 +26,8 @@ import argparse
 import csv
 import datetime as dt
 import hashlib
+import json
+import math
 import shutil
 import subprocess
 import sys
@@ -281,22 +283,27 @@ def train(
         flush=True,
     )
     export(ac, env, stage, meta)
+    return _finish(skill_id, stage, scratch)
+
+
+def _finish(skill_id: str, stage: Path, scratch: Optional[Path]) -> Path:
+    """Validate the staged brain; store it as the next version and activate it only when it passed."""
     from ..behaviours import skill_versions as sv
     from .validate_head_skill import validate
 
+    print("@train_stats " + json.dumps({"skill": skill_id, "phase": "validating"}, separators=(",", ":")), flush=True)
     report = validate(skill_id, stage)
+    verdict = "PASSED" if report["passed"] else "FAILED: " + "; ".join(report["failures"])
     if scratch:
         dest = Path(scratch)
         dest.mkdir(parents=True, exist_ok=True)
         for f in stage.iterdir():
             shutil.move(str(f), str(dest / f.name))
         stage.rmdir()
-        verdict = "PASSED" if report["passed"] else "FAILED: " + "; ".join(report["failures"])
         print(f"[{skill_id}] scratch run in {dest}: validation {verdict} (nothing stored or activated)", flush=True)
         return dest
     version = sv.next_version(skill_id)
     stored = sv.store(skill_id, stage, version)
-    verdict = "PASSED" if report["passed"] else "FAILED: " + "; ".join(report["failures"])
     print(f"[{skill_id}] v{version} validation {verdict}", flush=True)
     if report["passed"]:
         sv.activate(skill_id, version)  # a failed retrain never replaces a working version
@@ -307,6 +314,175 @@ def train(
     return out_dir(skill_id)
 
 
+# ----------------------------------------------------------------------------- the UNITE way: full body, on the floor
+UNITE_PY = PROJECT_ROOT / ".venv-train" / "Scripts" / "python.exe"  # MuJoCo Warp GPU stack (README: Training)
+FLOOR_ITERS = 1500  # x 4096 worlds x 24 steps = 147M env steps (tier release needs >= 10M)
+RUN_REPORT = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite" / "tools" / "run_report.py"
+FLOOR_FILES = ("policy.onnx", "policy.json", "policy.training.json", "train_log.csv", "eval.json")
+
+
+def head_target(skill_id: str) -> tuple:
+    """(pitch, yaw) rad the brain holds: 0, 0 for Hold Centre, the taught angles for a pose."""
+    sk = hs.SKILLS[skill_id]
+    return (0.0, 0.0) if sk.pose is None else (float(sk.pose[1]), float(sk.pose[0]))
+
+
+def train_floor(skill_id: str, iters: int, seed: int = 0, progress=(0, 1), scratch: Optional[Path] = None) -> Path:
+    """The UNITE way (RULES.md R35-R45): the R1 stands free on the floor and holds its head on target, every joint
+    driven by the brain, across the whole real-Earth envelope (friction 0.3-1.5, 8 deg slopes, 3 cm rough ground,
+    0.8 m/s pushes, +3 kg, weak motors, 25 ms latency, sensor noise). The UNITE trainer (training/unite/train.py, GPU)
+    writes the training card, the 10-corner evaluation and the sidecar; this wraps the result into a head-skill
+    version, writes the run report (R45) and gates it (validate_head_skill.validate_floor)."""
+    why = hs.unite_why_not(skill_id)
+    if why:
+        raise SystemExit(f"[{skill_id}] not trained: {why}")
+    if not UNITE_PY.exists():
+        raise SystemExit(f"[{skill_id}] the GPU training stack is missing: {UNITE_PY} (see README, Training)")
+    pitch, yaw = head_target(skill_id)
+    run_dir = LOGS_DIR / "unite" / "head" / f"{skill_id}_{dt.datetime.now():%Y%m%d_%H%M%S}"
+    cmd = [str(UNITE_PY), "-u", "-m", "robotcontrol.training.unite.train", "--out", str(run_dir),
+           "--head-target", f"{pitch:.6f},{yaw:.6f}", "--skill-name", skill_id, "--iters", str(iters),
+           "--seed", str(seed), "--save-every", "50", "--app-progress"]  # fmt: skip
+    print(f"[{skill_id}] UNITE floor training: head pitch {math.degrees(pitch):+.1f} deg, yaw {math.degrees(yaw):+.1f}"
+          f" deg, {iters} iterations -> {run_dir}", flush=True)  # fmt: skip
+    k0, ktot = progress
+    t0 = time.time()
+    proc = subprocess.Popen(cmd, cwd=PROJECT_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace")  # fmt: skip
+    for line in proc.stdout:
+        line = line.rstrip()
+        if not line or "solver iterations" in line or "warn_overflow" in line:
+            continue
+        if not line.startswith("@unite_progress "):
+            print(f"[{skill_id}] {line}", flush=True)
+            continue
+        u = json.loads(line.split(" ", 1)[1])
+        if u.get("phase") == "evaluating":
+            print(f"@progress {k0 + iters}/{ktot}", flush=True)
+            print(
+                "@train_stats " + json.dumps({"skill": skill_id, "phase": "validating"}, separators=(",", ":")),
+                flush=True,
+            )
+            print(f"[{skill_id}] evaluating at the 10 UNITE test conditions (takes a few minutes)", flush=True)
+            continue
+        it = int(u["iter"])
+        elapsed = time.time() - t0
+        stats = {"skill": skill_id, "iter": it, "iters": iters, "reward": u.get("head", 0.0), "head": u.get("head"),
+                 "falls": u.get("fall_rate"), "fps": u.get("sps"), "elapsed_s": round(elapsed, 1),
+                 "eta_s": round(elapsed / it * max(iters - it, 0), 1), "std": 0.0, "device": "cuda (MuJoCo Warp)",
+                 "phase": "training"}  # fmt: skip
+        print(f"@progress {k0 + it}/{ktot}", flush=True)
+        print("@train_stats " + json.dumps(stats, separators=(",", ":")), flush=True)
+        if it == 1 or it % 10 == 0:
+            print(
+                f"[{skill_id}] it {it}/{iters}  {u['env_steps'] / 1e6:.1f}M steps  falls {u['fall_rate']:.2f}  "
+                f"episode {u['ep_len_s']:.1f} s  head {u.get('head', 0):.2f}  {u['sps']:,} steps/s",
+                flush=True,
+            )
+    code = proc.wait()
+    if code != 0 or not (run_dir / "policy.training.json").exists():
+        raise SystemExit(f"[{skill_id}] UNITE trainer failed (exit {code}); run folder {run_dir}")
+    return package_floor_run(skill_id, run_dir, seed=seed, scratch=scratch, wall_s=time.time() - t0)
+
+
+def package_floor_run(skill_id: str, run_dir: Path, seed: int = 0, scratch: Optional[Path] = None,
+                      wall_s: float = 0.0) -> Path:  # fmt: skip
+    """Turn a finished training/unite run folder into a head-skill version: files, deploy.yaml, run report, gate."""
+    staging = LOGS_DIR / "head_skills" / "staging"
+    staging.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f"{skill_id}_", dir=str(staging)))
+    for f in FLOOR_FILES:
+        shutil.copy2(run_dir / f, stage / f)
+    shutil.copy2(run_dir / "latest.pt", stage / "model.pt")
+    _floor_deploy(skill_id, stage, run_dir, seed, wall_s)
+    _run_report(skill_id, stage, publish=scratch is None)
+    return _finish(skill_id, stage, scratch)
+
+
+def _floor_deploy(skill_id: str, stage: Path, run_dir: Path, seed: int, wall_s: float) -> None:
+    from ..configs.joint_map import JointMap
+
+    sk, jm, u = hs.SKILLS[skill_id], JointMap.load(), hs.UniteLayout.from_contract()
+    card = json.loads((stage / "policy.training.json").read_text(encoding="utf-8"))
+    pitch, yaw = head_target(skill_id)
+    idx = [jm.index_of(j) for j in sk.powered]
+    tr = card["trainer"]
+    deploy = {
+        "policy_name": f"r1_head_{sk.id}",
+        "skill": sk.id,
+        "label": sk.label,
+        "interface": "unite",
+        "interface_sha256": u.interface_sha256,
+        # trained standing free on the floor with every joint driven (UNITE envelope). A full-body runtime (another
+        # app, Unreal's UNITE runner) applies all 28 actions; the robot's stand runner powers only joint_names.
+        "body": "full",
+        "trained_on": f"floor, UNITE real-Earth envelope v{card.get('envelope_version')} (policy.training.json)",
+        "tier": card.get("tier"),
+        "head_target_rad": {"head_pitch": pitch, "head_yaw": yaw},
+        "step_dt": hs.POLICY_DT,
+        "num_obs": 131,
+        "num_actions": 28,
+        "joint_names": list(sk.powered),
+        "role_indices": [u.role_of(j) for j in sk.powered],
+        "unite": u.table,
+        "motor_slots": [int(jm.motor_slots[i]) for i in idx],
+        "default_joint_pos": [float(jm.defaults[i]) for i in idx],
+        "kp": [float(jm.kp[i]) for i in idx],
+        "kd": [float(jm.kd[i]) for i in idx],
+        "action_scale": [float(jm.action_scale[i]) for i in idx],
+        "action_clip": [hs.ACTION_CLIP] * len(sk.powered),
+        "soft_limit_factor": hs.SOFT_LIMIT_FACTOR,
+        "observations": [
+            {"name": n, "start": s[0], "size": s[1], "scale": s[2]}
+            for n, s in sorted(u.slots.items(), key=lambda kv: kv[1][0])
+        ],  # fmt: skip
+        "command": "none (stand skill): velocity_commands = 0, gait_phase = 0",
+        "actions": "28 roles; a full-body runtime applies all of them, the robot stand runner only role_indices",
+        "period_s": sk.period_s,
+        "max_deg": sk.max_deg,
+        "metadata": {
+            "trained_at": dt.datetime.now().isoformat(timespec="seconds"),
+            "skill": skill_id,
+            "iters": int(json.loads((run_dir / "run.json").read_text(encoding="utf-8")).get("iters", 0) or 0),
+            "env_steps": tr["env_steps"],
+            "num_envs": tr["num_envs"],
+            "seed": seed,
+            "git": _git(),
+            "device": tr.get("hardware"),
+            "env": "UniteEnv (MuJoCo Warp, floor, full envelope)",
+            "train_time_s": round(wall_s or float(tr.get("wall_s", 0.0)), 1),
+            "run_dir": run_dir.relative_to(PROJECT_ROOT).as_posix(),
+        },
+    }
+    (stage / "deploy.yaml").write_text(yaml.safe_dump(deploy, sort_keys=False), encoding="utf-8")
+
+
+def _previous_card(skill_id: str) -> Optional[Path]:
+    from ..behaviours import skill_versions as sv
+
+    for v in sorted(sv._numbers(skill_id), reverse=True):
+        card = sv.versions_dir(skill_id) / f"v{v}" / "policy.training.json"
+        if card.exists():
+            return card
+    return None
+
+
+def _run_report(skill_id: str, stage: Path, publish: bool = True) -> None:
+    """R45: one plain-language page per exported brain on the PoPunkouterSoftware site (Training reports)."""
+    if not RUN_REPORT.exists():
+        print(f"[{skill_id}] run report skipped: {RUN_REPORT} not found", flush=True)
+        return
+    cmd = [sys.executable, str(RUN_REPORT), str(stage / "policy.training.json")]
+    if not publish:  # a scratch run keeps its report to itself; only stored versions go to the site
+        cmd += ["--out", str(stage / "run_report.html")]
+    before = _previous_card(skill_id)
+    if before:
+        cmd += ["--before", str(before)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    last = (r.stdout.strip().splitlines() or r.stderr.strip().splitlines() or ["(no output)"])[-1]
+    print(f"[{skill_id}] run report (R45): {last}", flush=True)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Train a head skill and export a validated ONNX policy")
     ap.add_argument("skill", choices=sorted(hs.SKILLS) + ["all"])
@@ -315,7 +491,22 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--checkpoint-every", type=int, default=0, help="save weights every N iterations (montage)")
     ap.add_argument("--scratch", type=Path, default=None, help="train into this folder only; store no version")
+    ap.add_argument("--stand", action="store_true",
+                    help="quick dev brain on the stand (head only, CPU, minutes); never UNITE portable. Default: the "
+                         "UNITE way, full body on the floor across the real-Earth envelope (GPU, hours)")  # fmt: skip
+    ap.add_argument(
+        "--from-run",
+        type=Path,
+        default=None,
+        help="package an already finished training/unite run folder as the next version (no training)",
+    )
     args = ap.parse_args(argv)
+    if args.from_run:
+        if args.skill == "all":
+            ap.error("--from-run packages one skill")
+        package_floor_run(args.skill, args.from_run if args.from_run.is_absolute() else PROJECT_ROOT / args.from_run,
+                          seed=args.seed, scratch=args.scratch)  # fmt: skip
+        return 0 if hs.skill_status(args.skill)["state"] == "ready" else 4
     if args.checkpoint_every < 0:
         ap.error("--checkpoint-every must be >= 0")
     (MODELS_DIR / hs.SKILLS_SUBDIR).mkdir(parents=True, exist_ok=True)
@@ -323,13 +514,19 @@ def main(argv=None) -> int:
     skills = [s for s in hs.SKILLS if not hs.unite_why_not(s)] if args.skill == "all" else [args.skill]
     if args.skill != "all" and hs.unite_why_not(args.skill):
         ap.error(hs.unite_why_not(args.skill))
-    plan = [(s, args.iters or DEFAULT_ITERS.get(s, POSE_ITERS)) for s in skills]
+    if args.stand:
+        plan = [(s, args.iters or DEFAULT_ITERS.get(s, POSE_ITERS)) for s in skills]
+    else:
+        plan = [(s, args.iters or FLOOR_ITERS) for s in skills]
     total, done, ok = sum(n for _, n in plan), 0, True
     if args.scratch and len(plan) > 1:
         ap.error("--scratch trains one skill")
     for s, n in plan:
-        dest = train(s, n, args.num_envs, seed=args.seed, progress=(done, total),
-                     checkpoint_every=args.checkpoint_every, scratch=args.scratch)  # fmt: skip
+        if args.stand:
+            dest = train(s, n, args.num_envs, seed=args.seed, progress=(done, total),
+                         checkpoint_every=args.checkpoint_every, scratch=args.scratch)  # fmt: skip
+        else:
+            dest = train_floor(s, n, seed=args.seed, progress=(done, total), scratch=args.scratch)
         done += n
         if args.scratch:
             return 0

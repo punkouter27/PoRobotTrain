@@ -10,6 +10,10 @@ defaults, and a heightfield named ``floor`` laid out as a grid of patches:
 
 Each world is spawned on one patch, so a single model trains on every terrain the envelope demands. The
 height grid is also returned so the env can look up the ground under the pelvis and the feet.
+
+The GPU env (``env.UniteEnv``) uses ``build_plane_model`` instead: the floor is a plane on a mocap body tilted per
+world and the roughness a field of low boxes on a second mocap body, because MuJoCo Warp's heightfield collision is
+much slower and does not match CPU MuJoCo on slopes. The heightfield builder stays for CPU tools.
 """
 
 from __future__ import annotations
@@ -167,6 +171,71 @@ def keyframe_qpos(contract: dict) -> List[float]:
         else:
             q.append(float(joints[n].get("default") or 0.0))
     return q
+
+
+N_BUMPS = 48  # low boxes in the roughness field
+BUMP_FIELD_M = 4.0  # they cover +-4 m around the spawn point (a standing skill stays within ~1 m of it)
+
+
+def plane_host_xml(contract: dict, creature: str, spec: TerrainSpec) -> str:
+    """The GPU host scene: the floor is a plane on a mocap body (tilted per world for slopes) and the roughness a field
+    of low boxes on a second mocap body (sunk per world so 0..rough_max stands proud). MuJoCo Warp's heightfield
+    collision is ~8x slower than primitive contacts and does not reproduce CPU MuJoCo on sloped heightfields, so every
+    floor contact here is plane/box vs capsule, which MuJoCo Warp computes exactly as CPU MuJoCo does."""
+    opt = contract["physics"]["option"]
+    gravity = " ".join(f"{g:g}" for g in opt["gravity"])
+    option = (
+        f'<option timestep="{opt["timestep"]:g}" integrator="{INTEGRATORS[int(opt["integrator"])]}" '
+        f'cone="{CONES[int(opt["cone"])]}" solver="{SOLVERS[int(opt["solver"])]}" '
+        f'jacobian="{JACOBIANS[int(opt["jacobian"])]}" iterations="{int(opt["iterations"])}" '
+        f'ls_iterations="{int(opt["ls_iterations"])}" impratio="{opt["impratio"]:g}" '
+        f'tolerance="{opt["tolerance"]:g}" gravity="{gravity}"/>'
+    )
+    key = keyframe_qpos(contract)
+    # priority 2 > the creature's 1: floor contacts use the floor's condim 3 (envelope world_limits.condim = [3])
+    contact = 'priority="2" friction="1 0.005 0.0001" condim="3" contype="1" conaffinity="0"'
+    rng = np.random.default_rng(spec.seed)
+    hz = 0.5 * spec.rough_max_m
+    bumps = []
+    for k in range(N_BUMPS):
+        x, y = rng.uniform(-BUMP_FIELD_M, BUMP_FIELD_M, 2)
+        a = rng.uniform(0.0, math.pi)
+        bumps.append(
+            f'      <geom name="floor_bump_{k}" type="box" pos="{x:.4f} {y:.4f} {hz:g}" '
+            f'size="{rng.uniform(0.05, 0.6):.4f} {rng.uniform(0.02, 0.15):.4f} {hz:g}" '
+            f'quat="{math.cos(a / 2):.6f} 0 0 {math.sin(a / 2):.6f}" {contact}/>'
+        )
+    creature_xml = (creature_dir(creature) / "creature.xml").as_posix()
+    nl = "\n"
+    return f"""<mujoco model="unite_train_{creature}">
+  <compiler angle="radian" autolimits="true"/>
+  <include file="{creature_xml}"/>
+  {option}
+  <worldbody>
+    <body name="terrain_plane" mocap="true">
+      <geom name="floor" type="plane" size="0 0 0.05" {contact}/>
+    </body>
+    <body name="terrain_rough" mocap="true">
+{nl.join(bumps)}
+    </body>
+  </worldbody>
+  <keyframe>
+    <key name="home" qpos="{" ".join(f"{q:.6g}" for q in key)}" mpos="0 0 0 0 0 -1" mquat="1 0 0 0 1 0 0 0"/>
+  </keyframe>
+</mujoco>
+"""
+
+
+def build_plane_model(creature: str, spec: TerrainSpec, out_dir: Path):
+    """Compile the GPU host scene (plane + bump field on mocap bodies). Returns (mjModel, xml_path)."""
+    import mujoco
+
+    contract = load_contract(creature)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    xml_path = out_dir / "host_plane.xml"
+    xml_path.write_text(plane_host_xml(contract, creature, spec), encoding="utf-8")
+    return mujoco.MjModel.from_xml_path(str(xml_path)), xml_path
 
 
 def build_model(creature: str, spec: TerrainSpec, out_dir: Path):

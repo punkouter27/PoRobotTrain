@@ -58,6 +58,22 @@ robotcontrol.main_runner --target sim | urlab | real     (identical code; only t
 
 See `docs/ue5_setup.md` for the Unreal 5.7 + URLab install and `docs/sim_to_real_level0.md` for the robot procedure.
 
+## Training: UNITE head skills on the GPU
+
+Head skills (Hold Centre, taught poses) are trained the UNITE way: the R1 stands free on the floor across the
+whole real-Earth envelope and holds its head on target (`docs/cross_compatibility.md`, "Head skills are trained
+full-body on the floor"). That trainer runs on MuJoCo Warp in a second environment, `.venv-train`:
+
+```powershell
+uv venv .venv-train --python 3.12
+uv pip install --python .venv-train\Scripts\python.exe mujoco==4.0.0 mujoco-warp==4.0.0 warp-lang==1.19.0 numpy `
+    torch==2.14.1+cu130 onnx onnxruntime pyyaml --extra-index-url https://download.pytorch.org/whl/cu130 `
+    --index-strategy unsafe-best-match
+uv pip install --python .venv-train\Scripts\python.exe --no-deps -e RobotControl
+# what the web app's Train button runs (hours on the RTX 5070 Ti):
+.venv\Scripts\python.exe -u -m robotcontrol.training.train_head_skill hold_centre
+```
+
 ## ONNX policy contract
 
 * Input `obs` float32 `(1, N)`, output `actions` float32 `(1, A)`; observation normalisation is baked into the graph.

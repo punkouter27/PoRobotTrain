@@ -1,0 +1,68 @@
+{
+  "policy_name": "r1_head_hold_centre",
+  "creature": "unitree_r1_a5",
+  "n_obs": 131,
+  "n_action": 28,
+  "opset": 17,
+  "input": "obs[1, 131]",
+  "output": "actions[1, 28]",
+  "interface_sha256": "94377ebae772ff6ce29d36bfbd90a71c86ffaba5cbc88a2639ac0bf3332650e9",
+  "interface_sha256_16": "94377ebae772ff6c",
+  "morphology_sha256": "b49bb36630232e25eebfd43e76bfb3f81b9d738fbd7f0bc7e48e4eb105a13ca3",
+  "physics_sha256": "7072afd507e5c21da2ac81a72a2bf7fba5bd8f3b9130ae23f14c0c9b58df9c4a",
+  "policy_sha256": "6345023dbac3c18eb4228e67f9b63cfe9a0c083ad88b80c102a0afc9ec3639ae",
+  "mujoco": "4.0.0",
+  "contract_path": "PoPunkouterSoftware/docs/unite/creatures/unitree_r1_a5/contract.json",
+  "status": "conforming",
+  "training_card": "policy.training.json",
+  "training_card_sha256": "11417064d6dd2fef889d369f709dac1c8d88950441305f0f6abcb9c83270cb39",
+  "envelope_version": 2,
+  "envelope_sha256_16": "613d2fecdf1ddd59",
+  "tier": "release",
+  "skill": "hold_centre",
+  "portable": false,
+  "not_portable_reasons": [
+    "eval motor_weak: peak_torque_frac 1.0 > 0.9 of the actuator limit",
+    "eval motor_weak: joint_limit_hits_per_min 0.1875 > 0.0",
+    "eval latency_max: joint_limit_hits_per_min 0.0938 > 0.0",
+    "eval push: falls_per_min 3.8438 > 1.0",
+    "eval push: peak_torque_frac 0.9609 > 0.9 of the actuator limit",
+    "eval push: joint_limit_hits_per_min 1.125 > 0.0",
+    "eval slope: peak_torque_frac 0.9007 > 0.9 of the actuator limit",
+    "eval slope: joint_limit_hits_per_min 0.1875 > 0.0",
+    "eval rough: joint_limit_hits_per_min 0.1875 > 0.0"
+  ],
+  "robot_ready": false,
+  "not_robot_ready_reasons": [
+    "tier 'release' is not 'robot'; a physical robot needs tier robot (R43)",
+    "not portable, so not robot-ready"
+  ],
+  "command_ranges": {
+    "vx": [
+      0.0,
+      0.0
+    ],
+    "vy": [
+      0.0,
+      0.0
+    ],
+    "wz": [
+      0.0,
+      0.0
+    ]
+  },
+  "gait_period_s": 0.8,
+  "head_target_rad": {
+    "head_pitch": 0.0,
+    "head_yaw": 0.0
+  },
+  "ort_vs_torch_max_abs_diff": 1.430511474609375e-06,
+  "provenance": {
+    "app": "PoRobotTrain",
+    "entrypoint": "robotcontrol.training.unite.train",
+    "git": "60a7de3",
+    "env_steps": 147456000,
+    "tier": "release",
+    "train_log_sha256": "694383d3be15777f48eeac750de25ca7b91c6ddf65a7ee26fd033eb287b33197"
+  }
+}

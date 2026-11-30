@@ -138,6 +138,8 @@ namespace
 		{
 			S.bUniteContract = true;
 			J->TryGetStringField(TEXT("interface_sha256"), S.UniteInterfaceSha);
+			FString Body;
+			S.bFullBody = J->TryGetStringField(TEXT("body"), Body) && Body == TEXT("full");
 			if (S.RoleIndices.Num() != K)
 			{
 				S.Reason = TEXT("UNITE deploy.json has no role_indices for its joints");

@@ -108,7 +108,10 @@ public sealed record JobProgressDto(
     [property: JsonPropertyName("eta_s")] double? EtaS = null,
     [property: JsonPropertyName("std")] double? Std = null,
     [property: JsonPropertyName("device")] string? Device = null,
-    [property: JsonPropertyName("phase")] string? Phase = null);
+    [property: JsonPropertyName("phase")] string? Phase = null,
+    // UNITE floor training (full body): share of episodes that ended in a fall, and how well the head holds (0..1)
+    [property: JsonPropertyName("falls")] double? Falls = null,
+    [property: JsonPropertyName("head")] double? Head = null);
 
 // ------------------------------------------------------------------------------------- walk sandbox (#20)
 

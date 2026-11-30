@@ -23,7 +23,17 @@ from .head_skills import SKILLS, SKILLS_SUBDIR, sha256_file
 
 # what makes a version: the policy, its contract + gate, and the training record
 # policy.json is the UNITE sidecar (RULES.md R10): it travels with the onnx everywhere the onnx goes
-FILES = ("policy.onnx", "policy.json", "deploy.yaml", "deploy.json", "validation.json", "model.pt", "train_log.csv")
+FILES = (
+    "policy.onnx",
+    "policy.json",
+    "policy.training.json",
+    "eval.json",
+    "deploy.yaml",
+    "deploy.json",
+    "validation.json",
+    "model.pt",
+    "train_log.csv",
+)
 _V = re.compile(r"^v(\d+)$")
 
 

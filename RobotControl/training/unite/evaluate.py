@@ -14,6 +14,8 @@ Metrics (per corner), with the definitions the card records:
                                excluding the 1 s after a fall/reset
 * ``peak_torque_frac``         max over all steps and actuators of |force| / that world's force limit
 * ``joint_limit_hits_per_min`` entries into the last 0.01 rad before a hard joint stop, per minute
+* ``head_err_deg_mean/_max``   head skills only (``EnvConfig.head_target``): worst head joint's |q - target|,
+                               mean and max over the same settled steps (PoRobotTrain's deploy gate, not R40)
 """
 
 from __future__ import annotations
@@ -64,6 +66,7 @@ def run_corner(session, cfg: EnvConfig) -> Dict:
     hits = 0
     err_sum, err_n = 0.0, 0
     peak = 0.0
+    head_sum, head_max = 0.0, 0.0
     since_reset = torch.zeros(N, device=env.device)
     prev_hit = env.joint_limit_hits()
     obs = env.obs
@@ -78,6 +81,10 @@ def run_corner(session, cfg: EnvConfig) -> Dict:
         e = (cmd[:, :2] - v[:, :2]).norm(dim=-1)
         err_sum += float(e[ok].sum())
         err_n += int(ok.sum())
+        he = env.head_err_deg()
+        head_sum += float(he[ok].sum())
+        if ok.any():
+            head_max = max(head_max, float(he[ok].max()))
         peak = max(peak, float(env.torque_frac().max()))
         hit = env.joint_limit_hits()
         hits += int((hit & ~prev_hit).sum())
@@ -93,6 +100,11 @@ def run_corner(session, cfg: EnvConfig) -> Dict:
         "joint_limit_hits_per_min": round(hits / minutes, 4),
         "falls": int(falls),
         "sim_minutes": round(minutes, 2),
+        **(
+            {"head_err_deg_mean": round(head_sum / max(err_n, 1), 3), "head_err_deg_max": round(head_max, 3)}
+            if env.head_j.numel()
+            else {}
+        ),
     }
 
 
@@ -107,15 +119,25 @@ def evaluate(policy: Path, base: EnvConfig, episodes: int = 32, seed: int = 100)
     passing = env_def["eval"]["pass"]
     for name, spec in env_def["eval"]["corners"].items():
         res = run_corner(session, corner_config(name, spec, base, episodes, seed))
-        ok = (res["falls_per_min"] <= passing["falls_per_min_max"]
-              and res["lin_vel_err_mps"] <= passing["lin_vel_err_mps_max"]
-              and res["peak_torque_frac"] <= passing["peak_torque_frac_max"]
-              and res["joint_limit_hits_per_min"] <= passing["joint_limit_hits_per_min_max"])
+        ok = (
+            res["falls_per_min"] <= passing["falls_per_min_max"]
+            and res["lin_vel_err_mps"] <= passing["lin_vel_err_mps_max"]
+            and res["peak_torque_frac"] <= passing["peak_torque_frac_max"]
+            and res["joint_limit_hits_per_min"] <= passing["joint_limit_hits_per_min_max"]
+        )
         res["pass"] = bool(ok)
         out[name] = res
-        print(f"  {name:13s} {'PASS' if ok else 'FAIL'}  falls/min {res['falls_per_min']:.3f}  "
-              f"vel err {res['lin_vel_err_mps']:.3f} m/s  peak torque {res['peak_torque_frac']:.2f}  "
-              f"limit hits/min {res['joint_limit_hits_per_min']:.2f}", flush=True)
+        print(
+            f"  {name:13s} {'PASS' if ok else 'FAIL'}  falls/min {res['falls_per_min']:.3f}  "
+            f"vel err {res['lin_vel_err_mps']:.3f} m/s  peak torque {res['peak_torque_frac']:.2f}  "
+            f"limit hits/min {res['joint_limit_hits_per_min']:.2f}"
+            + (
+                f"  head err {res['head_err_deg_mean']:.2f} / max {res['head_err_deg_max']:.1f} deg"
+                if "head_err_deg_mean" in res
+                else ""
+            ),
+            flush=True,
+        )
     return out
 
 
@@ -126,8 +148,12 @@ def main():
     ap.add_argument("--seed", type=int, default=100)
     a = ap.parse_args()
     meta = json.loads((a.run_dir / "run.json").read_text(encoding="utf-8"))
-    base = EnvConfig(creature=meta["creature"], commands=Commands(**meta["commands"]),
-                     scene_dir=a.run_dir / "scenes")
+    base = EnvConfig(
+        creature=meta["creature"],
+        commands=Commands(**meta["commands"]),
+        scene_dir=a.run_dir / "scenes",
+        head_target=meta.get("head_target"),
+    )
     res = evaluate(a.run_dir / "policy.onnx", base, a.episodes, a.seed)
     (a.run_dir / "eval.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     print(f"all corners pass: {all(r['pass'] for r in res.values())}")

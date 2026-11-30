@@ -98,3 +98,20 @@ def test_randomisation_covers_the_envelope():
 def test_latency_and_pushes_are_live(env):
     assert int(env.delay_sub.max()) >= 4  # 20-25 ms reached at 5 ms substeps
     assert not math.isnan(float(env.obs.sum()))
+
+
+def test_terrain_plane_matches_the_simulated_floor(env):
+    """Per-world terrain (plane + bump field on mocap bodies): the normal the env uses for the ground height and the
+    fall rule is the plane MuJoCo collides with, slopes stay inside the envelope, and a slope corner is exact."""
+    q = env.mocap_quat[:, env.plane_mocap]
+    w, xyz = q[:, :1], q[:, 1:]
+    z = torch.tensor([0.0, 0.0, 1.0], device="cuda").expand(N, 3)
+    t = 2.0 * torch.cross(xyz, z, dim=-1)
+    n_sim = z + w * t + torch.cross(xyz, t, dim=-1)
+    assert torch.allclose(n_sim, env.normal, atol=1e-5)
+    assert float(env.slope_deg.max()) <= 8.0 + 1e-4
+    assert float(env.ground(torch.zeros(N, 2, device="cuda")).abs().max()) < 1e-6  # the plane passes the origin
+    slope = S.TerrainSpec(only="slope", slope_max_deg=8.0)
+    slope_env = UniteEnv(EnvConfig(num_envs=8, seed=1, terrain=slope, scene_dir=env.cfg.scene_dir))
+    tilt = torch.rad2deg(torch.acos(slope_env.normal[:, 2]))
+    assert torch.allclose(tilt, torch.full_like(tilt, 8.0), atol=1e-3)

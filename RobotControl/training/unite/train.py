@@ -42,8 +42,12 @@ TIER_FOR_STEPS = (("release", 10_000_000), ("dev", 1_000_000), ("smoke", 0))
 
 def _git_rev() -> str:
     try:
-        return subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True,
-                              text=True).stdout.strip() or "unknown"
+        return (
+            subprocess.run(
+                ["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True
+            ).stdout.strip()
+            or "unknown"
+        )
     except OSError:
         return "unknown"
 
@@ -54,8 +58,16 @@ def export_onnx(model: ActorCritic, n_obs: int, path: Path) -> float:
 
     actor = ExportActor(model.actor).cpu().eval()
     dummy = torch.zeros(1, n_obs)
-    torch.onnx.export(actor, dummy, str(path), input_names=["obs"], output_names=["actions"], opset_version=17,
-                      dynamic_axes={"obs": {0: "batch"}, "actions": {0: "batch"}}, dynamo=False)
+    torch.onnx.export(
+        actor,
+        dummy,
+        str(path),
+        input_names=["obs"],
+        output_names=["actions"],
+        opset_version=17,
+        dynamic_axes={"obs": {0: "batch"}, "actions": {0: "batch"}},
+        dynamo=False,
+    )
     x = torch.randn(256, n_obs) * 0.5
     with torch.no_grad():
         want = actor(x).numpy()
@@ -76,40 +88,88 @@ def write_card(out: Path, env: UniteEnv, cfg: EnvConfig, ppo_cfg: PPOConfig, met
         "interface_sha256": c["hashes"]["interface_sha256"],
         "morphology_sha256": c["hashes"]["morphology_sha256"],
         "physics_sha256": c["hashes"]["physics_sha256"],
-        "skill": {"name": meta.get("skill", "walk"), "kind": "locomotion",
-                  "command_ranges": {"vx": list(cfg.commands.vx), "vy": list(cfg.commands.vy),
-                                     "wz": list(cfg.commands.wz)},
-                  "gait_period_s": 0.8},
+        "skill": {
+            "name": meta.get("skill_name") or meta.get("skill", "walk"),
+            "app": "PoRobotTrain",
+            "kind": "posture" if cfg.head_target else "locomotion",
+            **(
+                {
+                    "head_target_rad": dict(cfg.head_target),
+                    "description": "stands still on the floor under the full envelope (zero velocity command) "
+                    "and holds the head at head_target_rad",
+                }
+                if cfg.head_target
+                else {}
+            ),
+            "command_ranges": {"vx": list(cfg.commands.vx), "vy": list(cfg.commands.vy), "wz": list(cfg.commands.wz)},
+            "gait_period_s": 0.8,
+        },
         "tier": tier,
-        "env": {"episode_s": cfg.episode_s,
-                "termination": dict(e["env"]["termination"]),
-                "reset": {"yaw_rad": [-3.141593, 3.141593], "roll_pitch_max_rad": cfg.reset_roll_pitch_max_rad,
-                          "joint_std_rad": cfg.reset_joint_std_rad, "base_pos_std_m": cfg.reset_base_pos_std_m},
-                "command_resample_s": list(cfg.commands.resample_s),
-                "world": {"floor": "hfield 'floor' (flat / pyramid slopes / uniform rough patches)",
-                          "contact": {"floor_friction": "randomised, applied to floor AND creature geoms (pair max)",
-                                      "condim_floor": 3, "condim_creature": 6, "cone": "pyramidal",
-                                      "solref": "MuJoCo default", "solimp": "MuJoCo default"},
-                          "gravity": list(e["earth"]["gravity"])}},
+        "env": {
+            "episode_s": cfg.episode_s,
+            "termination": dict(e["env"]["termination"]),
+            "reset": {
+                "yaw_rad": [-3.141593, 3.141593],
+                "roll_pitch_max_rad": cfg.reset_roll_pitch_max_rad,
+                "joint_std_rad": cfg.reset_joint_std_rad,
+                "base_pos_std_m": cfg.reset_base_pos_std_m,
+            },
+            "command_resample_s": list(cfg.commands.resample_s),
+            "world": {
+                "floor": "per world: a plane on a mocap body, flat / tilted 0.25-1 x slope max in a random heading / "
+                "with a field of 48 low boxes standing 0.3-1 x rough max proud (30 / 35 / 35 %); no heightfield "
+                "(MuJoCo Warp's is ~8x slower and inexact on slopes)",
+                "contact": {
+                    "floor_friction": "randomised, applied to floor AND creature geoms (pair max)",
+                    "condim_floor": 3,
+                    "condim_creature": 6,
+                    "floor_priority": "2 (> creature 1): floor contacts use condim 3",
+                    "cone": "pyramidal",
+                    "solref": "MuJoCo default",
+                    "solimp": "MuJoCo default",
+                },
+                "gravity": list(e["earth"]["gravity"]),
+            },
+        },
         "randomisation": cfg.randomisation.as_card(),
-        "curriculum": {"kind": "linear ramp from nominal to the ranges above (randomisation, push, obs noise, "
-                               "share of slope/rough patches)",
-                       "ramp_iters": meta["ramp_iters"], "full_envelope_iters": meta["full_envelope_iters"]},
+        "curriculum": {
+            "kind": "linear ramp from nominal to the ranges above (randomisation, push, obs noise, "
+            "slope and roughness amplitudes)",
+            "ramp_iters": meta["ramp_iters"],
+            "full_envelope_iters": meta["full_envelope_iters"],
+        },
         "obs_noise_std": asdict(cfg.obs_noise),
         "obs_noise_units": "physical (rad, rad/s, unit gravity), added before the contract slot scale",
         "reward": {"terms": dict(cfg.weights)},
-        "trainer": {"algorithm": "ppo", "seed": cfg.seed, "env_steps": int(meta["env_steps"]),
-                    "num_envs": cfg.num_envs, "hyperparameters": ppo_cfg.as_dict(),
-                    "network": {"kind": "mlp", "export": "deterministic_mean", "hidden": ppo_cfg.actor_hidden,
-                                "activation": "elu"},
-                    "hardware": meta["hardware"], "wall_s": round(meta["wall_s"], 1),
-                    "mujoco": c["physics"]["mujoco"], "mujoco_warp": meta["mujoco_warp"],
-                    "entrypoint": "robotcontrol.training.unite.train", "git": meta["git"]},
+        "trainer": {
+            "algorithm": "ppo",
+            "seed": cfg.seed,
+            "env_steps": int(meta["env_steps"]),
+            "num_envs": cfg.num_envs,
+            "hyperparameters": ppo_cfg.as_dict(),
+            "network": {
+                "kind": "mlp",
+                "export": "deterministic_mean",
+                "hidden": ppo_cfg.actor_hidden,
+                "activation": "elu",
+            },
+            "hardware": meta["hardware"],
+            "wall_s": round(meta["wall_s"], 1),
+            "mujoco": c["physics"]["mujoco"],
+            "mujoco_warp": meta["mujoco_warp"],
+            "entrypoint": "robotcontrol.training.unite.train",
+            "git": meta["git"],
+        },
         "logs": {"file": "train_log.csv"},
-        "eval": {"corners": evals, "policy_evaluated": "policy.onnx (onnxruntime CPU)",
-                 "definitions": "RobotControl/training/unite/evaluate.py module docstring"},
-        "benchmark": {"steps_per_s": int(meta["steps_per_s"]),
-                      "source": "measured by this training run (env steps / wall s), same machine"},
+        "eval": {
+            "corners": evals,
+            "policy_evaluated": "policy.onnx (onnxruntime CPU)",
+            "definitions": "RobotControl/training/unite/evaluate.py module docstring",
+        },
+        "benchmark": {
+            "steps_per_s": int(meta["steps_per_s"]),
+            "source": "measured by this training run (env steps / wall s), same machine",
+        },
     }
     p = out / "policy.training.json"
     p.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
@@ -149,15 +209,39 @@ def main():
     ap.add_argument("--eval-episodes", type=int, default=32)
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--init", type=Path, help="warm start: load model weights only (same interface) from a .pt")
-    ap.add_argument("--keep-std", action="store_true",
-                    help="with --init: keep the checkpoint's action noise instead of re-opening it (fine-tuning)")
+    ap.add_argument(
+        "--keep-std",
+        action="store_true",
+        help="with --init: keep the checkpoint's action noise instead of re-opening it (fine-tuning)",
+    )
     ap.add_argument("--smoke", action="store_true", help="tiny run that exercises every stage end to end")
     ap.add_argument("--no-eval", action="store_true")
-    ap.add_argument("--curriculum-frac", type=float, default=0.5,
-                    help="ramp randomisation/terrain/noise from nominal to the full envelope over this fraction "
-                         "of --iters; the rest of the run trains at the full envelope")
-    ap.add_argument("--skill", choices=("walk", "stand"), default="walk",
-                    help="stand = zero velocity command throughout (balance under the full envelope)")
+    ap.add_argument(
+        "--curriculum-frac",
+        type=float,
+        default=0.5,
+        help="ramp randomisation/terrain/noise from nominal to the full envelope over this fraction "
+        "of --iters; the rest of the run trains at the full envelope",
+    )
+    ap.add_argument(
+        "--skill",
+        choices=("walk", "stand"),
+        default="walk",
+        help="stand = zero velocity command throughout (balance under the full envelope)",
+    )
+    ap.add_argument(
+        "--head-target",
+        metavar="PITCH,YAW",
+        help="head skill (implies --skill stand): hold head_pitch,head_yaw at these angles (rad) while "
+        "standing; Hold Centre is 0,0",
+    )
+    ap.add_argument("--skill-name", help="name recorded in the card (default: --skill)")
+    ap.add_argument("--head-weight", type=float, default=1.0, help="weight of task_head_track")
+    ap.add_argument(
+        "--app-progress",
+        action="store_true",
+        help="print '@unite_progress' JSON lines every iteration (the PoRobotTrain head-skill job reads them)",
+    )
     a = ap.parse_args()
     if a.smoke:
         a.iters, a.envs, a.save_every, a.log_every, a.eval_episodes = 3, 256, 2, 1, 20
@@ -166,16 +250,33 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
     commands = Commands()
+    head_target = None
+    if a.head_target:
+        pitch, yaw = (float(x) for x in a.head_target.split(","))
+        head_target = {"head_pitch": pitch, "head_yaw": yaw}
+        a.skill = "stand"
     if a.skill == "stand":
         commands = Commands(vx=(0.0, 0.0), vy=(0.0, 0.0), wz=(0.0, 0.0), p_standing=1.0)
-    cfg = EnvConfig(creature=a.creature, num_envs=a.envs, seed=a.seed, commands=commands,
-                    terrain=S.TerrainSpec(seed=a.seed), scene_dir=out / "scenes")
+    cfg = EnvConfig(
+        creature=a.creature,
+        num_envs=a.envs,
+        seed=a.seed,
+        commands=commands,
+        terrain=S.TerrainSpec(seed=a.seed),
+        scene_dir=out / "scenes",
+        head_target=head_target,
+    )
+    if head_target:
+        cfg.weights["task_head_track"] = a.head_weight
     env = UniteEnv(cfg)
     c = env.contract
     # R24: one line naming the contract and interface hash this run trains against
-    print(f"UNITE train: creature {a.creature}  contract {S.creature_dir(a.creature) / 'contract.json'}  "
-          f"interface {c['hashes']['interface_sha256'][:16]}  {env.n_obs} obs / {env.n_act} act  "
-          f"envelope v{env.envelope['envelope_version']}", flush=True)
+    print(
+        f"UNITE train: creature {a.creature}  contract {S.creature_dir(a.creature) / 'contract.json'}  "
+        f"interface {c['hashes']['interface_sha256'][:16]}  {env.n_obs} obs / {env.n_act} act  "
+        f"envelope v{env.envelope['envelope_version']}",
+        flush=True,
+    )
 
     pcfg = PPOConfig()
     model = ActorCritic(env.n_obs, env.n_priv, env.n_act, pcfg).to(env.device)
@@ -187,7 +288,9 @@ def main():
         if not a.keep_std:
             with torch.no_grad():  # re-open exploration for the new skill
                 model.log_std.fill_(float(np.log(pcfg.init_std)))
-        print(f"warm start: weights from {a.init} (iter {ck.get('iter')}, {ck.get('env_steps', 0):,} steps)", flush=True)
+        print(
+            f"warm start: weights from {a.init} (iter {ck.get('iter')}, {ck.get('env_steps', 0):,} steps)", flush=True
+        )
     if a.resume and (out / "latest.pt").exists():
         ck = torch.load(out / "latest.pt", map_location=env.device, weights_only=False)
         model.load_state_dict(ck["model"])
@@ -198,11 +301,20 @@ def main():
 
     import importlib.metadata as md
 
-    meta = {"creature": a.creature, "skill": a.skill, "commands": asdict(cfg.commands), "seed": a.seed,
-            "num_envs": a.envs,
-            "hardware": f"{torch.cuda.get_device_name(0)} / {platform.processor() or platform.machine()}",
-            "mujoco_warp": md.version("mujoco-warp"), "git": _git_rev(),
-            "init": str(a.init) if a.init else None}
+    meta = {
+        "creature": a.creature,
+        "skill": a.skill,
+        "commands": asdict(cfg.commands),
+        "seed": a.seed,
+        "num_envs": a.envs,
+        "hardware": f"{torch.cuda.get_device_name(0)} / {platform.processor() or platform.machine()}",
+        "mujoco_warp": md.version("mujoco-warp"),
+        "git": _git_rev(),
+        "init": str(a.init) if a.init else None,
+        "head_target": head_target,
+        "skill_name": a.skill_name,
+        "iters": a.iters,
+    }
     (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
     terms = list(cfg.weights)
@@ -211,8 +323,11 @@ def main():
     logf = open(log_path, "w" if new_log else "a", newline="", encoding="utf-8")
     writer = csv.writer(logf)
     if new_log:
-        writer.writerow(["iter", "env_steps", "wall_s", "mean_return", "mean_ep_len_s", "fall_rate"]
-                        + [f"r_{t}" for t in terms] + ["steps_per_s", "lr", "std", "kl"])
+        writer.writerow(
+            ["iter", "env_steps", "wall_s", "mean_return", "mean_ep_len_s", "fall_rate"]
+            + [f"r_{t}" for t in terms]
+            + ["steps_per_s", "lr", "std", "kl"]
+        )
 
     obs, priv = env.obs, env.privileged()
     t_start = time.time()
@@ -244,17 +359,52 @@ def main():
         mlen = float(np.mean(len_hist)) * env.control_dt if len_hist else 0.0
         frate = float(np.mean(fall_hist)) if fall_hist else 0.0
         wall = wall0 + time.time() - t_start
-        writer.writerow([it, env_steps, round(wall, 1), round(mret, 4), round(mlen, 3), round(frate, 4)]
-                        + [round(sums[t] / pcfg.steps_per_env, 6) for t in terms]
-                        + [int(sps), f"{stats['lr']:.2e}", round(stats["std"], 4), round(stats["kl"], 5)])
+        writer.writerow(
+            [it, env_steps, round(wall, 1), round(mret, 4), round(mlen, 3), round(frate, 4)]
+            + [round(sums[t] / pcfg.steps_per_env, 6) for t in terms]
+            + [int(sps), f"{stats['lr']:.2e}", round(stats["std"], 4), round(stats["kl"], 5)]
+        )
+        if a.app_progress:
+            print(
+                "@unite_progress "
+                + json.dumps(
+                    {
+                        "iter": it,
+                        "iters": a.iters,
+                        "env_steps": env_steps,
+                        "fall_rate": round(frate, 4),
+                        "ep_len_s": round(mlen, 2),
+                        "sps": int(sps),
+                        "wall_s": round(wall, 1),
+                        **(
+                            {"head": round(sums["task_head_track"] / pcfg.steps_per_env / max(a.head_weight, 1e-9), 4)}
+                            if head_target
+                            else {}
+                        ),
+                    },
+                    separators=(",", ":"),
+                ),
+                flush=True,
+            )
         if it % a.log_every == 0 or it == a.iters:
             logf.flush()
-            print(f"it {it:5d}  steps {env_steps / 1e6:8.1f}M  ret {mret:8.2f}  ep {mlen:5.1f}s  falls {frate:.2f}  "
-                  f"track {sums['track_lin_vel_xy'] / pcfg.steps_per_env:.3f}  {sps:,.0f} sps  "
-                  f"lr {stats['lr']:.1e}  std {stats['std']:.2f}", flush=True)
+            print(
+                f"it {it:5d}  steps {env_steps / 1e6:8.1f}M  ret {mret:8.2f}  ep {mlen:5.1f}s  falls {frate:.2f}  "
+                f"track {sums['track_lin_vel_xy'] / pcfg.steps_per_env:.3f}  "
+                + (f"head {sums['task_head_track'] / pcfg.steps_per_env:.3f}  " if head_target else "")
+                + f"{sps:,.0f} sps  "
+                f"lr {stats['lr']:.1e}  std {stats['std']:.2f}",
+                flush=True,
+            )
         if it % a.save_every == 0 or it == a.iters:
-            ck = {"model": model.state_dict(), "opt": ppo.opt.state_dict(), "lr": ppo.lr, "iter": it,
-                  "env_steps": env_steps, "wall_s": wall}
+            ck = {
+                "model": model.state_dict(),
+                "opt": ppo.opt.state_dict(),
+                "lr": ppo.lr,
+                "iter": it,
+                "env_steps": env_steps,
+                "wall_s": wall,
+            }
             torch.save(ck, out / f"model_{it}.pt")
             torch.save(ck, out / "latest.pt")
     logf.close()
@@ -267,9 +417,16 @@ def main():
         raise SystemExit(f"R12: ONNX and trainer disagree by {diff:.2e} > 1e-5; not shipping")
 
     tier = next(t for t, n in TIER_FOR_STEPS if env_steps >= n)
-    meta.update({"tier": tier, "env_steps": env_steps, "wall_s": wall0 + time.time() - t_start,
-                 "steps_per_s": sps, "ramp_iters": ramp if a.curriculum_frac > 0 else 0,
-                 "full_envelope_iters": a.iters - (ramp if a.curriculum_frac > 0 else 0)})
+    meta.update(
+        {
+            "tier": tier,
+            "env_steps": env_steps,
+            "wall_s": wall0 + time.time() - t_start,
+            "steps_per_s": sps,
+            "ramp_iters": ramp if a.curriculum_frac > 0 else 0,
+            "full_envelope_iters": a.iters - (ramp if a.curriculum_frac > 0 else 0),
+        }
+    )
     del env, ppo
     torch.cuda.empty_cache()
 
@@ -278,28 +435,68 @@ def main():
         from .evaluate import evaluate
 
         print(f"evaluating {onnx_path.name} at every envelope corner ({a.eval_episodes} episodes each)", flush=True)
-        evals = evaluate(onnx_path, EnvConfig(creature=a.creature, commands=cfg.commands, scene_dir=out / "scenes"),
-                         a.eval_episodes)
+        if a.app_progress:
+            print('@unite_progress {"phase":"evaluating"}', flush=True)
+        evals = evaluate(
+            onnx_path,
+            EnvConfig(creature=a.creature, commands=cfg.commands, scene_dir=out / "scenes", head_target=head_target),
+            a.eval_episodes,
+        )
         (out / "eval.json").write_text(json.dumps(evals, indent=2) + "\n", encoding="utf-8")
     card_cfg = cfg
     env_for_card = UniteEnv(EnvConfig(creature=a.creature, num_envs=8, scene_dir=out / "scenes"))
-    write_card(out, env_for_card, card_cfg, pcfg, meta, {k: {kk: v[kk] for kk in (
-        "episodes", "falls_per_min", "lin_vel_err_mps", "peak_torque_frac", "joint_limit_hits_per_min")}
-        for k, v in evals.items()})
+    write_card(
+        out,
+        env_for_card,
+        card_cfg,
+        pcfg,
+        meta,
+        {
+            k: {
+                kk: v[kk]
+                for kk in (
+                    "episodes",
+                    "falls_per_min",
+                    "lin_vel_err_mps",
+                    "peak_torque_frac",
+                    "joint_limit_hits_per_min",
+                    "head_err_deg_mean",
+                    "head_err_deg_max",
+                )
+                if kk in v
+            }
+            for k, v in evals.items()
+        },
+    )
     del env_for_card
 
     code = run_guard(onnx_path, a.creature)
     sidecar = onnx_path.with_suffix(".json")
     if sidecar.exists():
         sc = json.loads(sidecar.read_text(encoding="utf-8"))
-        sc.update({
-            "command_ranges": {"vx": list(cfg.commands.vx), "vy": list(cfg.commands.vy), "wz": list(cfg.commands.wz)},
-            "gait_period_s": 0.8,
-            "ort_vs_torch_max_abs_diff": diff,
-            "provenance": {"app": "PoRobotTrain", "entrypoint": "robotcontrol.training.unite.train",
-                           "git": meta["git"], "env_steps": env_steps, "tier": tier,
-                           "train_log_sha256": hashlib.sha256(log_path.read_bytes()).hexdigest()},
-        })
+        # the brain's name in the run report and the brain store (the file stays policy.onnx)
+        if meta.get("skill_name"):
+            sc["policy_name"] = f"r1_head_{meta['skill_name']}" if head_target else meta["skill_name"]
+        sc.update(
+            {
+                "command_ranges": {
+                    "vx": list(cfg.commands.vx),
+                    "vy": list(cfg.commands.vy),
+                    "wz": list(cfg.commands.wz),
+                },
+                "gait_period_s": 0.8,
+                **({"head_target_rad": head_target} if head_target else {}),
+                "ort_vs_torch_max_abs_diff": diff,
+                "provenance": {
+                    "app": "PoRobotTrain",
+                    "entrypoint": "robotcontrol.training.unite.train",
+                    "git": meta["git"],
+                    "env_steps": env_steps,
+                    "tier": tier,
+                    "train_log_sha256": hashlib.sha256(log_path.read_bytes()).hexdigest(),
+                },
+            }
+        )
         sidecar.write_text(json.dumps(sc, indent=2) + "\n", encoding="utf-8")
         print(f"sidecar: portable={sc.get('portable')}  tier={tier}")
         for why in sc.get("not_portable_reasons") or []:

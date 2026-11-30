@@ -197,6 +197,9 @@ def _idle_roles_check(pol: hs.OnnxPolicy) -> float:
 
 
 def validate(skill_id: str, folder: Path) -> dict:
+    dep_file = folder / "deploy.yaml"
+    if dep_file.exists() and (yaml.safe_load(dep_file.read_text(encoding="utf-8")) or {}).get("body") == "full":
+        return validate_floor(skill_id, folder)  # trained full-body on the floor: the UNITE evidence is the gate
     sk = hs.SKILLS[skill_id]
     onnx_path = folder / "policy.onnx"
     pol = _load_policy(folder, sk)
@@ -246,6 +249,81 @@ def validate(skill_id: str, folder: Path) -> dict:
             "runtime": runtime,
             # headline number the clients show
             "track_err_deg": runtime["mean_err_deg"],
+        },
+    }
+    (folder / "validation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    dep_path = folder / "deploy.yaml"
+    dep = yaml.safe_load(dep_path.read_text(encoding="utf-8")) or {}
+    dep["validation"] = {k: report[k] for k in ("passed", "failures", "policy_sha256", "validated_at", "metrics")}
+    dep_path.write_text(yaml.safe_dump(dep, sort_keys=False), encoding="utf-8")
+    write_engine_json(skill_id, folder)
+    return report
+
+
+def validate_floor(skill_id: str, folder: Path) -> dict:
+    """Gate for a head skill trained full-body on the floor by RobotControl/training/unite/train.py (deploy.yaml
+    ``body: full``). The evidence is the UNITE trainer's own, on the exported file:
+
+    * UNITE: the sidecar says portable (card valid, tier release, all 10 envelope corners pass, R41);
+    * head accuracy: the head error at the nominal corner, and the worst corner, under the skill's bars;
+    * the physical robot's path: the Jetson runner (TrainedHeadBehaviour on the realistic stand twin, head joints
+      only, every other motor unpowered) must run it to the end under the runtime bar.
+    """
+    onnx_path = folder / "policy.onnx"
+    sc = json.loads((folder / "policy.json").read_text(encoding="utf-8"))
+    evals = json.loads((folder / "eval.json").read_text(encoding="utf-8"))
+    bar_nom, bar_dr, bar_rt = bars(skill_id)
+    failures = []
+    if sc.get("policy_sha256") != hs.sha256_file(onnx_path):
+        failures.append("policy.json does not describe this policy.onnx")
+    if not sc.get("portable"):
+        failures.append("UNITE: not portable: " + "; ".join(sc.get("not_portable_reasons") or ["(no reason given)"]))
+    parity = float(sc.get("ort_vs_torch_max_abs_diff", 1.0))
+    if not parity < 1e-4:
+        failures.append(f"ONNX/PyTorch mismatch {parity:.2e}")
+    nominal = evals.get("nominal", {})
+    head_nom = nominal.get("head_err_deg_mean")
+    head_worst = max((v.get("head_err_deg_mean", 1e9) for v in evals.values()), default=1e9)
+    worst_corner = max(evals, key=lambda k: evals[k].get("head_err_deg_mean", 1e9)) if evals else "?"
+    if head_nom is None or not head_nom < bar_nom:
+        failures.append(f"head error on a flat floor {head_nom} deg >= {bar_nom} deg")
+    if not head_worst < bar_dr:
+        failures.append(f"head error at {worst_corner} {head_worst} deg >= {bar_dr} deg")
+    runtime = _runtime_rollout(skill_id, onnx_path)
+    if runtime["exit_code"] != 0:
+        failures.append(f"robot stand runner stopped: {runtime['abort'] or 'exit ' + str(runtime['exit_code'])}")
+    elif runtime["mean_err_deg"] is None or not runtime["mean_err_deg"] < bar_rt:
+        failures.append(f"robot stand runner mean error {runtime['mean_err_deg']} deg >= {bar_rt} deg")
+    report = {
+        "skill": skill_id,
+        "passed": not failures,
+        "failures": failures,
+        "policy_sha256": hs.sha256_file(onnx_path),
+        "validated_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "bars_deg": {"nominal": bar_nom, "worst_corner": bar_dr, "runtime": bar_rt},
+        "metrics": {
+            "onnx_parity": parity,
+            "interface": "unite",
+            "body": "full",
+            "portable": bool(sc.get("portable")),
+            "tier": (sc.get("provenance") or {}).get("tier"),
+            "corners": {
+                k: {
+                    kk: v.get(kk)
+                    for kk in (
+                        "pass",
+                        "falls_per_min",
+                        "peak_torque_frac",
+                        "joint_limit_hits_per_min",
+                        "head_err_deg_mean",
+                    )
+                }
+                for k, v in evals.items()
+            },
+            "nominal": {"mean_err_deg": head_nom},
+            "randomised": {"mean_err_deg": head_worst, "corner": worst_corner},
+            "runtime": runtime,
+            "track_err_deg": head_nom,
         },
     }
     (folder / "validation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

@@ -62,11 +62,22 @@ class Randomisation:
     def nominal() -> Randomisation:
         """Every parameter pinned at its nominal value (evaluation corners override one at a time)."""
         return Randomisation(
-            floor_friction=(0.9, 0.9), body_mass_scale=(1.0, 1.0), base_payload_kg=(0.0, 0.0),
-            com_offset_m=(0.0, 0.0), kp_scale=(1.0, 1.0), kd_scale=(1.0, 1.0), motor_strength_scale=(1.0, 1.0),
-            joint_friction_scale=(1.0, 1.0), armature_scale=(1.0, 1.0), joint_offset_rad=(0.0, 0.0),
-            action_latency_ms=(0.0, 0.0), imu_gyro_bias_rad_s=(0.0, 0.0), push_max_mps=(0.0, 0.0),
-            push_interval_s=(4.0, 10.0), terrain_rough_max_m=(0.0, 0.0), terrain_slope_max_deg=(0.0, 0.0),
+            floor_friction=(0.9, 0.9),
+            body_mass_scale=(1.0, 1.0),
+            base_payload_kg=(0.0, 0.0),
+            com_offset_m=(0.0, 0.0),
+            kp_scale=(1.0, 1.0),
+            kd_scale=(1.0, 1.0),
+            motor_strength_scale=(1.0, 1.0),
+            joint_friction_scale=(1.0, 1.0),
+            armature_scale=(1.0, 1.0),
+            joint_offset_rad=(0.0, 0.0),
+            action_latency_ms=(0.0, 0.0),
+            imu_gyro_bias_rad_s=(0.0, 0.0),
+            push_max_mps=(0.0, 0.0),
+            push_interval_s=(4.0, 10.0),
+            terrain_rough_max_m=(0.0, 0.0),
+            terrain_slope_max_deg=(0.0, 0.0),
         )
 
 
@@ -139,6 +150,13 @@ class EnvConfig:
     naconmax_per_world: int = 64
     njmax_per_world: int = 256
     scene_dir: Optional[Path] = None
+    # Head skill on the floor (PoRobotTrain head skills as UNITE brains): role -> target joint angle (rad), e.g.
+    # {"head_pitch": 0.0, "head_yaw": 0.0} for Hold Centre. The brain stands (zero velocity command) under the full
+    # envelope and holds the head there. The target is baked into the brain: the contract has no command slot for it.
+    head_target: Optional[Dict[str, float]] = None
+
+
+HEAD_TRACK_SCALE_RAD2 = 0.01  # task_head_track = exp(-sum(err^2) / this): 0.37 at 5.7 deg rms on both joints
 
 
 class UniteEnv:
@@ -164,45 +182,70 @@ class UniteEnv:
         self.max_steps = int(round(cfg.episode_s / self.control_dt))
 
         scene_dir = cfg.scene_dir or (Path(__file__).resolve().parents[3] / "logs" / "unite" / "_scenes")
-        m, heights, kinds, params, self.xml_path = S.build_model(cfg.creature, cfg.terrain, scene_dir)
+        m, self.xml_path = S.build_plane_model(cfg.creature, cfg.terrain, scene_dir)
         self.mjm = m
         if abs(m.opt.timestep * self.decimation - self.control_dt) > 1e-9:  # R19
-            raise SystemExit(f"timestep {m.opt.timestep} x decimation {self.decimation} != control_dt {self.control_dt}")
+            raise SystemExit(
+                f"timestep {m.opt.timestep} x decimation {self.decimation} != control_dt {self.control_dt}"
+            )
         if list(m.opt.gravity) != list(env["earth"]["gravity"]):  # R19 / R35
             raise SystemExit(f"gravity {list(m.opt.gravity)} is not Earth {env['earth']['gravity']}")
         d = mujoco.MjData(m)
         mujoco.mj_resetDataKeyframe(m, d, 0)
         self._index_model(c, m)
-        # seed state clear of the terrain (every world is respawned on its patch in reset())
-        d.qpos[self.free_q + 2] = float(heights.max()) + 5.0
+        # seed state clear of the terrain (every world gets its own terrain and is respawned in reset())
+        d.qpos[self.free_q + 2] = 5.0
         mujoco.mj_forward(m, d)
-        self._terrain_tensors(heights, kinds, params)
+        self.plane_mocap = int(m.body_mocapid[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "terrain_plane")])
+        self.rough_mocap = int(m.body_mocapid[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "terrain_rough")])
 
         # ---- GPU model with per-world fields (R37)
         self.wm = mjw.put_model(
             m,
-            batch_sizes={k: N for k in ("body_mass", "body_inertia", "body_ipos", "geom_friction", "actuator_gainprm",
-                                        "actuator_biasprm", "actuator_forcerange", "dof_frictionloss",
-                                        "dof_armature")},
+            batch_sizes={
+                k: N
+                for k in (
+                    "body_mass",
+                    "body_inertia",
+                    "body_ipos",
+                    "geom_friction",
+                    "actuator_gainprm",
+                    "actuator_biasprm",
+                    "actuator_forcerange",
+                    "dof_frictionloss",
+                    "dof_armature",
+                )
+            },
         )
         self.wm.opt.warn_overflow = 0
         self.wd = mjw.put_data(m, d, nworld=N, naconmax=N * cfg.naconmax_per_world, njmax=cfg.njmax_per_world)
         t = wp.to_torch
         self.qpos, self.qvel, self.ctrl = t(self.wd.qpos), t(self.wd.qvel), t(self.wd.ctrl)
         self.site_xpos = t(self.wd.site_xpos)
+        self.mocap_pos, self.mocap_quat = t(self.wd.mocap_pos), t(self.wd.mocap_quat)
         self.qacc_ws = t(self.wd.qacc_warmstart)
         self.actuator_force = t(self.wd.actuator_force)
         self.m_mass, self.m_inertia, self.m_ipos = t(self.wm.body_mass), t(self.wm.body_inertia), t(self.wm.body_ipos)
         self.m_friction = t(self.wm.geom_friction)
-        self.m_gain, self.m_bias, self.m_frange = t(self.wm.actuator_gainprm), t(self.wm.actuator_biasprm), t(
-            self.wm.actuator_forcerange
+        self.m_gain, self.m_bias, self.m_frange = (
+            t(self.wm.actuator_gainprm),
+            t(self.wm.actuator_biasprm),
+            t(self.wm.actuator_forcerange),
         )
         self.m_frictionloss, self.m_armature = t(self.wm.dof_frictionloss), t(self.wm.dof_armature)
         self.base = {
             k: v[0].clone()
-            for k, v in dict(mass=self.m_mass, inertia=self.m_inertia, ipos=self.m_ipos, friction=self.m_friction,
-                             gain=self.m_gain, bias=self.m_bias, frange=self.m_frange,
-                             frictionloss=self.m_frictionloss, armature=self.m_armature).items()
+            for k, v in dict(
+                mass=self.m_mass,
+                inertia=self.m_inertia,
+                ipos=self.m_ipos,
+                friction=self.m_friction,
+                gain=self.m_gain,
+                bias=self.m_bias,
+                frange=self.m_frange,
+                frictionloss=self.m_frictionloss,
+                armature=self.m_armature,
+            ).items()
         }
         self.key_qpos = torch.as_tensor(m.key_qpos[0], device=dev, dtype=torch.float32)
         self.home_z = float(m.key_qpos[0][self.free_q + 2])
@@ -228,12 +271,17 @@ class UniteEnv:
         self.ep_return = z(N)
         self.ep_len = z(N)
         self.fallen = z(N, dtype=torch.bool)
+        self.fresh = z(N, dtype=torch.bool)  # reset since the last reward: foot positions not yet valid
+        # per-world terrain: the floor plane's unit normal, slope (deg) and how far the bumps stand proud (m)
+        self.normal = z(N, 3)
+        self.normal[:, 2] = 1.0
+        self.slope_deg = z(N)
+        self.proud = z(N)
         self.term_sums: Dict[str, torch.Tensor] = {}
         self.noise_on = True
         self.level = 1.0  # full envelope unless a trainer ramps it (evaluation always runs at 1.0)
-        self._flat_patches = (self.patch_kind.reshape(-1) == 0).nonzero().squeeze(-1)
         self._capture()
-        self.reset(torch.arange(N, device=dev))
+        self.reset(torch.arange(N, device=dev), full=True)
 
     # ------------------------------------------------------------------ model indices from the contract
     def _index_model(self, c: dict, m) -> None:
@@ -272,8 +320,9 @@ class UniteEnv:
                 raise SystemExit(f"joint {n} has no actuator in the model; contract says {a!r}")
             kp, kd = float(joints[n]["kp"]), float(joints[n]["kd"])
             if abs(m.actuator_gainprm[aid, 0] - kp) > 1e-6 or abs(m.actuator_biasprm[aid, 2] + kd) > 1e-6:
-                raise SystemExit(f"{a}: model kp/kv {m.actuator_gainprm[aid, 0]}/{-m.actuator_biasprm[aid, 2]} "
-                                 f"!= contract {kp}/{kd}")
+                raise SystemExit(
+                    f"{a}: model kp/kv {m.actuator_gainprm[aid, 0]}/{-m.actuator_biasprm[aid, 2]} != contract {kp}/{kd}"
+                )
             act_of_joint.append(aid)
         if sorted(act_of_joint) != list(range(m.nu)):
             raise SystemExit("every actuator must drive exactly one hinge joint")
@@ -314,44 +363,90 @@ class UniteEnv:
             is_leg[k] = any(r.startswith(p) for p in leg_roles)
         self.upper = torch.as_tensor(~is_leg, device=dev)
 
+        # head skill: the pose terms pull towards this reference (the defaults with the head at its target)
+        self.pose_ref = self.default_q.clone()
+        head = []
+        for r, ang in (self.cfg.head_target or {}).items():
+            k = next((k for k, n in enumerate(jnames) if joints[n].get("role") == r), None)
+            if k is None:
+                raise SystemExit(f"head_target role {r!r} has no joint in {self.cfg.creature}")
+            lo, hi = float(self.soft_lo[k]), float(self.soft_hi[k])
+            if not lo <= ang <= hi:
+                raise SystemExit(f"head_target {r} = {ang:.3f} rad outside the soft limits [{lo:.3f}, {hi:.3f}]")
+            self.pose_ref[k] = float(ang)
+            head.append(k)
+        self.head_j = torch.as_tensor(head, device=dev, dtype=torch.long)
+
         # geoms: the floor, and every collision geom of the creature (friction is randomised on both, because MuJoCo
         # takes the max of the pair; setting only the floor would never reach the 0.3 low end)
         self.floor_g = mujoco.mj_name2id(m, T.mjOBJ_GEOM, "floor")
         self.body_geoms = torch.as_tensor(
-            [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]
-             if g != self.floor_g], device=dev)
+            [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g] if g != self.floor_g], device=dev
+        )
         self.foot_sites = torch.as_tensor(
-            [mujoco.mj_name2id(m, T.mjOBJ_SITE, s) for s in ("left_foot", "right_foot")], device=dev)
+            [mujoco.mj_name2id(m, T.mjOBJ_SITE, s) for s in ("left_foot", "right_foot")], device=dev
+        )
         if (self.foot_sites < 0).any():
             raise SystemExit("creature needs left_foot/right_foot sites for the locomotion terms")
         self.joint_dofs = self.vadr
 
-    def _terrain_tensors(self, heights, kinds, params):
-        spec = self.cfg.terrain
-        dev = self.device
-        self.h = torch.as_tensor(heights, device=dev, dtype=torch.float32)  # [x, y]
-        self.h_half = 0.5 * spec.size_m
-        self.h_cells = spec.cells
-        self.patch_kind = torch.as_tensor(kinds, device=dev)
-        self.patch_param = torch.as_tensor(params, device=dev, dtype=torch.float32)
-        # patch centres, flat index = i * n + j
-        c = (torch.arange(spec.n, device=dev, dtype=torch.float32) + 0.5) * spec.patch_m - self.h_half
-        cx, cy = torch.meshgrid(c, c, indexing="ij")
-        self.patch_xy = torch.stack([cx.reshape(-1), cy.reshape(-1)], -1)
-        self.patch_of_world = torch.zeros(self.N, dtype=torch.long, device=dev)
+    def ground(self, xy: torch.Tensor, ids: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """Height of each world's floor plane under world xy, shape (W, ..., 2) -> (W, ...) where W = N, or the worlds
+        in ``ids``. The plane passes through the origin; the bumps (sparse, <= 3 cm) are not counted."""
+        n = self.normal if ids is None else self.normal[ids]
+        shape = (n.shape[0],) + (1,) * (xy.dim() - 2)
+        nx, ny, nz = (n[:, i].reshape(shape) for i in range(3))
+        return -(nx * xy[..., 0] + ny * xy[..., 1]) / nz
 
-    def ground(self, xy: torch.Tensor) -> torch.Tensor:
-        """Ground height under (..., 2) world xy: bilinear on the hfield vertex grid MuJoCo uses."""
-        n = self.h_cells
-        u = (xy + self.h_half) / (2 * self.h_half) * (n - 1)
-        u = u.clamp(0, n - 1 - 1e-4)
-        i0 = u.floor().long()
-        f = u - i0
-        ix, iy = i0[..., 0], i0[..., 1]
-        h = self.h
-        h00, h10, h01, h11 = h[ix, iy], h[ix + 1, iy], h[ix, iy + 1], h[ix + 1, iy + 1]
-        fx, fy = f[..., 0], f[..., 1]
-        return h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy
+    def _terrain(self, ids: torch.Tensor) -> None:
+        """Draw each reset world's terrain (R37): flat, a slope (plane tilted up to terrain_slope_max_deg in a random
+        heading) or rough ground (bumps up to terrain_rough_max_m proud), and move the two mocap bodies there."""
+        spec = self.cfg.terrain
+        k = ids.numel()
+        rc = self._eff
+        if spec.only is not None:
+            kind = torch.full((k,), {"flat": 0, "slope": 1, "rough": 2}[spec.only], device=self.device)
+            slope = torch.full((k,), float(spec.slope_max_deg), device=self.device)
+            rough = torch.full((k,), float(spec.rough_max_m), device=self.device)
+        else:
+            r = self.rand(k)
+            kind = torch.where(r < spec.p_flat, 0, torch.where(r < spec.p_flat + spec.p_slope, 1, 2))
+            slope = self.rand(k, lo=0.25, hi=1.0) * rc.terrain_slope_max_deg[1]
+            rough = self.rand(k, lo=0.3, hi=1.0) * min(rc.terrain_rough_max_m[1], spec.rough_max_m)
+        slope = torch.where(kind == 1, slope, torch.zeros_like(slope))
+        proud = torch.where(kind == 2, rough, torch.full_like(rough, -0.01))  # flat/slope: bumps 1 cm under the floor
+        head = self.rand(k, lo=0.0, hi=2 * math.pi)
+        th = torch.deg2rad(slope)
+        # tilt by th about the horizontal axis perpendicular to the uphill heading
+        ax, ay = -torch.sin(head), torch.cos(head)
+        q = torch.stack([torch.cos(th / 2), ax * torch.sin(th / 2), ay * torch.sin(th / 2), torch.zeros_like(th)], -1)
+        normal = torch.stack([ay * torch.sin(th), -ax * torch.sin(th), torch.cos(th)], -1)
+        self.normal[ids] = normal
+        self.slope_deg[ids] = slope
+        self.proud[ids] = proud.clamp(min=0.0)
+        self.mocap_quat[ids, self.plane_mocap] = q
+        self.mocap_pos[ids, self.plane_mocap] = 0.0
+        # the bump field: same tilt, yawed and shifted per world, sunk so ``proud`` of its rough_max_m boxes shows
+        yaw = self.rand(k, lo=0.0, hi=2 * math.pi)
+        qy = torch.stack([torch.cos(yaw / 2), torch.zeros_like(yaw), torch.zeros_like(yaw), torch.sin(yaw / 2)], -1)
+        self.mocap_quat[ids, self.rough_mocap] = self._quat_mul(q, qy)
+        shift = self.rand(k, 2, lo=-1.0, hi=1.0)
+        p = torch.cat([shift, self.ground(shift, ids)[:, None]], -1)
+        self.mocap_pos[ids, self.rough_mocap] = p + normal * (proud - spec.rough_max_m)[:, None]
+
+    @staticmethod
+    def _quat_mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        aw, ax, ay, az = a.unbind(-1)
+        bw, bx, by, bz = b.unbind(-1)
+        return torch.stack(
+            [
+                aw * bw - ax * bx - ay * by - az * bz,
+                aw * bx + ax * bw + ay * bz - az * by,
+                aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw,
+            ],
+            -1,
+        )
 
     # ------------------------------------------------------------------ physics
     def _capture(self):
@@ -359,9 +454,14 @@ class UniteEnv:
         with wp.ScopedCapture() as cap:
             mjw.step(self.wm, self.wd)
         self._substep = cap.graph
+        # reset() runs forward on every step that ends an episode somewhere in the batch: launched kernel by kernel it
+        # cost ~1 s per call at 4096 worlds (more than the 4 physics substeps), so it is captured like the step
+        with wp.ScopedCapture() as cap:
+            mjw.forward(self.wm, self.wd)
+        self._forward = cap.graph
 
     def forward(self):
-        self.mjw.forward(self.wm, self.wd)
+        self.wp.capture_launch(self._forward)
 
     # ------------------------------------------------------------------ helpers
     def rand(self, *shape, lo=0.0, hi=1.0):
@@ -459,8 +559,14 @@ class UniteEnv:
         k = ids.numel()
         if k == 0:
             return
-        cmd = torch.stack([self.rand(k, lo=cc.vx[0], hi=cc.vx[1]), self.rand(k, lo=cc.vy[0], hi=cc.vy[1]),
-                           self.rand(k, lo=cc.wz[0], hi=cc.wz[1])], -1)
+        cmd = torch.stack(
+            [
+                self.rand(k, lo=cc.vx[0], hi=cc.vx[1]),
+                self.rand(k, lo=cc.vy[0], hi=cc.vy[1]),
+                self.rand(k, lo=cc.wz[0], hi=cc.wz[1]),
+            ],
+            -1,
+        )
         stand = self.rand(k) < cc.p_standing
         cmd[stand] = 0.0
         self.cmd[ids] = cmd
@@ -488,9 +594,15 @@ class UniteEnv:
         ph = (t / GAIT_PERIOD_S) % 1.0
         gait = torch.stack([torch.sin(2 * math.pi * ph), torch.cos(2 * math.pi * ph)], -1) * moving
         blocks = {
-            "joint_pos_rel": pos, "joint_vel": vel, "prev_action": act, "base_ang_vel": gyro,
-            "projected_gravity": g, "velocity_commands": cmd, "gait_phase": gait,
-            "role_mask": self.mask[None].expand(N, -1), "morphology_onehot": self.onehot[None].expand(N, -1),
+            "joint_pos_rel": pos,
+            "joint_vel": vel,
+            "prev_action": act,
+            "base_ang_vel": gyro,
+            "projected_gravity": g,
+            "velocity_commands": cmd,
+            "gait_phase": gait,
+            "role_mask": self.mask[None].expand(N, -1),
+            "morphology_onehot": self.onehot[None].expand(N, -1),
         }
         for name, val in blocks.items():
             s, n, sc = self.slots[name]
@@ -546,23 +658,18 @@ class UniteEnv:
         return torch.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1)
 
     # ------------------------------------------------------------------ reset (R36)
-    def reset(self, ids: torch.Tensor):
+    def reset(self, ids: torch.Tensor, full: bool = False):
         k = ids.numel()
         if k == 0:
             return
         self._randomise(ids)
-        # spawn: a random patch, near its centre, full yaw circle, small roll/pitch
-        n_patch = self.patch_xy.shape[0]
-        patch = torch.randint(0, n_patch, (k,), device=self.device, generator=self.gen)
-        if self._level < 1.0 and self._flat_patches.numel() > 0:  # curriculum: rough/slope share grows with level
-            flat = self._flat_patches[torch.randint(0, self._flat_patches.numel(), (k,), device=self.device,
-                                                    generator=self.gen)]
-            patch = torch.where(self.rand(k) < self._level, patch, flat)
-        self.patch_of_world[ids] = patch
-        xy = self.patch_xy[patch] + self.rand(k, 2, lo=-1.0, hi=1.0)
-        xy = xy + self.randn(k, 2) * self.cfg.reset_base_pos_std_m
-        ring = torch.stack([torch.tensor([dx, dy], device=self.device) for dx in (-0.2, 0, 0.2) for dy in (-0.2, 0, 0.2)])
-        gz = self.ground(xy[:, None, :] + ring[None]).amax(dim=1)
+        self._terrain(ids)
+        # spawn: near the origin of this world's terrain, full yaw circle, small roll/pitch, clear of the bumps
+        xy = self.rand(k, 2, lo=-1.0, hi=1.0) + self.randn(k, 2) * self.cfg.reset_base_pos_std_m
+        ring = torch.stack(
+            [torch.tensor([dx, dy], device=self.device) for dx in (-0.2, 0, 0.2) for dy in (-0.2, 0, 0.2)]
+        )
+        gz = self.ground(xy[:, None, :] + ring[None], ids).amax(dim=1) + self.proud[ids]
         qp = self.key_qpos[None].repeat(k, 1)
         qp[:, self.free_q : self.free_q + 2] = xy
         qp[:, self.free_q + 2] = self.home_z + gz + 0.02 + self.randn(k) * self.cfg.reset_base_pos_std_m
@@ -587,8 +694,12 @@ class UniteEnv:
         rc = self.cfg.randomisation
         self.push_t_next[ids] = self.rand(k, lo=rc.push_interval_s[0], hi=rc.push_interval_s[1])
         self._resample_commands(ids)
-        self.forward()
-        self.prev_feet_xy[ids] = self.site_xpos[ids][:, self.foot_sites, :2]
+        if full:
+            self.forward()
+            self.prev_feet_xy[ids] = self.site_xpos[ids][:, self.foot_sites, :2]
+        # else: no forward over the whole batch for a few reset worlds (it cost more than the 4 physics substeps); the
+        # next substep recomputes their kinematics from the new qpos/mocap, and their foot terms skip one step (fresh)
+        self.fresh[ids] = True
         self.compute_obs()
 
     @staticmethod
@@ -596,8 +707,15 @@ class UniteEnv:
         cr, sr = torch.cos(roll / 2), torch.sin(roll / 2)
         cp, sp = torch.cos(pitch / 2), torch.sin(pitch / 2)
         cy, sy = torch.cos(yaw / 2), torch.sin(yaw / 2)
-        return torch.stack([cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy,
-                            cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy], -1)
+        return torch.stack(
+            [
+                cr * cp * cy + sr * sp * sy,
+                sr * cp * cy - cr * sp * sy,
+                cr * sp * cy + sr * cp * sy,
+                cr * cp * sy - sr * sp * cy,
+            ],
+            -1,
+        )
 
     # ------------------------------------------------------------------ action (R7)
     def action_to_ctrl(self, action: torch.Tensor) -> torch.Tensor:
@@ -652,7 +770,9 @@ class UniteEnv:
         base_xy = self.qpos[:, self.free_q : self.free_q + 2]
         height = self.qpos[:, self.free_q + 2] - self.ground(base_xy)
         fall_cfg = self.envelope["env"]["termination"]
-        self.fallen = (height < fall_cfg["fall_height_frac"] * self.home_z) | (g[:, 2].abs() < fall_cfg["fall_upright_min"])
+        self.fallen = (height < fall_cfg["fall_height_frac"] * self.home_z) | (
+            g[:, 2].abs() < fall_cfg["fall_upright_min"]
+        )
         nan = ~torch.isfinite(self.qpos).all(dim=1) | ~torch.isfinite(self.qvel).all(dim=1)
         reward, terms = self._reward(g, height)
         term = self.fallen | nan
@@ -661,8 +781,13 @@ class UniteEnv:
         reward = torch.where(nan, torch.zeros_like(reward), reward)
         self.ep_return += reward
         self.ep_len += 1
-        info = {"terminated": term, "truncated": trunc & ~term, "fallen": self.fallen.clone(), "nan": nan,
-                "terms": terms}
+        info = {
+            "terminated": term,
+            "truncated": trunc & ~term,
+            "fallen": self.fallen.clone(),
+            "nan": nan,
+            "terms": terms,
+        }
         done_ids = done.nonzero().squeeze(-1)
         if done_ids.numel():
             info["ep_return"] = self.ep_return[done_ids].clone()
@@ -699,14 +824,15 @@ class UniteEnv:
         self.prev_contact = contact
         slip_v = ((feet[..., :2] - self.prev_feet_xy) / self.control_dt).norm(dim=-1)
         self.prev_feet_xy = feet[..., :2].clone()
-        slip = (slip_v ** 2 * contact.float()).sum(-1)
+        slip = (slip_v**2 * contact.float()).sum(-1) * (~self.fresh).float()  # a reset world's feet teleported
+        self.fresh[:] = False
         # feet too close together (lateral distance in the heading frame < 0.15 m)
         yaw = self.yaw_of(self.qpos[:, self.free_q + 3 : self.free_q + 7])
         d = feet[:, 0, :2] - feet[:, 1, :2]
         lateral = (-torch.sin(yaw) * d[:, 0] + torch.cos(yaw) * d[:, 1]).abs()
         feet_close = (0.15 - lateral).clamp(min=0.0)
 
-        dev = q - self.default_q[None]
+        dev = q - self.pose_ref[None]  # the defaults, with the head at its target for a head skill
         # |force| / this world's force limit, penalised above TORQUE_SOFT_FRAC (quadratic, 1.0 per actuator at the limit)
         frac = tau.abs() / self.m_frange[:, :, 1].abs().clamp(min=1e-6)
         torque_sat = (((frac - TORQUE_SOFT_FRAC) / (1.0 - TORQUE_SOFT_FRAC)).clamp(min=0.0) ** 2).sum(-1)
@@ -719,20 +845,23 @@ class UniteEnv:
             "track_ang_vel_z": torch.exp(-ang_err / 0.25),
             "upright": (-g[:, 2]).clamp(0.0, 1.0) ** 2,
             "ang_vel_xy": (gyro[:, :2] ** 2).sum(-1),
-            "action_l2": (a ** 2).sum(-1),
+            "action_l2": (a**2).sum(-1),
             "action_rate": ((a - self.prev_prev_action) ** 2).sum(-1),
-            "torque_l2": (tau ** 2).sum(-1),
+            "torque_l2": (tau**2).sum(-1),
             "joint_limit": ((q > self.soft_hi[None]) | (q < self.soft_lo[None])).float().sum(-1),
             "fall": self.fallen.float(),
             "task_feet_air_time": air_time,
             "task_foot_slip": slip,
             "task_lin_vel_z": self.qvel[:, self.free_v + 2] ** 2,
             "task_pose": (dev[:, self.upper] ** 2).sum(-1),
-            "task_stand_still": (dev ** 2).sum(-1) * (1.0 - moving),
+            "task_stand_still": (dev**2).sum(-1) * (1.0 - moving),
             "task_feet_distance": feet_close,
             "task_torque_sat": torque_sat,
             "task_joint_stop": joint_stop,
         }
+        if self.head_j.numel():
+            herr = (q[:, self.head_j] - self.pose_ref[self.head_j][None]) ** 2
+            terms["task_head_track"] = torch.exp(-herr.sum(-1) / HEAD_TRACK_SCALE_RAD2)
         r = torch.zeros(self.N, device=self.device)
         weighted = {}
         for name, val in terms.items():
@@ -746,6 +875,13 @@ class UniteEnv:
         """(N, joints) bool: joint within ``margin`` rad of its hard stop."""
         q = self.qpos[:, self.qadr]
         return (q >= self.hard_hi[None] - margin) | (q <= self.hard_lo[None] + margin)
+
+    def head_err_deg(self) -> torch.Tensor:
+        """(N,) worst |head joint - its target| in degrees (zeros when this is not a head skill)."""
+        if not self.head_j.numel():
+            return torch.zeros(self.N, device=self.device)
+        q = self.qpos[:, self.qadr][:, self.head_j]
+        return torch.rad2deg((q - self.pose_ref[self.head_j][None]).abs().amax(-1))
 
     def torque_frac(self) -> torch.Tensor:
         """(N,) peak |actuator force| / that world's force limit."""

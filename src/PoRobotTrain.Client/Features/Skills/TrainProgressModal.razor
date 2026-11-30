@@ -30,7 +30,16 @@
                     {
                         <span>Skill</span><b>@p.Skill.Replace('_', ' ')</b>
                     }
-                    <span>Accuracy now</span><b>@(p?.TrackErrDeg is double e ? $"{e.ToString("0.00", Inv)}° off target" : "—")</b>
+                    @if (p?.Falls is double falls)
+                    {
+                        @* UNITE floor training: the whole robot learns to stand on any floor while holding its head *@
+                        <span>Staying up</span><b>@((100 * (1 - falls)).ToString("0", Inv))% of runs end without a fall</b>
+                        <span>Head on target</span><b>@(p.Head is double h ? $"{(100 * h).ToString("0", Inv)}%" : "—")</b>
+                    }
+                    else
+                    {
+                        <span>Accuracy now</span><b>@(p?.TrackErrDeg is double e ? $"{e.ToString("0.00", Inv)}° off target" : "—")</b>
+                    }
                     <span>Time</span><b>@(p?.ElapsedS is double el ? FmtDur(el) : "—")@(p?.EtaS is double eta && eta > 0.5 ? $" · about {FmtDur(eta)} left" : string.Empty)</b>
                     <span>Speed</span><b>@(p?.Fps is double fps ? $"{fps.ToString("N0", Inv)} steps/s" : "—")@(!string.IsNullOrEmpty(p?.Device) ? $" ({p.Device})" : string.Empty)</b>
                 </div>
@@ -112,8 +121,8 @@
 
     private static string PhaseText(string? phase) => phase?.ToLowerInvariant() switch
     {
-        "validating" => "Checking the new brain on the virtual robot (validation)…",
-        "training" => "Learning in simulation…",
+        "validating" => "Checking the new brain: the 10 UNITE test conditions, then the robot's stand runner…",
+        "training" => "Learning in simulation: standing on the floor in every UNITE condition (slopes, pushes, slippery floors…) while holding the head. This takes hours.",
         _ => "Starting…",
     };
 
