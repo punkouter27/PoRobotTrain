@@ -41,7 +41,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         {
             await page.GotoAsync(BrowserFixture.BaseUrl + route, new() { WaitUntil = WaitUntilState.NetworkIdle });
             await page.Locator(".po-main").WaitForAsync(new() { Timeout = 30000 });
-            // "/" redirects to the next step: wait (explicit timeout) until the routed page's heading is there
+            // wait (explicit timeout) until the routed page's heading is there (the pages render after the first status poll)
             await page.Locator(".po-main h1").First.WaitForAsync(new() { Timeout = 30000 });
             await page.WaitForTimeoutAsync(1500);
 

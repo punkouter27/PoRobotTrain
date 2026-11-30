@@ -15,18 +15,13 @@
                 <div class="po-subtitle">Train on the virtual robot, then run on the R1</div>
             </div>
         </a>
-        @* The five-step flow is the navigation; the Library (every trained skill: versions, retrain, copy to robot, view)
-           opens after step 1. Health, Setup, Motions and Walk appear with Advanced, as does the Ask bar. *@
+        @* Robots is the one control page (virtual robot left, real R1 right, the same buttons on both); Train and the
+           Library (every trained skill: versions, retrain, copy to robot, view) sit beside it. Health, Setup, Motions and
+           Walk appear with Advanced, as does the Ask bar. *@
         <nav class="po-nav" aria-label="Main">
-            <StepNav />
-            @if (Ui.StepDone(1))
-            {
-                <NavLink href="/library" class="po-nav__link po-nav__link--library">Library</NavLink>
-            }
-            else
-            {
-                <span class="po-nav__link po-nav__link--locked" title="Finish step 1 (Check) first">Library</span>
-            }
+            <NavLink href="/" Match="NavLinkMatch.All" class="@RobotsLinkClass">Robots</NavLink>
+            <NavLink href="/skills" class="@TrainLinkClass">Train</NavLink>
+            <NavLink href="/library" class="po-nav__link po-nav__link--library">Library</NavLink>
             @if (Ui.Advanced)
             {
                 <NavLink href="/robot-health" class="@HealthLinkClass">Health</NavLink>
@@ -80,33 +75,20 @@
 
     private string Page => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
     private string HealthLinkClass => Page is "robustness" or "diag" ? "po-nav__link active" : "po-nav__link";
+    private string RobotsLinkClass => Page is "" or "mission" || Page.StartsWith("step/", StringComparison.Ordinal) && Page != "step/3" ? "po-nav__link active" : "po-nav__link";
+    private string TrainLinkClass => Page is "skills" or "step/3" ? "po-nav__link active" : "po-nav__link";
 
     protected override async Task OnInitializedAsync()
     {
         Ui.Changed += OnChanged;
         Nav.LocationChanged += OnLocation;
         await Ui.InitAsync();
-        GuardStep();
-    }
-
-    /// <summary>Each load starts at step 1: a step page (or the Library) whose earlier steps are not done this visit
-    /// sends you back to step 1, also for bookmarks and typed URLs.</summary>
-    private void GuardStep()
-    {
-        var page = Page;
-        var locked = page == "library" ? !Ui.StepDone(1)
-            : page.StartsWith("step/", StringComparison.Ordinal) && int.TryParse(page[5..], out var n) && !Ui.StepUnlocked(n);
-        if (locked)
-        {
-            Nav.NavigateTo("/step/1", replace: true);
-        }
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
     private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
-        GuardStep();
         InvokeAsync(StateHasChanged);
     }
 

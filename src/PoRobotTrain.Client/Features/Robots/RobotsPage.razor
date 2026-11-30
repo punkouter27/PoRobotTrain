@@ -19,9 +19,13 @@
    virtual robot, a fresh no-power check, the pre-flight checklist and a confirmation; nothing here bypasses them.
    The old step routes (/step/1, 2, 4, 5) and /mission open this page. *@
 <div class="rc-page">
-    <section class="po-card rc-pick" aria-label="What to play">
+    <section class="po-card rc-pick" aria-label="Choose a move">
+        <div class="rc-pick__head">
+            <h1 class="dash-h1 rc-pick__h1"><span class="rc-pick__n">1</span> CHOOSE A MOVE</h1>
+            <span class="rc-pick__note">Choosing does not move anything. Then press <b>▶ Play</b> in the
+                <b class="rc-tag--virtual">← VIRTUAL ROBOT</b> column or the <b class="rc-tag--real">REAL R1 →</b> column below.</span>
+        </div>
         <div class="rc-pick__row">
-            <h1 class="dash-h1 rc-pick__h1"><span class="rc-tag rc-tag--virtual">VIRTUAL</span> | <span class="rc-tag rc-tag--real">REAL R1</span></h1>
             <div class="mc-groups">
                 @foreach (var g in Groups)
                 {
@@ -144,7 +148,7 @@
         <section class="po-card rc-col rc-col--@side" aria-label="@(real ? "Real robot" : "Virtual robot")">
             <div class="rc-col__hdr">
                 <div>
-                    <div class="rc-col__title">@(real ? "REAL R1" : "VIRTUAL ROBOT")</div>
+                    <div class="rc-col__title"><span class="rc-pick__n">2</span> @(real ? "REAL R1 →" : "← VIRTUAL ROBOT")</div>
                     <div class="rc-col__sub">@(real ? "the physical robot on its stand: buttons here move hardware" : "simulation on this PC: nothing physical moves")</div>
                 </div>
                 <span class="rc-state rc-state--@StateClass(real)">@StateText(real)</span>
@@ -224,7 +228,7 @@
                 @if (real)
                 {
                     <div class="rc-act">
-                        <a class="po-btn po-btn--teal rc-act__btn" href="/setup">Pre-flight checklist</a>
+                        <a class="po-btn rc-act__btn rc-act__link" href="/setup">Pre-flight checklist</a>
                         <span class="rc-act__why @(PreflightOk ? "ok" : string.Empty)">@(PreflightOk ? "✓ complete" : "Tick it on Setup before the first powered move.")</span>
                     </div>
                 }
@@ -250,7 +254,7 @@
                 <div class="rc-act rc-move @(real && !RealConnected ? "rc-act--off" : string.Empty)">
                     <RadzenDropDown TValue="string" Data="JointNames" Value="@_moveJoint[real ? 1 : 0]" Change="@(v => _moveJoint[real ? 1 : 0] = (string)v)"
                                     Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__joint" AllowFiltering="true" aria-label="Joint" />
-                    <RadzenNumeric TValue="double" Value="@_moveDeg[real ? 1 : 0]" Change="@(v => _moveDeg[real ? 1 : 0] = v)" Step="1" Min="@LimitOf(_moveJoint[real ? 1 : 0], 0)" Max="@LimitOf(_moveJoint[real ? 1 : 0], 1)"
+                    <RadzenNumeric TValue="double" Value="@_moveDeg[real ? 1 : 0]" Change="@(v => _moveDeg[real ? 1 : 0] = v)" Step="1" Min="@((decimal)LimitOf(_moveJoint[real ? 1 : 0], 0))" Max="@((decimal)LimitOf(_moveJoint[real ? 1 : 0], 1))"
                                    Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__deg" aria-label="Target degrees" />
                     <RadzenButton class="@($"po-plain po-btn {(real ? "po-btn--orange" : "po-btn--blue")}")" Disabled="@(!IsIdle || (real && !RealConnected))"
                                   Click="() => MoveAsync(real)">@(IsJob(real ? "move_real" : "move_virtual") ? "Moving…" : "Move joint")</RadzenButton>
