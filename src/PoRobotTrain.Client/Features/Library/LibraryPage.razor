@@ -172,7 +172,7 @@
     private bool IsIdle => Ui.Online && string.IsNullOrEmpty(Ui.Status?.Job);
     private bool IsJob(string j) => string.Equals(Ui.Status?.Job, j, StringComparison.OrdinalIgnoreCase);
 
-    private string PlayHref(string id, int version) => $"/step/4?behaviour={Uri.EscapeDataString(id)}&version={version}&play=1";
+    private string PlayHref(string id, int version) => $"/?behaviour={Uri.EscapeDataString(id)}&version={version}&play=1";
 
     private string UnrealText
     {

@@ -132,7 +132,7 @@
     {
         await Ui.MarkStepAsync(3);
         await OnClose.InvokeAsync();
-        Nav.NavigateTo($"/step/4?behaviour={Uri.EscapeDataString(SkillId)}&play=1");
+        Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(SkillId)}&play=1");
     }
 
     private static string FmtDur(double s) => s < 60 ? $"{s.ToString("0", Inv)}s" : $"{(int)(s / 60)}m {(int)(s % 60):00}s";

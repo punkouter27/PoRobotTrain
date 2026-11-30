@@ -107,6 +107,17 @@ def test_results_reported_per_job(svc):
     assert svc.status()["why_not_run"].startswith("run the read-only robot check")
 
 
+def test_robot_error_keeps_robot_connected_but_unreachable_does_not(svc):
+    svc.real_connected = True
+    svc.job = "check"
+    svc._pump("check", _FakeProc(["runner.py: error: argument behaviour: invalid choice: 'neck_nod'\n"], 2), P)
+    assert svc.status()["real_connected"] is True
+    assert "invalid choice" in svc.status()["results"]["check"]["reason"]
+    svc.job = "check"
+    svc._pump("check", _FakeProc(["ssh: connect to host x port 22: Connection timed out\n"], 255), P)
+    assert svc.status()["real_connected"] is False
+
+
 def test_failed_preview_clears_step1_and_names_the_error(svc):
     svc.previewed = P
     svc.job = "preview"

@@ -9,17 +9,13 @@
 <PageTitle>Skills — PoRobotTrain</PageTitle>
 
 @* The skill library (docs/head_skills.md): train, retrain, and how good each skill is, in plain words. "Use" opens
-   Virtual | Real robot with the skill selected; that page runs it (virtual robot first, then the robot, one step at a time). Training
+   the Robots page with the skill selected; it plays there on the virtual robot (left) and the real R1 (right). Training
    runs on this PC only. Advanced shows the raw validation numbers and timestamps. *@
 <div class="sk-page">
     <section class="po-card">
         <div class="ctrl-top">
             <div>
-                @if (IsStep)
-                {
-                    <span class="step-head__n">STEP 3 OF 5</span>
-                }
-                <h1 class="dash-h1">@(IsStep ? "TRAIN SKILLS ON THIS COMPUTER" : "SKILLS")</h1>
+                <h1 class="dash-h1">TRAIN SKILLS ON THIS COMPUTER</h1>
                 <span class="po-muted">Head motions the robot learned in simulation. Only the listed head motors ever move.</span>
             </div>
             <span class="po-pill @(Training ? "po-pill--blue" : _online ? "po-pill--ok" : "po-pill--bad")">@(Training ? "TRAINING" : _online ? "READY" : "OFFLINE")</span>
@@ -83,14 +79,9 @@
         {
             <div class="po-toast">@_toast</div>
         }
-        @if (IsStep && Ui.StepDone(3))
-        {
-            <a class="po-btn po-btn--blue step-next" href="/step/4">Next: step 4, watch them on the virtual robot →</a>
-        }
+        <a class="po-btn po-btn--blue step-next" href="/">Play skills on the virtual robot and the real R1 →</a>
     </section>
 
-    @if (!IsStep)
-    {
     <h2 class="sk-section">CODED MOVES · fixed motions written in code, no training needed</h2>
     <div class="sk-grid">
         @foreach (var c in Coded)
@@ -109,7 +100,6 @@
         }
     </div>
 
-    }
     <h2 class="sk-section">TRAINED SKILLS (RL) · learned by reinforcement learning on the virtual robot</h2>
     <div class="sk-grid">
         @foreach (var s in Skills)
@@ -189,7 +179,6 @@
     private string? _trainError;
     private CancellationTokenSource? _cts;
 
-    private bool IsStep => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/') == "step/3";
 
     private IReadOnlyList<SkillInfoDto> Skills => _status?.Skills is { Count: > 0 } s ? s : Fallback;
 
@@ -303,7 +292,7 @@
         _modalOpen = true;
     }
 
-    private void Use(string id) => Nav.NavigateTo($"{(IsStep ? "/step/4" : "/mission")}?behaviour={Uri.EscapeDataString(id)}");
+    private void Use(string id) => Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(id)}");
 
     public void Dispose()
     {

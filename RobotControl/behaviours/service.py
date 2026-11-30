@@ -67,6 +67,7 @@ from .. import LOGS_DIR, PROJECT_ROOT
 from ..configs.joint_map import JointMap
 from ..configs.sim_calibration import SimCalibration
 from . import head_skills, skill_versions
+from . import mirror as _mirror_mod
 from .console import Console
 from .mirror import ROBOT, ROBOT_DIR, UnrealMirror, robot_stream
 from .move_joint import validate_move_request
@@ -501,7 +502,9 @@ class Service:
         code = proc.wait()
         with self.lock:
             ok = code == 0
-            if not ok and who == "real":
+            # ssh exits 255 only when it could not reach the robot; any other failure means the robot answered
+            # (e.g. its code rejected the command), so keep it connected and let the reason explain the failure
+            if code == 255 and who == "real":
                 self.real_connected = False
             self.results[job] = {
                 "ok": ok,
@@ -735,6 +738,9 @@ class Service:
                 if self.mirror_stop.is_set():
                     break
                 q = pkt["q"]
+                if self.mirror_samples == 0 and "max_temp_c" not in pkt:
+                    why = _mirror_mod.last_telemetry_error or "robot sent joint angles only"
+                    self.log(f"{source_name}: no temperatures/battery from the robot ({why})")
                 if mirror is not None:
                     mirror.push(q)
                 self.mirror_samples += 1
