@@ -31,8 +31,13 @@ N = 64
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
-    cfg = EnvConfig(num_envs=N, seed=3, randomisation=Randomisation(), terrain=S.TerrainSpec(n=4),
-                    scene_dir=tmp_path_factory.mktemp("scene"))
+    cfg = EnvConfig(
+        num_envs=N,
+        seed=3,
+        randomisation=Randomisation(),
+        terrain=S.TerrainSpec(n=4),
+        scene_dir=tmp_path_factory.mktemp("scene"),
+    )
     e = UniteEnv(cfg)
     e.noise_on = False
     gen = torch.Generator(device="cuda").manual_seed(0)
@@ -64,8 +69,9 @@ def test_observation_matches_runtime_builder(env):
     obs = env.compute_obs().double().cpu().numpy()
     worst = 0.0
     for i in range(N):
-        want = ref.build(_state(env, i), env.prev_action[i].double().cpu().numpy(), cmd[i].cpu().numpy(),
-                         t=float(env.time[i]))
+        want = ref.build(
+            _state(env, i), env.prev_action[i].double().cpu().numpy(), cmd[i].cpu().numpy(), t=float(env.time[i])
+        )
         worst = max(worst, float(np.abs(obs[i] - want).max()))
     assert worst < 1e-5, f"trainer obs differs from the runtime builder by {worst}"
 

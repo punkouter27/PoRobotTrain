@@ -53,8 +53,11 @@ def sha256(p: Path) -> str:
 
 
 def verify_portable(policy: Path, creature: str) -> dict:
-    r = subprocess.run([sys.executable, str(VERIFY), str(policy), "--creature", creature, "--verify-sidecar",
-                        "--require-portable"], capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, str(VERIFY), str(policy), "--creature", creature, "--verify-sidecar", "--require-portable"],
+        capture_output=True,
+        text=True,
+    )
     return {"exit": r.returncode, "output": (r.stdout + r.stderr).strip().splitlines()[-6:]}
 
 
@@ -85,8 +88,16 @@ def run(policy: Path, seconds: float, realistic: bool, trace: Path | None, seed:
         obs = iface.build(s, prev, cmd, t).copy()
         a = nn.act(obs)
         if trace is not None and k < 500:
-            for key, v in (("q", s.q), ("dq", s.dq), ("quat", s.imu_quat), ("gyro", s.gyro), ("prev", prev),
-                           ("t", t), ("obs", obs), ("act", a)):
+            for key, v in (
+                ("q", s.q),
+                ("dq", s.dq),
+                ("quat", s.imu_quat),
+                ("gyro", s.gyro),
+                ("prev", prev),
+                ("t", t),
+                ("obs", obs),
+                ("act", a),
+            ):
                 tr[key].append(np.array(v, dtype=np.float64))
         sim.send_low_cmd(iface.targets(a), iface.kp, iface.kd)
         sim.step()

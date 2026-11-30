@@ -21,50 +21,52 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         }
         """;
 
-    public static TheoryData<string, int> Routes()
+    public static TheoryData<string> Routes()
     {
-        var data = new TheoryData<string, int>();
+        var data = new TheoryData<string>();
         foreach (var route in new[] { "/", "/step/1", "/step/2", "/step/3", "/step/4", "/step/5", "/library", "/motions", "/walk", "/robot-health", "/setup", "/diag", "/robustness", "/mission", "/skills", "/no-such-page" })
         {
-            data.Add(route, 1366);
-            data.Add(route, 390);
+            data.Add(route);
         }
         return data;
     }
 
     [Theory]
     [MemberData(nameof(Routes))]
-    public async Task RouteHasChromeNoOverlapNoRawControlsAndPassesContrast(string route, int width)
+    public async Task RouteHasChromeNoOverlapNoRawControlsAndPassesContrast(string route)
     {
-        var (ctx, page, errors) = await fx.OpenAsync(width, width > 500 ? 800 : 844, advanced: true);
-        try
+        foreach (var width in new[] { 1366, 390 })
         {
-            await page.GotoAsync(BrowserFixture.BaseUrl + route, new() { WaitUntil = WaitUntilState.NetworkIdle });
-            await page.Locator(".po-main").WaitForAsync(new() { Timeout = 30000 });
-            // wait (explicit timeout) until the routed page's heading is there (the pages render after the first status poll)
-            await page.Locator(".po-main h1").First.WaitForAsync(new() { Timeout = 30000 });
-            await page.WaitForTimeoutAsync(1500);
+            var (ctx, page, errors) = await fx.OpenAsync(width, width > 500 ? 800 : 844, advanced: true);
+            try
+            {
+                await page.GotoAsync(BrowserFixture.BaseUrl + route, new() { WaitUntil = WaitUntilState.NetworkIdle });
+                await page.Locator(".po-main").WaitForAsync(new() { Timeout = 30000 });
+                // wait (explicit timeout) until the routed page's heading is there (the pages render after the first status poll)
+                await page.Locator(".po-main h1").First.WaitForAsync(new() { Timeout = 30000 });
+                await page.WaitForTimeoutAsync(1500);
 
-            var m = await page.EvaluateAsync<Metrics>(MetricsScript);
+                var m = await page.EvaluateAsync<Metrics>(MetricsScript);
 
-            Assert.NotNull(m.Title);
-            Assert.True(m.Title!.X < width / 3.0 && m.Title.Y < 60, $"title not top-left: {m.Title.X},{m.Title.Y}");
-            Assert.Matches(@"^v\d{6}$", m.StampText.Trim());
-            Assert.True(m.Stamp!.Right > width - 80, $"stamp not right-aligned: right={m.Stamp.Right}");
-            Assert.True(m.Stamp.Y >= m.Main!.Bottom - 1, $"stamp ({m.Stamp.Y}) is not after the content (main bottom {m.Main.Bottom})");
-            Assert.True(m.ScrollWidth <= m.ClientWidth, $"sideways scroll: {m.ScrollWidth} > {m.ClientWidth}");
-            Assert.True(m.Raw.Length == 0, "raw form controls (use Radzen): " + m.Raw);
-            Assert.True(m.H1 == 1, $"expected exactly one h1, found {m.H1}");
-            Assert.True(m.FooterStamp, "the version stamp must sit in the <footer>");
+                Assert.NotNull(m.Title);
+                Assert.True(m.Title!.X < width / 3.0 && m.Title.Y < 60, $"[{route}@{width}] title not top-left: {m.Title.X},{m.Title.Y}");
+                Assert.Matches(@"^v\d{6}$", m.StampText.Trim());
+                Assert.True(m.Stamp!.Right > width - 80, $"[{route}@{width}] stamp not right-aligned: right={m.Stamp.Right}");
+                Assert.True(m.Stamp.Y >= m.Main!.Bottom - 1, $"[{route}@{width}] stamp ({m.Stamp.Y}) is not after the content (main bottom {m.Main.Bottom})");
+                Assert.True(m.ScrollWidth <= m.ClientWidth, $"[{route}@{width}] sideways scroll: {m.ScrollWidth} > {m.ClientWidth}");
+                Assert.True(m.Raw.Length == 0, $"[{route}@{width}] raw form controls (use Radzen): " + m.Raw);
+                Assert.True(m.H1 == 1, $"[{route}@{width}] expected exactly one h1, found {m.H1}");
+                Assert.True(m.FooterStamp, $"[{route}@{width}] the version stamp must sit in the <footer>");
 
-            var axe = await page.RunAxe(new AxeRunOptions { RunOnly = new RunOnlyOptions { Type = "rule", Values = ["color-contrast"] } });
-            Assert.True(axe.Violations.Length == 0,
-                string.Join("; ", axe.Violations.SelectMany(v => v.Nodes.Select(n => string.Join(" ", n.Target) + " " + n.Any.FirstOrDefault()?.Message))));
-            Assert.Empty(errors);
-        }
-        finally
-        {
-            await ctx.CloseAsync();
+                var axe = await page.RunAxe(new AxeRunOptions { RunOnly = new RunOnlyOptions { Type = "rule", Values = ["color-contrast"] } });
+                Assert.True(axe.Violations.Length == 0,
+                    $"[{route}@{width}] " + string.Join("; ", axe.Violations.SelectMany(v => v.Nodes.Select(n => string.Join(" ", n.Target) + " " + n.Any.FirstOrDefault()?.Message))));
+                Assert.Empty(errors);
+            }
+            finally
+            {
+                await ctx.CloseAsync();
+            }
         }
     }
 

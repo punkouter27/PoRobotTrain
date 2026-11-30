@@ -275,16 +275,35 @@ def main():
     )
     # Hard-case emphasis (fine-tuning toward the 10-corner eval). Every option changes how OFTEN hard cases come up,
     # never the R37 ranges the card reports, so the card still covers training-envelope.json randomisation_min.
-    ap.add_argument("--terrain-mix", metavar="P_FLAT,P_SLOPE",
-                    help="share of flat and slope patches, the rest rough (default 0.3,0.35)")
-    ap.add_argument("--terrain-hard", type=float, metavar="FRAC",
-                    help="slope/rough amplitude drawn in [FRAC, 1] x the envelope max (default 0.25 slope, 0.3 rough)")
-    ap.add_argument("--push-interval", metavar="LO,HI",
-                    help="seconds between pushes (default 4,10); must still cover the envelope's 4..10")
-    ap.add_argument("--push-bias", type=float, default=1.0,
-                    help="> 1 skews push size toward push_max_mps (same 0..0.8 m/s range); default 1 = uniform")
-    ap.add_argument("--weight", action="append", default=[], metavar="TERM=VALUE",
-                    help="override a reward weight, sign kept (e.g. task_torque_sat=-4); repeatable")
+    ap.add_argument(
+        "--terrain-mix",
+        metavar="P_FLAT,P_SLOPE",
+        help="share of flat and slope patches, the rest rough (default 0.3,0.35)",
+    )
+    ap.add_argument(
+        "--terrain-hard",
+        type=float,
+        metavar="FRAC",
+        help="slope/rough amplitude drawn in [FRAC, 1] x the envelope max (default 0.25 slope, 0.3 rough)",
+    )
+    ap.add_argument(
+        "--push-interval",
+        metavar="LO,HI",
+        help="seconds between pushes (default 4,10); must still cover the envelope's 4..10",
+    )
+    ap.add_argument(
+        "--push-bias",
+        type=float,
+        default=1.0,
+        help="> 1 skews push size toward push_max_mps (same 0..0.8 m/s range); default 1 = uniform",
+    )
+    ap.add_argument(
+        "--weight",
+        action="append",
+        default=[],
+        metavar="TERM=VALUE",
+        help="override a reward weight, sign kept (e.g. task_torque_sat=-4); repeatable",
+    )
     ap.add_argument("--skill-name", help="name recorded in the card (default: --skill)")
     ap.add_argument("--head-weight", type=float, default=1.0, help="weight of task_head_track")
     ap.add_argument(

@@ -75,8 +75,7 @@ class ExportActor(nn.Module):
 
 
 class PPO:
-    def __init__(self, model: ActorCritic, cfg: PPOConfig, n_envs: int, n_obs: int, n_priv: int, n_act: int,
-                 device):
+    def __init__(self, model: ActorCritic, cfg: PPOConfig, n_envs: int, n_obs: int, n_priv: int, n_act: int, device):
         self.m, self.cfg, self.dev = model, cfg, device
         self.opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)
         self.lr = cfg.lr
@@ -143,7 +142,7 @@ class PPO:
                 logp = d.log_prob(act[idx]).sum(-1)
                 with torch.no_grad():  # analytic KL to the rollout policy, for the adaptive learning rate
                     s0, s1 = sig_old[idx], d.stddev
-                    kl = (torch.log(s1 / s0) + (s0 ** 2 + (mu_old[idx] - d.mean) ** 2) / (2 * s1 ** 2) - 0.5)
+                    kl = torch.log(s1 / s0) + (s0**2 + (mu_old[idx] - d.mean) ** 2) / (2 * s1**2) - 0.5
                     kl = kl.sum(-1).mean()
                     if kl > 2 * c.desired_kl:
                         self.lr = max(1e-5, self.lr / 1.5)

@@ -3030,8 +3030,8 @@
  ],
  "policy": {
   "file": "policy.onnx",
-  "sha256": "e6e201a10e57ddbd54ccd72b68ee15deca8273d9089a7e73365cc7ddcfd19fee",
-  "sourceSha256": "e6e201a10e57ddbd54ccd72b68ee15deca8273d9089a7e73365cc7ddcfd19fee",
+  "sha256": "dbbb5ebc206f7c5ea2e122a63c5974ed1f9732a5cfbf7448893793fa4ddec599",
+  "sourceSha256": "dbbb5ebc206f7c5ea2e122a63c5974ed1f9732a5cfbf7448893793fa4ddec599",
   "obsDim": 23,
   "actDim": 7
  },
