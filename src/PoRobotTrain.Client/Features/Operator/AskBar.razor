@@ -11,6 +11,10 @@
                        aria-label="Ask or tell the robot" Disabled="@_busy" />
         <RadzenButton ButtonType="ButtonType.Submit" class="po-plain po-chip active" Disabled="@(_busy || string.IsNullOrWhiteSpace(_text))">Ask</RadzenButton>
         <RadzenButton class="@($"po-plain po-chip {(_useSlm ? "active" : string.Empty)}")" title="Use opt-in local WebGPU Small LLM (SmolLM2) for free-form telemetry Q&amp;A (suggest-only)" Click="ToggleSlm">Local AI</RadzenButton>
+        @if (OnClose.HasDelegate)
+        {
+            <RadzenButton class="po-plain po-chip" aria-label="Close Ask R1" Click="() => OnClose.InvokeAsync()">Close</RadzenButton>
+        }
     </form>
     <div class="askbar__chips">
         @foreach (var ex in Examples)
@@ -46,6 +50,8 @@
 </div>
 
 @code {
+    [Parameter] public EventCallback OnClose { get; set; }
+
     private static readonly string[] Examples = ["Is the robot ready?", "What's the hottest motor?", "Nod the head 20 degrees", "Go to the arms out pose"];
     private string _text = string.Empty;
     private bool _busy;

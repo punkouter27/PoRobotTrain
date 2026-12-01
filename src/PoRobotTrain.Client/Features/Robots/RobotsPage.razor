@@ -6,7 +6,7 @@
 @inject UiState Ui
 @inject NavigationManager Nav
 
-<PageTitle>Robots — PoRobotTrain</PageTitle>
+<PageTitle>Operate — PoRobotTrain</PageTitle>
 
 @* The one control page. The VIRTUAL robot is always the left column, the REAL R1 always the right. Both columns have the
    same status rows and the same action buttons in the same order, so a button's column says which robot it drives.
@@ -72,13 +72,28 @@
         </div>
         <div class="po-muted">@if (SelectedSkill is { } kindOf) { <KindPill Kind="@kindOf.Kind" Portable="kindOf.Portable" /> } @PlainDesc @(_online ? string.Empty : "· The behaviour service is not answering: start python -m robotcontrol.behaviours.service")</div>
         <ol class="rc-steps" aria-label="From the virtual robot to the real R1">
-            @foreach (var (label, done, now) in Steps)
+            @foreach (var (id, label, done, now) in Steps)
             {
                 <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
-                    <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                    @if (id == "preflight")
+                    {
+                        <RadzenButton class="po-plain rc-steps__btn" Click="() => _preflightOpen = !_preflightOpen" aria-expanded="@_preflightOpen">
+                            <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                        </RadzenButton>
+                    }
+                    else
+                    {
+                        <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                    }
                 </li>
             }
         </ol>
+        @if (_preflightOpen)
+        {
+            <div class="rc-preflight-drawer" role="region" aria-label="Pre-flight checklist">
+                <PreflightChecklist OnChanged="PollOnceAsync" OnClose="() => _preflightOpen = false" />
+            </div>
+        }
     </section>
 
     <div class="rc-grid @(RealCompact ? "rc-grid--compact" : string.Empty)">
@@ -94,7 +109,7 @@
     @if (Ui.Advanced)
     {
         <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync"
-                             SelectedBehaviour="@_behaviour" SelectedAmplitude="EffAmp" HighlightJoint="@QueryJoint" Simple="false" />
+                             SelectedBehaviour="@_behaviour" SelectedAmplitude="EffAmp" HighlightJoint="@QueryJoint" Simple="false" VirtualTarget="@Ui.PreviewTarget" />
     }
 </div>
 
@@ -136,6 +151,7 @@
     private string _behaviour = "hold_centre";
     private double _amp = 10.0;
     private bool _ghost;
+    private bool _preflightOpen;
     private string? _confirm; // "run" | "move" (real robot only)
     private string? _toast;
     private bool _toastReal;
@@ -179,7 +195,10 @@
             {
                 <p class="rc-compact__msg">Not connected. Look for it to read, check and play skills on the real R1. Reading never powers a motor.</p>
                 @Act("Look for the robot", "Reads all 26 joints, temperatures and battery. No motor power.", IsIdle, "po-btn--teal", ReadRealAsync, IsJob("snapshot"))
-                <a class="rc-compact__link" href="/setup">Setup and pre-flight checklist</a>
+                <div class="rc-compact__links">
+                    <RadzenButton class="po-plain po-chip" Click="() => _preflightOpen = !_preflightOpen">Pre-flight checklist @(PreflightOk ? "✓" : string.Empty)</RadzenButton>
+                    <a class="rc-compact__link" href="/setup">Connection &amp; setup</a>
+                </div>
             }
             else
             {
@@ -241,8 +260,10 @@
                 {
                     <h2 class="rc-sec">PLAY ON THE REAL R1</h2>
                     <div class="rc-act">
-                        <a class="po-btn rc-act__btn rc-act__link" href="/setup">Pre-flight checklist</a>
-                        <span class="rc-act__why @(PreflightOk ? "ok" : string.Empty)">@(PreflightOk ? "✓ complete" : "Tick it on Setup before the first powered move.")</span>
+                        <RadzenButton class="po-plain po-btn rc-act__btn rc-act__link" Click="() => _preflightOpen = !_preflightOpen" aria-expanded="@_preflightOpen">
+                            @(PreflightOk ? "✓ Pre-flight checklist" : "Pre-flight checklist")
+                        </RadzenButton>
+                        <span class="rc-act__why @(PreflightOk ? "ok" : string.Empty)">@(PreflightOk ? "Complete (opens inline above)." : "Opens right here—no need to leave Operate.")</span>
                     </div>
                     @Act("Check (no motor power)", CheckMatched ? $"Checked {UiFormat.Age(_status?.CheckAgeS ?? 0)} (valid 5 min)." : "Play it on the virtual robot first, then this runs it read-only on the robot.", IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
                     @Act($"▶ Play {Info?.Label}{SizeText}", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, "po-btn--orange", AskRunAsync, IsJob("run"), big: true)
@@ -277,21 +298,21 @@
     };
 
     /// <summary>The path to a real run, ticked off as its gates pass (the service enforces each of them).</summary>
-    private IEnumerable<(string Label, bool Done, bool Now)> Steps
+    private IEnumerable<(string Id, string Label, bool Done, bool Now)> Steps
     {
         get
         {
-            var steps = new (string Label, bool Done)[]
+            var steps = new (string Id, string Label, bool Done)[]
             {
-                ("Choose a move", Info is not null),
-                ("Play on the virtual robot", PreviewMatched),
-                ("Connect the R1", RealConnected),
-                ("Pre-flight checklist", PreflightOk),
-                ("Check on the R1, no power", CheckMatched),
-                ("Play on the R1", IsJob("run")),
+                ("choose", "Choose a move", Info is not null),
+                ("virtual", "Play on the virtual robot", PreviewMatched),
+                ("connect", "Connect the R1", RealConnected),
+                ("preflight", "Pre-flight checklist", PreflightOk),
+                ("check", "Check on the R1, no power", CheckMatched),
+                ("play", "Play on the R1", IsJob("run")),
             };
             var first = Array.FindIndex(steps, s => !s.Done);
-            return steps.Select((s, i) => (s.Label, s.Done, i == first));
+            return steps.Select((s, i) => (s.Id, s.Label, s.Done, i == first));
         }
     }
 
@@ -307,7 +328,7 @@
     private RenderFragment Act(string label, string why, bool enabled, string color, Func<Task> click, bool running, bool big = false) => __builder =>
     {
         <div class="rc-act">
-            <RadzenButton class="@($"po-plain po-btn {color} rc-act__btn {(big ? "rc-act__btn--big" : string.Empty)}")" Disabled="@(!enabled)" Click="click">@(running ? $"{label} …" : label)</RadzenButton>
+            <RadzenButton class="@($"po-plain po-btn {color} rc-act__btn {(big ? "rc-act__btn--big" : string.Empty)}")" Disabled="@(!enabled)" Click="click">@(running ? $"{label.Replace("▶ ", string.Empty)}: running…" : label)</RadzenButton>
             <span class="rc-act__why">@why</span>
         </div>
     };

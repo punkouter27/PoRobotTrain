@@ -1,4 +1,5 @@
 @page "/robot-health"
+@page "/system"
 @implements IAsyncDisposable
 @inject RobotApiClient Console
 @inject IJSRuntime JS
@@ -6,7 +7,9 @@
 
 @* Read-only monitoring (docs/service_api.md section 4): health summary (#1), alarm and fault log (#2), power (#3),
    temperature trends (#4), head camera (#5), versions (#6), IMU check (#16). Nothing on this page moves the robot. *@
-<PageTitle>Health — PoRobotTrain</PageTitle>
+<PageTitle>Health &amp; Telemetry — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="system" />
 
 <div class="ops-grid">
     <section class="po-card ops-span2">
@@ -32,9 +35,8 @@
                 <RadzenButton class="@($"po-plain po-chip {(_source == s ? " active" : string.Empty)}")" Click="() => SetSource(s)">@SourceLabel(s)</RadzenButton>
             }
             <RadzenButton class="po-plain po-chip" Click="() => _showDetails = !_showDetails" aria-expanded="@_showDetails">@(_showDetails ? "Hide details" : "Show details")</RadzenButton>
-            <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears after "Read pose" on Robots.</span>
+            <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears after "Read pose" on Operate.</span>
         </div>
-        <div class="po-muted">More checks: <a href="/robustness">Robustness explorer</a> (how the policy copes with changed physics) · <a href="/diag">Browser diagnostics</a> (3D virtual robot, speech, files).</div>
         @if (_healthError is not null)
         {
             <div class="assist-out warn">Health unavailable: @_healthError</div>

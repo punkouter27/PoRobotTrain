@@ -10,35 +10,45 @@
 @* Control and motions (docs/service_api.md section 5): modes (#7), session limits (#10), poses (#11), record and replay
    (#12), timeline editor (#13), local action store (#14). Everything here runs on the simulated virtual robot; the
    physical robot is never a target (these power several joints at once). *@
-<PageTitle>Motions — PoRobotTrain</PageTitle>
+<PageTitle>Motions &amp; Poses — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="lab" />
 
 <div class="ops-grid">
     <section class="po-card ops-span2">
         <div class="sec-hdr">
-            <h1 class="dash-h1">MOTIONS</h1>
+            <h1 class="dash-h1">MOTIONS &amp; POSES</h1>
             <span class="po-pill po-pill--blue">VIRTUAL ROBOT ONLY · NOTHING PHYSICAL MOVES</span>
         </div>
-        <p class="po-muted">Pick a motion and press ▶ to watch it on the virtual robot (the 3D view on Robots, or Unreal). Motions move several joints at once, so they never run on the real robot.</p>
-        <div class="ctrl-row ops-row">
-            <span class="ctrl-label">Virtual robot engine</span>
-            <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "builtin" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("builtin")'>Built-in</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "unreal" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("unreal")'>Unreal</RadzenButton>
-        </div>
-        <div class="player-bar" role="status">
-            @if (_player is { Running: true } pl)
-            {
-                <span class="po-pill po-pill--blue">▶ @(pl.Kind == "mode" ? $"MODE {pl.Mode}" : $"PLAYING {pl.Name}")</span>
-                <span class="po-muted">@($"{pl.T:0.0}") s@(pl.DurationS is double d ? $" / {d:0.0} s" : string.Empty)@(pl.Loop == true ? " · loop" : string.Empty)</span>
-                <RadzenButton class="po-plain po-btn po-btn--danger" Click="StopPlayerAsync">Stop</RadzenButton>
-            }
-            else
-            {
-                <span class="po-muted">Nothing playing.@(_player?.Reason is { Length: > 0 } r ? $" Last: {r}" : string.Empty)</span>
-            }
-            @if (_msg is not null)
-            {
-                <span class="assist-out @(_msgOk ? string.Empty : "warn")">@_msg</span>
-            }
+        <div class="motions-hero">
+            <div class="motions-hero__ctrl">
+                <p class="po-muted">Pick a motion or quick pose and press ▶ to watch it live on the virtual robot here (or in Unreal). Motions move several joints at once, so they never run on the real robot.</p>
+                <div class="ctrl-row ops-row">
+                    <span class="ctrl-label">Virtual robot engine</span>
+                    <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "builtin" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("builtin")'>Built-in</RadzenButton>
+                    <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "unreal" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("unreal")'>Unreal</RadzenButton>
+                </div>
+                <div class="player-bar" role="status">
+                    @if (_player is { Running: true } pl)
+                    {
+                        <span class="po-pill po-pill--blue">▶ @(pl.Kind == "mode" ? $"MODE {pl.Mode}" : $"PLAYING {pl.Name}")</span>
+                        <span class="po-muted">@($"{pl.T:0.0}") s@(pl.DurationS is double d ? $" / {d:0.0} s" : string.Empty)@(pl.Loop == true ? " · loop" : string.Empty)</span>
+                        <RadzenButton class="po-plain po-btn po-btn--danger" Click="StopPlayerAsync">Stop</RadzenButton>
+                    }
+                    else
+                    {
+                        <span class="po-muted">Nothing playing.@(_player?.Reason is { Length: > 0 } r ? $" Last: {r}" : string.Empty)</span>
+                    }
+                    @if (_msg is not null)
+                    {
+                        <span class="assist-out @(_msgOk ? string.Empty : "warn")">@_msg</span>
+                    }
+                </div>
+            </div>
+            <div class="motions-hero__twin">
+                <Twin3DView Actual="VirtualQ" WantReal="false" RealConnected="false" Camera="iso" Job="@Ui.Status?.Job"
+                            Results="@Ui.Status?.Results" PrimaryJoint="@Virtual?.PrimaryJoint" Simple="@(!Ui.Advanced)" />
+            </div>
         </div>
     </section>
 
@@ -297,7 +307,10 @@
     private IJSObjectReference? _module;
     private DotNetObjectReference<MotionsPage>? _self;
     private readonly CancellationTokenSource _cts = new();
+    private IDisposable? _pollLease;
 
+    private TelemetryReadoutDto? Virtual => Ui.Status?.Telemetry.GetValueOrDefault("virtual");
+    private double[]? VirtualQ => Virtual?.QDeg;
     private bool Busy => _player?.Running == true;
     private double TimelineSpan => Math.Max(2.0, (_clip?.Count > 0 ? _clip.Max(k => k.T) : 0) + 1.0);
     private string Pct(double t) => $"{Math.Clamp(t / TimelineSpan * 100.0, 0, 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}%";
@@ -306,11 +319,16 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Ui.Changed += OnUiChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(300));
+        await Ui.InitAsync();
         _poses = (await Console.PosesAsync()).Value?.Poses ?? [];
         await LoadMotionsAsync();
         await LoadLimitsAsync();
         _ = PollAsync(_cts.Token);
     }
+
+    private void OnUiChanged() => InvokeAsync(StateHasChanged);
 
     private async Task PollAsync(CancellationToken ct)
     {
@@ -668,6 +686,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        Ui.Changed -= OnUiChanged;
+        _pollLease?.Dispose();
         _cts.Cancel();
         try
         {

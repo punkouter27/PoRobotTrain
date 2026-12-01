@@ -34,8 +34,8 @@
         <div class="size-row">
             @if (!PracticeActive)
             {
-                <RadzenButton class="@($"po-plain po-chip {(_wantReal ? " active" : string.Empty)}")" Click="() => _wantReal = true">Real robot</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(!_wantReal ? " active" : string.Empty)}")" Click="() => _wantReal = false">Virtual robot preview</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_wantReal ? " active" : string.Empty)}")" Click="() => (_wantReal, _sideChosen) = (true, true)">Real robot</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(!_wantReal ? " active" : string.Empty)}")" Click="() => (_wantReal, _sideChosen) = (false, true)">Virtual robot preview</RadzenButton>
             }
             else
             {
@@ -56,11 +56,6 @@
                         Arms/Waist
                     </label>
                 }
-            }
-            else
-            {
-                <RadzenButton class="@($"po-plain po-chip {(_virtTarget == " urlab" ? "active" : string.Empty)}")" Click='() => _virtTarget = "urlab"'>Unreal</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_virtTarget == " sim" ? "active" : string.Empty)}")" Click='() => _virtTarget = "sim"'>Built-in</RadzenButton>
             }
             <RadzenButton class="@($"po-plain po-btn {(PracticeActive ? " po-btn--blue-soft" : "po-btn--orange-soft")}")" style="padding:6px 10px;font-size:12px" Disabled="@(!IsIdle)" Click="ReadPhysicalAsync">
                 @(IsReading ? "Reading..." : (PracticeActive ? "Read virtual robot pose" : "Read robot pose"))
@@ -271,10 +266,23 @@
         ?? body.Replace("_link", string.Empty, StringComparison.Ordinal).Replace('_', ' ');
 
     private bool _wantReal = true;
+    private bool _sideChosen;
+
+    /// <summary>Until someone picks a side: show the real robot only when it is connected, else the virtual preview
+    /// (a disconnected R1 would show 26 rows of '--'; UI review 2026-11-30).</summary>
+    protected override void OnParametersSet()
+    {
+        if (!_sideChosen && Status is not null && !PracticeActive)
+        {
+            _wantReal = Status.RealConnected;
+        }
+    }
     private bool _realWriteArmed;
     private bool _upperUnlocked;
     private bool _armConfirmOpen;
-    private string _virtTarget = "urlab";
+    /// <summary>Where virtual slider moves go: the page's Engine choice ("sim" built-in or "urlab" Unreal). It used to be
+    /// a second, separate engine switch here that defaulted to Unreal while the page said Built-in.</summary>
+    [Parameter] public string VirtualTarget { get; set; } = "sim";
     private string _cam = "iso";
     private string? _draggingJoint;
     private double _draggingDeg;
@@ -364,7 +372,7 @@
         }
         if (OnMoveJoint.HasDelegate)
         {
-            var tgt = _wantReal ? (PracticeActive ? "practice" : "real") : _virtTarget;
+            var tgt = _wantReal ? (PracticeActive ? "practice" : "real") : VirtualTarget;
             await OnMoveJoint.InvokeAsync(new MoveJointRequest(jointName, deg, tgt, Confirm: _wantReal && _realWriteArmed));
         }
     }
@@ -373,13 +381,13 @@
         ? (HasReal26
             ? ((Status?.Job is "monitor" or "run" or "snapshot") && Real?.AgeS < 2.0
                 ? "REAL ROBOT LIVE"
-                : $"REAL ROBOT · {Real?.AgeS:0}s AGO")
+                : $"REAL ROBOT · {UiFormat.Age(Real?.AgeS ?? 0).ToUpperInvariant()}")
             : UsingPractice ? "VIRTUAL ROBOT"
             : HasHeadOnly ? "REAL ROBOT: HEAD ONLY"
             : IsReading ? "READING THE ROBOT…"
             : "NO ROBOT READING")
         : (HasVirt26
-            ? (Status?.Job == "preview" && Virt?.AgeS < 2.0 ? "PREVIEW LIVE" : $"PREVIEW · {Virt?.AgeS:0}s AGO")
+            ? (Status?.Job == "preview" && Virt?.AgeS < 2.0 ? "PREVIEW LIVE" : $"PREVIEW · {UiFormat.Age(Virt?.AgeS ?? 0).ToUpperInvariant()}")
             : "NO PREVIEW RUN YET");
 
     private string BadgeClass => _wantReal
@@ -404,6 +412,8 @@
                     return "Only the head angles arrived from the check. Press 'Read robot pose' for all 26 joints.";
                 if (PracticeActive)
                     return "The real robot is not connected. Press 'Read virtual robot pose' to show the virtual robot.";
+                if (!(Status?.RealConnected ?? false))
+                    return "The R1 is not connected, so there are no real angles to show. Switch to Virtual robot preview, or press 'Read robot pose' once it is on the network.";
                 if (!string.IsNullOrEmpty(SnapshotOrMonitorFail))
                     return $"Could not read the robot ({SnapshotOrMonitorFail}). Angles show '--' rather than guesses.";
                 return "No reading from the robot yet (angles show '--', never guesses). Press 'Read robot pose' once it is online.";
@@ -412,13 +422,15 @@
         }
     }
 
-    private string BannerClass => _wantReal && !string.IsNullOrEmpty(SnapshotOrMonitorFail) ? "bad"
+    // red only for a connected robot that failed to answer; "not connected" is a normal state, not an error
+    private string BannerClass => _wantReal && !string.IsNullOrEmpty(SnapshotOrMonitorFail) && (Status?.RealConnected ?? false) ? "bad"
         : HasHeadOnly ? "warn"
         : "info";
 
     private async Task ReadPhysicalAsync()
     {
         _wantReal = true;
+        _sideChosen = true;
         if (OnReadPhysical.HasDelegate)
         {
             await OnReadPhysical.InvokeAsync();

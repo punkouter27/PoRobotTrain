@@ -24,7 +24,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/library", "/motions", "/walk", "/robot-health", "/setup", "/diag", "/robustness", "/skills", "/no-such-page" })
+        foreach (var route in new[] { "/", "/library", "/lab", "/lab/compare", "/motions", "/walk", "/system", "/robot-health", "/setup", "/diag", "/robustness", "/skills", "/no-such-page" })
         {
             data.Add(route);
         }

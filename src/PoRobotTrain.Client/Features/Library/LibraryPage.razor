@@ -23,9 +23,14 @@
         <div class="ctrl-top">
             <div>
                 <h1 class="dash-h1">SKILLS</h1>
-                <span class="po-muted">Everything the robot can play. <b>Use</b> opens it on the Robots page; training runs on this computer and keeps every earlier session.</span>
+                <span class="po-muted">Train and manage RL skills, or teach a new head pose. <b>Use</b> opens a skill on <a href="/">Operate</a>; coded moves are ready there without training.</span>
             </div>
             <span class="po-pill @(Training ? "po-pill--blue" : Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Training ? "TRAINING" : Ui.Online ? "READY" : "OFFLINE")</span>
+        </div>
+        <div class="lib-tabs" role="tablist" aria-label="Skills views">
+            <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@(_view == "trained")" Click='() => _view = "trained"'>Trained skills (@Skills.Count)</RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_view == "teach" ? "active" : string.Empty)}")" role="tab" aria-selected="@(_view == "teach")" Click='() => _view = "teach"'>Teach a pose</RadzenButton>
+            <a class="po-chip" href="/lab/compare">Compare &amp; gap check →</a>
         </div>
         <div class="btn-row">
             <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)"
@@ -104,6 +109,8 @@
         }
     </section>
 
+    @if (_view == "trained")
+    {
     @* docs/prd.md F3: keep stand and world behaviours apart *@
     <div class="lib-kinds" role="group" aria-label="Show behaviours">
         @foreach (var (id, label) in KindFilters)
@@ -261,57 +268,10 @@
             }
         </section>
     }
-
-    @if (_kind == "all" && Coded.Any())
-    {
-        <h2 class="sk-section">CODED MOVES · fixed motions written in code, no training needed</h2>
-        <div class="sk-grid">
-            @foreach (var c in Coded)
-            {
-                <section class="po-card sk-card">
-                    <div class="ctrl-top">
-                        <b class="sk-title">@c.Label</b>
-                        <span class="po-pill po-pill--ok">READY</span>
-                    </div>
-                    <div class="po-muted">@c.Desc Max size @c.MaxDeg.ToString("0", Inv)°.</div>
-                    <div class="btn-row">
-                        <RadzenButton class="po-plain po-btn po-btn--blue" Click="() => Use(c.Id)">Use</RadzenButton>
-                    </div>
-                </section>
-            }
-        </div>
     }
-
-    @if (_kind == "all")
+    else
     {
-        <h2 class="sk-section">TAUGHT POSES · show the head a pose, then train it like any other skill</h2>
         <TeachPosePanel Skills="Skills" Online="Ui.Online" IsIdle="IsIdle" OnTrain="TrainAsync" />
-    }
-
-    @if (Ui.Advanced || _tab != "skills")
-    {
-        @* simulation-only analysis tools (docs/sim_features.md #10, #4, #11): expert tools, so Advanced (or ?tool=) *@
-        <section class="po-card">
-            <h2 class="sk-section">LAB TOOLS · simulation only</h2>
-            <div class="lib-tabs" role="tablist" aria-label="Lab tools">
-                @foreach (var (id, label) in Tabs)
-                {
-                    <RadzenButton class="@($"po-plain po-chip {(_tab == id ? "active" : string.Empty)}")" role="tab" aria-selected="@(_tab == id)" Click='() => _tab = _tab == id ? "skills" : id'>@label</RadzenButton>
-                }
-            </div>
-        </section>
-        @if (_tab == "duel")
-        {
-            <DuelPanel Skills="Skills" />
-        }
-        else if (_tab == "gap")
-        {
-            <GapCheckPanel />
-        }
-        else if (_tab == "montage")
-        {
-            <MontagePanel Skills="Skills" />
-        }
     }
 </div>
 
@@ -338,14 +298,9 @@
     private string? _openSkill;
     private int _openVersion;
     private SkillDetailDto? _detail;
-    /// <summary>The open lab tool; "skills" = none open.</summary>
-    private string _tab = "skills";
+    private string _view = "trained";
 
-    /// <summary>The simulation-only skill tools (docs/sim_features.md #10, #4, #11), shown with Advanced or ?tool=.</summary>
-    private static readonly (string Id, string Label)[] Tabs =
-    [
-        ("duel", "Duel"), ("gap", "Gap check (sim vs real)"), ("montage", "Training montage"),
-    ];
+    private static readonly HashSet<string> CompareTools = ["duel", "gap", "montage"];
 
     /// <summary>Skills whose training sessions are unfolded.</summary>
     private readonly HashSet<string> _sessions = [];
@@ -363,8 +318,6 @@
     private bool Training => IsJob("train");
 
     private bool IsTrainingSkill(string id) => Training && (_busySkill == id || _busySkill == "all" || Ui.Status?.Progress?.Skill == id);
-
-    private IEnumerable<BehaviourInfoDto> Coded => (Ui.Status?.Behaviours ?? []).Where(b => b.Kind != "trained" && UiFormat.CodedHeadSkills.Contains(b.Id));
 
     private void Use(string id) => Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(id)}");
 
@@ -526,9 +479,10 @@
         Ui.Changed += OnChanged;
         _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(700));
         var tool = new Uri(Nav.Uri).Query.TrimStart('?').Split('&').FirstOrDefault(q => q.StartsWith("tool=", StringComparison.Ordinal))?[5..];
-        if (Tabs.Any(t => t.Id == tool))
+        if (tool is not null && CompareTools.Contains(tool))
         {
-            _tab = tool!;
+            Nav.NavigateTo($"/lab/compare?tool={Uri.EscapeDataString(tool)}", replace: true);
+            return;
         }
         await Ui.InitAsync();
         await Ui.RefreshNowAsync();

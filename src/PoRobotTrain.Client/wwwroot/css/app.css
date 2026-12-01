@@ -465,7 +465,7 @@ a.po-chip, a.po-btn { text-decoration: none; display: inline-flex; align-items: 
 }
 
 /* readable links inside pages (default link blue is too dark on the dark surface) */
-.po-main a:not(.po-chip):not(.po-btn), .askbar a:not(.po-chip):not(.po-btn) { color: #8ab8ff; }
+.po-main a:not(.po-chip):not(.po-btn):not(.sub-tabs__link), .askbar a:not(.po-chip):not(.po-btn) { color: #8ab8ff; }
 .status-msg.info { color: #8ab8ff; }
 
 /* Trained skills page (/skills) and the ★ trained chips on Control */
@@ -491,7 +491,8 @@ a.po-chip, a.po-btn { text-decoration: none; display: inline-flex; align-items: 
 .mc-title { font-size: 14px; letter-spacing: .02em; }
 .mc-title--twin { color: #8ab8ff; }
 .mc-title--real { color: #ffb170; }
-.mc-engine { display: flex; gap: 4px; }
+.mc-engine { display: flex; align-items: center; gap: 6px; }
+.mc-engine .po-muted { margin-right: 4px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .mc-main { min-height: 48px; font-size: 15px; }
 .mc-readout { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-height: 58px; }
 .mc-readout__row { display: flex; justify-content: space-between; }
@@ -649,7 +650,7 @@ a.chooser__card { text-decoration: none; }
    to STOP + Look for the robot (.rc-col--compact) and the virtual robot takes the room (.rc-grid--compact). */
 .rc-page { display: flex; flex-direction: column; gap: 12px; }
 .rc-pick { display: flex; flex-direction: column; gap: 8px; }
-.rc-pick__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; }
+.rc-pick__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; }
 .rc-pick__h1 { margin: 0; white-space: nowrap; }
 .rc-pick__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .rc-pick__note { font-size: 14px; color: var(--po-text); }
@@ -752,3 +753,44 @@ h1[tabindex="-1"]:focus { outline: none; }
 /* Walk: drive / throw / replay / filter / voice wait until the sandbox runs */
 .walk-idle-hide { display: none !important; }
 .walk-idle-note { font-size: 13px; }
+
+/* ---- UI consolidation: stable 4-tab nav, Ask popover, inline Pre-flight, Sim Lab & System hubs ---- */
+.ask-panel {
+  background: #10141c; border-bottom: 1px solid var(--po-border); padding-bottom: 12px;
+}
+.sub-tabs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-bottom: 12px; padding: 8px 12px; border-radius: 10px;
+  background: var(--po-surface); border: 1px solid var(--po-border);
+}
+.po-main .sub-tabs__link {
+  color: var(--po-muted); text-decoration: none; font-weight: 600; font-size: 13px;
+  padding: 6px 10px; border-radius: 6px;
+}
+.po-main .sub-tabs__link:hover { color: var(--po-text); background: rgba(255,255,255,.06); }
+.po-main .sub-tabs__link.active { background: #e6ebf5; color: #0e1118; }
+.rc-steps__btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; margin: 0;
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.rc-steps__btn:hover { text-decoration: underline; }
+.rc-preflight-drawer {
+  margin-top: 8px; padding: 14px; border-radius: 8px;
+  background: var(--po-card); border: 1px solid rgba(255, 177, 112, 0.45);
+}
+.rc-compact__links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pf-panel { display: flex; flex-direction: column; gap: 10px; }
+.motions-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 14px; align-items: start;
+}
+.motions-hero__ctrl { display: flex; flex-direction: column; gap: 10px; }
+.motions-hero__twin { min-width: 0; }
+@media (max-width: 900px) { .motions-hero { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- layout review 2026-11-30: Operate page reads cleaner with Advanced on and the R1 disconnected ---- */
+/* the folded R1 card follows the scroll on wide screens: STOP stays in view, no empty gutter under it */
+@media (min-width: 1001px) { .rc-grid--compact .rc-col--compact { position: sticky; top: 12px; } }
+/* joint history: an empty run says so instead of showing a black box */
+.hist-stage { position: relative; min-width: 0; }
+.hist-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center;
+  font-size: 13px; color: var(--po-muted); pointer-events: none; }

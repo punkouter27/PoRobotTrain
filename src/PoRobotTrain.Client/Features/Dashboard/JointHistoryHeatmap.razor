@@ -25,7 +25,13 @@
                 <div style="height:@(n * RowH)px;border-left:3px solid @g.ColorHex;color:@g.ColorHex">@g.Title</div>
             }
         </div>
-        <canvas @ref="_canvas" class="hist-canvas" width="@Capacity" height="@Rows" style="@($"height:{RowsHeight}px")" aria-label="Joint history heatmap"></canvas>
+        <div class="hist-stage">
+            <canvas @ref="_canvas" class="hist-canvas" width="@Capacity" height="@Rows" style="@($"height:{RowsHeight}px")" aria-label="Joint history heatmap"></canvas>
+            @if (_count == 0)
+            {
+                <div class="hist-empty">No samples yet. The history fills while a robot moves or is read.</div>
+            }
+        </div>
     </div>
     <div class="hist-scale">@ScaleText</div>
 </div>

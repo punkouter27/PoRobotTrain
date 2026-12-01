@@ -15,58 +15,36 @@
                 <div class="po-subtitle">Train on the virtual robot, then run on the R1</div>
             </div>
         </a>
-        @* Robots is the one control page (virtual robot left, real R1 right, the same buttons on both); Skills holds every
-           skill (train, versions, copy to robot, play). UI audit 2026-11-30: Train and Library became that one Skills page
-           (/library still opens it), and the expert pages (Setup, Health, Motions, Walk) sit in one More menu with
-           Advanced, so turning Advanced on does not reflow the header. Setup shows directly while the R1 is connected. *@
+        @* 4 stable top-level tabs: Operate (/), Skills (/skills), Sim Lab (/lab), System (/system).
+           Nothing moves or hides based on connection or Advanced state; Advanced only toggles engineering detail. *@
         <nav class="po-nav" aria-label="Main">
-            <NavLink href="/" Match="NavLinkMatch.All" class="@RobotsLinkClass">Robots</NavLink>
+            <NavLink href="/" Match="NavLinkMatch.All" class="@OperateLinkClass">Operate</NavLink>
             <NavLink href="/skills" class="@SkillsLinkClass">Skills</NavLink>
-            @if (Ui.RealConnected && !Ui.Advanced)
-            {
-                <NavLink href="/setup" class="po-nav__link">Setup</NavLink>
-            }
-            @if (Ui.Advanced)
-            {
-                <div class="po-more">
-                    <RadzenButton class="@($"po-plain po-nav__link {(InMore ? "active" : string.Empty)}")" aria-haspopup="true" aria-expanded="@_moreOpen" aria-controls="po-more-menu"
-                                  Click="() => _moreOpen = !_moreOpen">More ▾</RadzenButton>
-                    @if (_moreOpen)
-                    {
-                        <div id="po-more-menu" class="po-more__menu" role="menu">
-                            @foreach (var (href, label) in MoreLinks)
-                            {
-                                <NavLink href="@href" class="po-more__item" role="menuitem" @onclick="() => _moreOpen = false">@label</NavLink>
-                            }
-                        </div>
-                    }
-                </div>
-            }
+            <NavLink href="/lab" class="@LabLinkClass">Sim Lab</NavLink>
+            <NavLink href="/system" class="@SystemLinkClass">System</NavLink>
+            <RadzenButton class="@($"po-plain po-nav__link {(_askOpen ? "active" : string.Empty)}")"
+                          aria-expanded="@_askOpen" aria-controls="po-ask-panel"
+                          title="Ask status questions or suggest moves"
+                          Click="() => _askOpen = !_askOpen">Ask R1</RadzenButton>
             <HelpDrawer />
         </nav>
         <div class="po-header__right">
             <RobotBadge />
-            <label class="adv-toggle" title="Show expert tools: modes, limits, calibration, network, versions, the 26-joint matrix and raw logs">
+            <label class="adv-toggle" title="Show engineering detail: raw error metrics, joint jog, ghost overlay, modes, session limits, calibration and versions">
                 <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" /> Advanced
             </label>
-            @* No STOP here: the red STOP lives in the real-robot column of the Robots page (docs/prd.md B1). *@
+            @* No STOP here: the red STOP lives in the real-robot column of the Operate page (docs/prd.md B1). *@
         </div>
     </header>
 
-    @if (Ui.Advanced)
+    @if (_askOpen)
     {
-        <AskBar />
+        <div id="po-ask-panel" class="ask-panel">
+            <AskBar OnClose="() => _askOpen = false" />
+        </div>
     }
 
     <main class="po-main">
-        @if (!Ui.Advanced && ExpertPages.Contains(Page))
-        {
-            @* an expert page opened by link while Advanced is off: say so, instead of a page the menu does not list *@
-            <div class="po-expert-note" role="note">
-                <span>This is an expert page; the menu lists it with <b>Advanced</b> on.</span>
-                <RadzenButton class="po-plain po-chip" Click="@(() => Ui.SetAdvancedAsync(true))">Turn on Advanced</RadzenButton>
-            </div>
-        }
         <ErrorBoundary @ref="_errorBoundary">
             <ChildContent>
                 @Body
@@ -89,22 +67,15 @@
 
 @code {
     private ErrorBoundary? _errorBoundary;
+    private bool _askOpen;
 
     private static readonly string BuildStamp = BuildInfo.GetVersion(typeof(MainLayout).Assembly);
 
     private string Page => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
-    private string RobotsLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
+    private string OperateLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
     private string SkillsLinkClass => Page is "skills" or "library" ? "po-nav__link active" : "po-nav__link";
-
-    private bool _moreOpen;
-
-    private static readonly (string Href, string Label)[] MoreLinks =
-        [("/setup", "Setup"), ("/robot-health", "Health"), ("/motions", "Motions"), ("/walk", "Walk")];
-
-    /// <summary>Pages the menu lists only with Advanced (Setup is linked from the Robots page, so it is not one).</summary>
-    private static readonly HashSet<string> ExpertPages = ["robot-health", "motions", "walk", "robustness", "diag"];
-
-    private bool InMore => Page is "setup" or "robot-health" or "motions" or "walk" or "robustness" or "diag";
+    private string LabLinkClass => Page is "lab" or "lab/compare" or "walk" or "motions" or "robustness" ? "po-nav__link active" : "po-nav__link";
+    private string SystemLinkClass => Page is "system" or "robot-health" or "setup" or "diag" ? "po-nav__link active" : "po-nav__link";
 
     protected override async Task OnInitializedAsync()
     {
@@ -117,7 +88,7 @@
 
     private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
-        _moreOpen = false;
+        _askOpen = false;
         InvokeAsync(StateHasChanged);
     }
 

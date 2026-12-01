@@ -1,4 +1,5 @@
 @page "/walk"
+@page "/lab"
 @using System.Globalization
 @using System.Text.Json
 @using PoRobotTrain.Client.Features.Dashboard.Twin
@@ -8,6 +9,8 @@
 @inject IValidator<WalkStartRequest> StartValidator
 
 <PageTitle>Walk sandbox — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="lab" />
 
 @* Level 2 walk sandbox (idea #20, docs/service_api.md §3). Simulation only: the service steps a headless MuJoCo
    ground scene with the validated Level 2 velocity policy; this page sends velocity commands and draws the state.

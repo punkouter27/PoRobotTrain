@@ -1,0 +1,72 @@
+@page "/lab/compare"
+@using PoRobotTrain.Client.Features.Library
+@implements IDisposable
+@inject UiState Ui
+@inject NavigationManager Nav
+
+<PageTitle>Compare &amp; Gap Check — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="lab" />
+
+<div class="lib-page lib-page--stack">
+    <section class="po-card">
+        <div class="ctrl-top">
+            <div>
+                <h1 class="dash-h1">COMPARE &amp; GAP CHECK</h1>
+                <span class="po-muted">Simulation-only analysis tools: compare skill versions head-to-head, inspect sim-vs-real gap, or view training montages.</span>
+            </div>
+            <span class="po-pill po-pill--blue">SIMULATION ONLY</span>
+        </div>
+        <div class="lib-tabs" role="tablist" aria-label="Comparison tools">
+            @foreach (var (id, label) in Tools)
+            {
+                <RadzenButton class="@($"po-plain po-chip {(_tool == id ? "active" : string.Empty)}")"
+                              role="tab" aria-selected="@(_tool == id)"
+                              Click="() => _tool = id">@label</RadzenButton>
+            }
+        </div>
+    </section>
+
+    @if (_tool == "duel")
+    {
+        <DuelPanel Skills="Skills" />
+    }
+    else if (_tool == "gap")
+    {
+        <GapCheckPanel />
+    }
+    else
+    {
+        <MontagePanel Skills="Skills" />
+    }
+</div>
+
+@code {
+    private static readonly (string Id, string Label)[] Tools =
+    [
+        ("duel", "Duel"),
+        ("gap", "Gap check (sim vs real)"),
+        ("montage", "Training montage"),
+    ];
+
+    private string _tool = "duel";
+
+    private IReadOnlyList<SkillInfoDto> Skills => Ui.Status?.Skills ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        var tool = new Uri(Nav.Uri).Query.TrimStart('?').Split('&')
+            .FirstOrDefault(q => q.StartsWith("tool=", StringComparison.Ordinal))?[5..];
+        if (Tools.Any(t => t.Id == tool))
+        {
+            _tool = tool!;
+        }
+        await Ui.InitAsync();
+        await Ui.RefreshNowAsync();
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

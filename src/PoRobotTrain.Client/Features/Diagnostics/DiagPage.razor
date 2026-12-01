@@ -5,10 +5,12 @@
 @inject RobotApiClient Api
 @inject IJSRuntime JS
 
-<PageTitle>Diagnostics — PoRobotTrain</PageTitle>
+<PageTitle>App &amp; Browser Check — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="system" />
 
 <div class="po-card" style="max-width:860px">
-    <h1 class="dash-h1">Diagnostics</h1>
+    <h1 class="dash-h1">APP &amp; BROWSER CHECK</h1>
     @if (_diag is null)
     {
         <p class="po-muted">Loading diagnostics...</p>

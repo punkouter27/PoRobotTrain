@@ -8,44 +8,13 @@
 @* Setup (docs/service_api.md section 6): pre-flight checklist (#18), joint zero-offset calibration wizard (#15),
    network and connection profiles (#17). The checklist only adds a gate in front of real-robot runs. Calibration
    reads angles with 0 % motor power and stores offsets for review; it never applies them to a controller. *@
-<PageTitle>Setup — PoRobotTrain</PageTitle>
+<PageTitle>Setup &amp; Calibration — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="system" />
 
 <div class="ops-grid">
     <section class="po-card">
-        <div class="sec-hdr">
-            <h1 class="dash-h1">PRE-FLIGHT CHECKLIST</h1>
-            @if (_pf is not null)
-            {
-                <span class="po-pill @(_pf.Complete ? "po-pill--ok" : "po-pill--orange")">@(_pf.Complete ? $"✓ COMPLETE · {_pf.ValidForS / 60:0} MIN LEFT" : $"{_pf.Missing.Count} OPEN")</span>
-            }
-        </div>
-        <p class="po-muted">Needed before anything moves the real robot on Robots. Practising on the virtual robot doesn't need it. Each tick lasts 30 minutes.</p>
-        @if (_pf is not null)
-        {
-            <h3 class="diag-sec">You confirm</h3>
-            @foreach (var i in _pf.Items.Where(i => i.Kind == "manual"))
-            {
-                <label class="check-item @(i.Ok ? "done" : string.Empty)">
-                    <RadzenCheckBox TValue="bool" Value="@i.Ok" Change="@(v => TickAsync(i.Id, v))" />
-                    <span>@i.Label <span class="po-muted">@i.Detail</span></span>
-                </label>
-            }
-            <h3 class="diag-sec">Checked automatically</h3>
-            <table class="diag-table">
-                @foreach (var i in _pf.Items.Where(i => i.Kind == "auto"))
-                {
-                    <tr><td class="@(i.Ok ? "ok" : "bad")">@(i.Ok ? "✓ OK" : "✕ NO")</td><td>@i.Label</td><td class="po-muted">@i.Detail</td></tr>
-                }
-            </table>
-            <div class="ctrl-row ops-row">
-                <RadzenButton class="po-plain po-chip" Click="RefreshPreflightAsync">Re-check</RadzenButton>
-                <RadzenButton class="po-plain po-chip" Click="ResetPreflightAsync">Clear ticks</RadzenButton>
-            </div>
-        }
-        else if (_pfError is not null)
-        {
-            <div class="assist-out warn">Checklist unavailable: @_pfError</div>
-        }
+        <PreflightChecklist HeadingAsH1="true" />
     </section>
 
     @if (!Ui.Advanced)
@@ -176,8 +145,6 @@
 
 @code {
     private static RobotJsonContext Ctx => RobotJsonContext.Default;
-    private PreflightDto? _pf;
-    private string? _pfError;
     private string _calSource = "real", _calRef = "zero";
     private int _step = 1;
     private bool _calConfirm, _calOk = true;
@@ -193,53 +160,16 @@
     private sealed record IfaceOption(string Value, string Text);
     private string? _netMsg;
     private bool _netOk = true;
-    private readonly CancellationTokenSource _cts = new();
 
     private static string Short(string joint) => RobotJointCatalog.All.FirstOrDefault(j => j.Name == joint)?.DisplayLabel ?? joint;
 
     protected override async Task OnInitializedAsync()
     {
         Ui.Changed += OnUi;
-        await RefreshPreflightAsync();
         _saved = (await Console.GetAsync("calibration/offsets", Ctx.CalibrationOffsetsDto)).Value;
         _capture = _saved?.Pending;
         _net = (await Console.GetAsync("network", Ctx.NetworkDto)).Value;
-        _ = LoopAsync(_cts.Token);
     }
-
-    private async Task LoopAsync(CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-            {
-                await RefreshPreflightAsync();
-                StateHasChanged();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // page closed
-        }
-    }
-
-    private async Task RefreshPreflightAsync()
-    {
-        var (pf, err) = await Console.GetAsync("preflight", Ctx.PreflightDto);
-        _pf = pf ?? _pf;
-        _pfError = pf is null ? err : null;
-    }
-
-    private async Task TickAsync(string id, bool on)
-    {
-        var (pf, err) = await Console.PostAsync("preflight", new PreflightTickRequest(id, on), Ctx.PreflightTickRequest, Ctx.PreflightDto);
-        _pf = pf ?? _pf;
-        _pfError = err;
-    }
-
-    private async Task ResetPreflightAsync() =>
-        _pf = (await Console.PostAsync("preflight/reset", new EmptyBody(), Ctx.EmptyBody, Ctx.PreflightDto)).Value ?? _pf;
 
     // ---- calibration
     private async Task SnapshotAsync()
@@ -349,6 +279,5 @@
     public void Dispose()
     {
         Ui.Changed -= OnUi;
-        _cts.Cancel();
     }
 }

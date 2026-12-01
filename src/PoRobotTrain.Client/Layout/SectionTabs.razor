@@ -1,0 +1,43 @@
+@inject NavigationManager Nav
+
+@* Shared sub-navigation bar for multi-tab sections (Sim Lab and System). *@
+<nav class="sub-tabs" aria-label="@AriaLabel">
+    @if (!string.IsNullOrEmpty(Badge))
+    {
+        <span class="po-pill @BadgeClass">@Badge</span>
+    }
+    @foreach (var tab in Tabs)
+    {
+        <NavLink href="@tab.Href" class="@($"sub-tabs__link {(IsActive(tab.Match) ? "active" : string.Empty)}")">@tab.Label</NavLink>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string Group { get; set; } = string.Empty;
+
+    private sealed record TabItem(string Href, string Label, string[] Match);
+
+    private static readonly TabItem[] LabTabs =
+    [
+        new("/walk", "Walk sandbox", ["lab", "walk"]),
+        new("/motions", "Motions & poses", ["motions"]),
+        new("/robustness", "Robustness", ["robustness"]),
+        new("/lab/compare", "Compare & gap check", ["lab/compare"]),
+    ];
+
+    private static readonly TabItem[] SystemTabs =
+    [
+        new("/robot-health", "Health & telemetry", ["system", "robot-health"]),
+        new("/setup", "Setup & calibration", ["setup"]),
+        new("/diag", "App & browser check", ["diag"]),
+    ];
+
+    private TabItem[] Tabs => Group == "lab" ? LabTabs : SystemTabs;
+    private string AriaLabel => Group == "lab" ? "Sim Lab sections" : "System sections";
+    private string Badge => Group == "lab" ? "SIMULATION ONLY" : "SYSTEM";
+    private string BadgeClass => Group == "lab" ? "po-pill--blue" : string.Empty;
+
+    private string CurrentPage => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
+
+    private bool IsActive(string[] matches) => matches.Contains(CurrentPage, StringComparer.OrdinalIgnoreCase);
+}
