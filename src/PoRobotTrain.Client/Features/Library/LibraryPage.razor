@@ -1,3 +1,4 @@
+@page "/skills"
 @page "/library"
 @using System.Globalization
 @using PoRobotTrain.Client.Features.Skills
@@ -8,17 +9,76 @@
 @inject IValidator<VerifySkillRequest> VerifyValidator
 @inject IValidator<RejectSkillRequest> RejectValidator
 
-<PageTitle>Library — PoRobotTrain</PageTitle>
+<PageTitle>Skills — PoRobotTrain</PageTitle>
 
-@* Every RL-trained skill, each with ALL its training sessions underneath: when, how much data it trained on (policy steps
-   and hours of simulated practice), how long it took, the ONNX file size, its accuracy and whether it passed its check,
-   a link that plays exactly that session on the virtual robot, and its full results (training curve + benchmarks).
-   Per skill: retrain on this computer, copy the active version to the robot (no motion), view it in the Unreal lab.
-   Running on the real robot stays in step 5. *@
+@* SKILLS: the one page for everything the robot can play (UI audit 2026-11-30 merged the old Train page into the
+   Library; /skills and /library both open it). Per trained skill: status, accuracy, Use (opens Robots with it
+   selected), Train, Copy to robot, Share (portable world behaviours only, docs/prd.md rule 4b), and its training
+   sessions folded underneath: when, accuracy, check, the three promotion gates (docs/prd.md E2), Play / Results /
+   Make active / Mark stand-proven / Reject. Then the coded moves and the taught poses. Advanced adds the raw numbers,
+   View in Unreal and the simulation lab tools (Duel, Gap check, Training montage). Running on the real robot stays on
+   the Robots page. *@
 <div class="lib-page lib-page--stack">
     <section class="po-card">
-        <h1 class="dash-h1">LIBRARY</h1>
-        <span class="po-muted">Every trained skill and every training session. Retraining keeps the old sessions; only one that passed its check can be active.</span>
+        <div class="ctrl-top">
+            <div>
+                <h1 class="dash-h1">SKILLS</h1>
+                <span class="po-muted">Everything the robot can play. <b>Use</b> opens it on the Robots page; training runs on this computer and keeps every earlier session.</span>
+            </div>
+            <span class="po-pill @(Training ? "po-pill--blue" : Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Training ? "TRAINING" : Ui.Online ? "READY" : "OFFLINE")</span>
+        </div>
+        <div class="btn-row">
+            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)"
+                          title="Trains every skill that can be trained here (UNITE brains: 131 inputs → 28 outputs, policy.onnx + policy.json), one after another"
+                          Click='() => TrainAsync("all")'>Train all skills</RadzenButton>
+            @if (!Ui.Online)
+            {
+                <span class="po-muted">Behaviour service offline: start <code>python -m robotcontrol.behaviours.service</code>.</span>
+            }
+            else if (!IsIdle && !Training)
+            {
+                <span class="po-muted">Busy: @Ui.Status?.Job is running.</span>
+            }
+            else if (Ui.Advanced)
+            {
+                <span class="po-muted">Every brain trained here is a UNITE brain (131 → 28, with a <code>policy.json</code> sidecar), so the same <code>policy.onnx</code> runs on the virtual robot, in the Unreal app and on the R1.</span>
+            }
+        </div>
+        @if (Training)
+        {
+            var p = Ui.Status?.Progress;
+            var pct = p is { Total: > 0 } ? 100.0 * p.Done / p.Total : 0;
+            <div class="rb-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@pct.ToString("0", Inv)">
+                <div class="rb-progress__bar" style="width:@pct.ToString("0.#", Inv)%"></div>
+            </div>
+            <div class="sk-metrics">
+                <span><b>@(string.IsNullOrEmpty(p?.Skill) ? "Starting…" : p.Skill.Replace('_', ' '))</b> · @(pct.ToString("0", Inv))%@(p?.EtaS is double eta && eta > 0.5 ? $" · about {UiFormat.Duration(eta)} left" : string.Empty)</span>
+                @if (string.Equals(p?.Phase, "validating", StringComparison.OrdinalIgnoreCase))
+                {
+                    <span class="po-pill po-pill--blue">CHECKING…</span>
+                }
+                @if (Ui.Advanced)
+                {
+                    @if (p?.TrackErrDeg is double err)
+                    {
+                        <span>Track error: <b>@err.ToString("0.00", Inv)°</b></span>
+                    }
+                    @if (p?.Reward is double rew)
+                    {
+                        <span>Reward: <b>@rew.ToString("0.000", Inv)</b></span>
+                    }
+                    @if (p?.Fps is double fps)
+                    {
+                        <span>Speed: <b>@fps.ToString("N0", Inv)</b> steps/s@(!string.IsNullOrEmpty(p.Device) ? $" ({p.Device})" : string.Empty)</span>
+                    }
+                }
+            </div>
+            <div class="po-muted">The active versions stay in use until a new session passes its check.</div>
+            @if (!_modalOpen)
+            {
+                <RadzenButton class="po-plain po-btn" Click="ShowTrainingWindow">Show training window</RadzenButton>
+            }
+        }
         @if (ShareOutcome is { } so)
         {
             <div class="po-toast">@so</div>
@@ -38,36 +98,12 @@
                 </span>
             </div>
         }
-        @if (IsJob("train"))
+        @if (Ui.Advanced)
         {
-            var p = Ui.Status?.Progress;
-            var pct = p is { Total: > 0 } ? 100.0 * p.Done / p.Total : 0;
-            <div class="rb-progress"><div class="rb-progress__bar" style="width:@pct.ToString("0.#", Inv)%"></div></div>
-            <div class="po-muted">Training a new session on this PC: @pct.ToString("0", Inv)%. The active version stays until the new one passes its check.</div>
+            <div class="lib-status"><span>Unreal lab: <b>@UnrealText</b></span></div>
         }
-        <div class="lib-status"><span>Unreal lab: <b>@UnrealText</b></span></div>
-        <div class="lib-tabs" role="tablist" aria-label="Library sections">
-            @foreach (var (id, label) in Tabs)
-            {
-                <RadzenButton class="@($"po-plain po-chip {(_tab == id ? "active" : string.Empty)}")" role="tab" aria-selected="@(_tab == id)" Click="() => _tab = id">@label</RadzenButton>
-            }
-        </div>
     </section>
 
-    @if (_tab == "duel")
-    {
-        <DuelPanel Skills="Skills" />
-    }
-    else if (_tab == "gap")
-    {
-        <GapCheckPanel />
-    }
-    else if (_tab == "montage")
-    {
-        <MontagePanel Skills="Skills" />
-    }
-    else
-    {
     @* docs/prd.md F3: keep stand and world behaviours apart *@
     <div class="lib-kinds" role="group" aria-label="Show behaviours">
         @foreach (var (id, label) in KindFilters)
@@ -75,26 +111,56 @@
             <RadzenButton class="@($"po-plain po-chip {(_kind == id ? "active" : string.Empty)}")" aria-pressed="@(_kind == id)" Click="() => _kind = id">@label (@KindCount(id))</RadzenButton>
         }
     </div>
-    @if (!ShownSkills.Any())
+    @if (!Ui.Online && Skills.Count == 0)
+    {
+        <section class="po-card po-muted">The behaviour service is not answering, so the trained skills cannot be listed.</section>
+    }
+    else if (!ShownSkills.Any())
     {
         <section class="po-card po-muted">No @(KindFilters.First(k => k.Id == _kind).Label.ToLowerInvariant()) yet.</section>
     }
+    @if (_kind == "legacy" || (_kind == "all" && Skills.Any(s => !s.Trainable)))
+    {
+        <div class="po-muted lib-note">Legacy skills keep running here, but cannot be retrained yet: they need a target or a rhythm, and the UNITE R1 format has no input for one.</div>
+    }
     @foreach (var s in ShownSkills)
     {
+        var count = (s.Versions ?? []).Count;
+        var open = _sessions.Contains(s.Id);
         <section class="po-card lib-skill">
             <div class="ctrl-top">
                 <div>
-                    <h2 class="lib-title">@s.Label <span class="po-muted">@(s.Version is int av ? $"v{av} active" : "not trained")</span></h2>
-                    <div class="po-muted">@Plain(s.Desc) Moves: @string.Join(" + ", s.Powered.Select(j => j.Replace('_', ' '))). On the robot: <b>@RobotText(s)</b>.</div>
+                    <h2 class="lib-title">@s.Label <span class="po-muted">@(s.Version is int av ? $"v{av}" : "not trained")</span></h2>
+                    <div class="po-muted">@Plain(s.Desc)</div>
                 </div>
-                <span>
+                <span class="lib-pills">
                     <KindPill Kind="@s.Kind" Portable="s.Portable" />
                     <span class="po-pill @StateClass(s.State)">@StateText(s.State)</span>
                 </span>
             </div>
+            <div class="sk-metrics">
+                @if (s.State == "ready")
+                {
+                    <span>Accuracy: <b>@Accuracy(s.TrackErrDeg)</b></span>
+                }
+                <span>Moves: @string.Join(" + ", s.Powered.Select(j => j.Replace('_', ' ')))</span>
+                <span>On the robot: <b>@RobotText(s)</b></span>
+                @if (Ui.Advanced && s.State == "ready")
+                {
+                    <span>Nominal @UiFormat.Deg(s.NominalErrDeg) · randomised @UiFormat.Deg(s.RandomisedErrDeg)</span>
+                    <span>Trained @Short(s.TrainedAt) · validated @Short(s.ValidatedAt)</span>
+                }
+            </div>
+            @if (s.State != "ready")
+            {
+                <div class="why">@(Ui.Advanced ? s.Reason : WhyPlain(s.State))</div>
+            }
             <div class="lib-actions">
-                <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(s.State != "ready")" Click="() => ViewUnrealAsync(s)">View in Unreal</RadzenButton>
-                <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle)" title="Copies the active version only; nothing moves" Click="() => PushAsync(s.Id)">
+                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open the Robots page with this skill selected" : "Train it first")" Click="() => Use(s.Id)">Use</RadzenButton>
+                <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle || !s.Trainable)" title="@(s.Trainable ? "Train a new session on this computer; the active version stays until it passes" : s.TrainWhyNot)" Click="() => TrainAsync(s.Id)">
+                    @(IsTrainingSkill(s.Id) ? "Training…" : s.State == "untrained" ? "Train" : "Retrain")
+                </RadzenButton>
+                <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle)" title="Copies the active version to the robot; nothing moves" Click="() => PushAsync(s.Id)">
                     @(IsJob("push") && _busySkill == s.Id ? "Copying…" : "Copy to robot")
                 </RadzenButton>
                 @* docs/prd.md rule 4b: only portable world behaviours go to other UNITE apps; stand behaviours never do *@
@@ -106,72 +172,146 @@
                         @(IsJob("share") && _busySkill == s.Id ? "Sharing…" : s.Shared ? "In UNITE store ✓" : "Share to UNITE")
                     </RadzenButton>
                 }
-                <RadzenButton class="po-plain po-btn" Disabled="@(!IsIdle || !s.Trainable)" title="@(s.Trainable ? "Train a new UNITE session" : s.TrainWhyNot)" Click="() => TrainAsync(s.Id)">
-                    @(IsJob("train") && _busySkill == s.Id ? "Training…" : s.State == "untrained" ? "Train" : "Train a new session")
-                </RadzenButton>
+                @if (Ui.Advanced)
+                {
+                    <RadzenButton class="po-plain po-btn" Disabled="@(s.State != "ready")" Click="() => ViewUnrealAsync(s)">View in Unreal</RadzenButton>
+                }
+                @if (count > 0)
+                {
+                    <RadzenButton class="po-plain lib-link lib-sessions-toggle" aria-expanded="@open" Click="() => ToggleSessions(s.Id)">@(open ? "Hide sessions" : $"Sessions ({count})")</RadzenButton>
+                }
             </div>
 
-            <div class="lib-table-wrap">
-                <table class="lib-table">
-                    <thead>
-                        <tr><th>Session</th><th>Kind</th><th>Trained</th><th>Data trained on</th><th>Time</th><th>ONNX</th><th>Accuracy</th><th>Check</th><th title="Virtual check, then a run on the real R1 on its stand, then your verification">Gates</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var v in s.Versions ?? [])
-                        {
-                            var open = _openSkill == s.Id && _openVersion == v.Version;
-                            <tr class="@(v.Active ? "active" : string.Empty)">
-                                <td><b>v@(v.Version)</b>@(v.Active ? " · active" : string.Empty)</td>
-                                <td><KindPill Kind="@v.Kind" Portable="v.Portable" /></td>
-                                <td>@Short(v.TrainedAt)</td>
-                                <td title="@(v.Iters) iterations × @(v.NumEnvs) virtual robots in parallel">@Data(v)</td>
-                                <td>@(v.TrainTimeS is double t ? $"{t / 60:0.0} min" : "—")@(v.Device is { } dv ? $" · {dv}" : string.Empty)</td>
-                                <td>@Size(v.OnnxBytes)</td>
-                                <td>@Accuracy(v.TrackErrDeg)</td>
-                                <td class="@(v.Passed ? "pass" : "fail")">@(v.Passed ? "✓ passed" : "✕ did not pass")</td>
-                                <td>@Gates(v)</td>
-                                <td class="lib-row-actions">
-                                    @if (v.Passed)
-                                    {
-                                        <a class="po-btn po-btn--blue lib-play" href="@PlayHref(s.Id, v.Version)" title="Plays exactly this session on the virtual robot">▶ Play</a>
-                                    }
-                                    <RadzenButton class="po-plain lib-link" Click="() => ToggleAsync(s.Id, v.Version)">@(open ? "Hide results" : "Results")</RadzenButton>
-                                    @if (v.Stage == "physical_passed")
-                                    {
-                                        <RadzenButton class="po-plain lib-link" Click="() => OpenGate(s.Id, v.Version, verify: true)">Mark stand-proven</RadzenButton>
-                                    }
-                                    @if (v.Stage is "physical_passed" or "stand_proven")
-                                    {
-                                        <RadzenButton class="po-plain lib-link" Click="() => OpenGate(s.Id, v.Version, verify: false)">Reject…</RadzenButton>
-                                    }
-                                    @if (v.Passed && !v.Active)
-                                    {
-                                        <RadzenButton class="po-plain lib-link" Disabled="@(!IsIdle)" Click="() => ActivateAsync(s.Id, v.Version)">Make active</RadzenButton>
-                                    }
-                                </td>
+            @if (open)
+            {
+                var cols = Ui.Advanced ? 10 : 6;
+                <div class="lib-table-wrap">
+                    <table class="lib-table">
+                        <thead>
+                            <tr>
+                                <th>Session</th>
+                                @if (Ui.Advanced)
+                                {
+                                    <th>Kind</th>
+                                }
+                                <th>Trained</th>
+                                @if (Ui.Advanced)
+                                {
+                                    <th>Data trained on</th><th>Time</th><th>ONNX</th>
+                                }
+                                <th>Accuracy</th><th>Check</th><th title="Virtual check, then a run on the real R1 on its stand, then your verification">Gates</th><th></th>
                             </tr>
-                            @if (_gateSkill == s.Id && _gateVersion == v.Version)
+                        </thead>
+                        <tbody>
+                            @foreach (var v in s.Versions ?? [])
                             {
-                                <tr class="lib-gate-row">
-                                    <td colspan="10">@GateForm(s, v)</td>
+                                var resultsOpen = _openSkill == s.Id && _openVersion == v.Version;
+                                <tr class="@(v.Active ? "active" : string.Empty)">
+                                    <td><b>v@(v.Version)</b>@(v.Active ? " · active" : string.Empty)</td>
+                                    @if (Ui.Advanced)
+                                    {
+                                        <td><KindPill Kind="@v.Kind" Portable="v.Portable" /></td>
+                                    }
+                                    <td>@Short(v.TrainedAt)</td>
+                                    @if (Ui.Advanced)
+                                    {
+                                        <td title="@(v.Iters) iterations × @(v.NumEnvs) virtual robots in parallel">@Data(v)</td>
+                                        <td title="@v.Device">@(v.TrainTimeS is double t ? $"{t / 60:0.0} min" : "—")@(v.Device is { Length: > 0 } dv ? $" · {UiFormat.ShortDevice(dv)}" : string.Empty)</td>
+                                        <td>@Size(v.OnnxBytes)</td>
+                                    }
+                                    <td>@Accuracy(v.TrackErrDeg)</td>
+                                    <td class="@(v.Passed ? "pass" : "fail")">@(v.Passed ? "✓ passed" : "✕ did not pass")</td>
+                                    <td>@Gates(v)</td>
+                                    <td class="lib-row-actions">
+                                        @if (v.Passed)
+                                        {
+                                            <a class="po-btn po-btn--blue lib-play" href="@PlayHref(s.Id, v.Version)" title="Plays exactly this session on the virtual robot">▶ Play</a>
+                                        }
+                                        <RadzenButton class="po-plain lib-link" Click="() => ToggleAsync(s.Id, v.Version)">@(resultsOpen ? "Hide results" : "Results")</RadzenButton>
+                                        @if (v.Stage == "physical_passed")
+                                        {
+                                            <RadzenButton class="po-plain lib-link" Click="() => OpenGate(s.Id, v.Version, verify: true)">Mark stand-proven</RadzenButton>
+                                        }
+                                        @if (v.Stage is "physical_passed" or "stand_proven")
+                                        {
+                                            <RadzenButton class="po-plain lib-link" Click="() => OpenGate(s.Id, v.Version, verify: false)">Reject…</RadzenButton>
+                                        }
+                                        @if (v.Passed && !v.Active)
+                                        {
+                                            <RadzenButton class="po-plain lib-link" Disabled="@(!IsIdle)" Click="() => ActivateAsync(s.Id, v.Version)">Make active</RadzenButton>
+                                        }
+                                    </td>
                                 </tr>
+                                @if (_gateSkill == s.Id && _gateVersion == v.Version)
+                                {
+                                    <tr class="lib-gate-row">
+                                        <td colspan="@cols">@GateForm(s, v)</td>
+                                    </tr>
+                                }
+                                @if (resultsOpen)
+                                {
+                                    <tr class="lib-results-row">
+                                        <td colspan="@cols">@Results(_detail)</td>
+                                    </tr>
+                                }
                             }
-                            @if (open)
-                            {
-                                <tr class="lib-results-row">
-                                    <td colspan="10">@Results(_detail)</td>
-                                </tr>
-                            }
-                        }
-                        @if ((s.Versions ?? []).Count == 0)
-                        {
-                            <tr><td colspan="10" class="po-muted">No sessions yet. Press Train.</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+                        </tbody>
+                    </table>
+                </div>
+            }
         </section>
     }
+
+    @if (_kind == "all" && Coded.Any())
+    {
+        <h2 class="sk-section">CODED MOVES · fixed motions written in code, no training needed</h2>
+        <div class="sk-grid">
+            @foreach (var c in Coded)
+            {
+                <section class="po-card sk-card">
+                    <div class="ctrl-top">
+                        <b class="sk-title">@c.Label</b>
+                        <span class="po-pill po-pill--ok">READY</span>
+                    </div>
+                    <div class="po-muted">@c.Desc Max size @c.MaxDeg.ToString("0", Inv)°.</div>
+                    <div class="btn-row">
+                        <RadzenButton class="po-plain po-btn po-btn--blue" Click="() => Use(c.Id)">Use</RadzenButton>
+                    </div>
+                </section>
+            }
+        </div>
+    }
+
+    @if (_kind == "all")
+    {
+        <h2 class="sk-section">TAUGHT POSES · show the head a pose, then train it like any other skill</h2>
+        <TeachPosePanel Skills="Skills" Online="Ui.Online" IsIdle="IsIdle" OnTrain="TrainAsync" />
+    }
+
+    @if (Ui.Advanced || _tab != "skills")
+    {
+        @* simulation-only analysis tools (docs/sim_features.md #10, #4, #11): expert tools, so Advanced (or ?tool=) *@
+        <section class="po-card">
+            <h2 class="sk-section">LAB TOOLS · simulation only</h2>
+            <div class="lib-tabs" role="tablist" aria-label="Lab tools">
+                @foreach (var (id, label) in Tabs)
+                {
+                    <RadzenButton class="@($"po-plain po-chip {(_tab == id ? "active" : string.Empty)}")" role="tab" aria-selected="@(_tab == id)" Click='() => _tab = _tab == id ? "skills" : id'>@label</RadzenButton>
+                }
+            </div>
+        </section>
+        @if (_tab == "duel")
+        {
+            <DuelPanel Skills="Skills" />
+        }
+        else if (_tab == "gap")
+        {
+            <GapCheckPanel />
+        }
+        else if (_tab == "montage")
+        {
+            <MontagePanel Skills="Skills" />
+        }
     }
 </div>
 
@@ -198,13 +338,54 @@
     private string? _openSkill;
     private int _openVersion;
     private SkillDetailDto? _detail;
+    /// <summary>The open lab tool; "skills" = none open.</summary>
     private string _tab = "skills";
 
-    /// <summary>Skills and sessions, plus the simulation-only skill tools (docs/sim_features.md #10, #4, #11).</summary>
+    /// <summary>The simulation-only skill tools (docs/sim_features.md #10, #4, #11), shown with Advanced or ?tool=.</summary>
     private static readonly (string Id, string Label)[] Tabs =
     [
-        ("skills", "Skills and sessions"), ("duel", "Duel"), ("gap", "Gap check (sim vs real)"), ("montage", "Training montage"),
+        ("duel", "Duel"), ("gap", "Gap check (sim vs real)"), ("montage", "Training montage"),
     ];
+
+    /// <summary>Skills whose training sessions are unfolded.</summary>
+    private readonly HashSet<string> _sessions = [];
+
+    private void ToggleSessions(string id)
+    {
+        if (!_sessions.Remove(id))
+        {
+            _sessions.Add(id);
+        }
+    }
+
+    private IDisposable? _pollLease;
+
+    private bool Training => IsJob("train");
+
+    private bool IsTrainingSkill(string id) => Training && (_busySkill == id || _busySkill == "all" || Ui.Status?.Progress?.Skill == id);
+
+    private IEnumerable<BehaviourInfoDto> Coded => (Ui.Status?.Behaviours ?? []).Where(b => b.Kind != "trained" && UiFormat.CodedHeadSkills.Contains(b.Id));
+
+    private void Use(string id) => Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(id)}");
+
+    private static string WhyPlain(string state) => state switch
+    {
+        "failed" => "Its last training didn't meet the accuracy bar. Retrain it.",
+        "unvalidated" => "Trained but not checked yet. Retrain to check it.",
+        _ => "Not trained yet. Press Train (a few minutes, on this PC).",
+    };
+
+    /// <summary>Reopen the window for a run in progress (also one started from another page).</summary>
+    private void ShowTrainingWindow()
+    {
+        if (string.IsNullOrEmpty(_busySkill))
+        {
+            _busySkill = Ui.Status?.Progress?.Skill is { Length: > 0 } sk ? sk : "all";
+            _trainBaseline = Ui.Status?.Results.GetValueOrDefault("train")?.At ?? 0;
+        }
+        _trainError = null;
+        _modalOpen = true;
+    }
 
     private IReadOnlyList<SkillInfoDto> Skills => Ui.Status?.Skills ?? [];
 
@@ -343,12 +524,14 @@
     protected override async Task OnInitializedAsync()
     {
         Ui.Changed += OnChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(700));
         var tool = new Uri(Nav.Uri).Query.TrimStart('?').Split('&').FirstOrDefault(q => q.StartsWith("tool=", StringComparison.Ordinal))?[5..];
         if (Tabs.Any(t => t.Id == tool))
         {
             _tab = tool!;
         }
         await Ui.InitAsync();
+        await Ui.RefreshNowAsync();
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
@@ -400,6 +583,7 @@
         _trainError = res.Ok ? null : res.Error ?? "the service refused";
         _toast = null;
         _modalOpen = true;
+        await Ui.RefreshNowAsync();
     }
 
     // ------------------------------------------------------------------ promotion gates (docs/prd.md E2)
@@ -506,5 +690,9 @@
         _toast = res.Ok ? $"v{version} is now active." : res.Error;
     }
 
-    public void Dispose() => Ui.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Ui.Changed -= OnChanged;
+        _pollLease?.Dispose();
+    }
 }

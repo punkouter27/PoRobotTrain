@@ -5,7 +5,9 @@
 @* The red STOP for the physical R1 (docs/prd.md B1-B3, owner decision 2026-11-30). It lives in the real-robot column
    only, never in the page header, and stops only what this app runs on the robot (POST /estop); simulation work has
    its own Stop buttons. One press or Esc, no confirmation. The remote's L2+B (5 s) stays the hardware emergency stop. *@
-<div class="estop estop--real">
+@* Pinned: on narrow screens (phones, small tablets) it docks to the bottom of the viewport while the R1 is connected, so
+   it stays in reach however far the page is scrolled (UI audit 2026-11-30). It is still this one button. *@
+<div class="estop estop--real @(Pinned ? "estop--pin" : string.Empty)">
     <RadzenButton class="po-plain estop__btn" Click="StopAsync" title="Stop the real robot now (Esc). Hardware emergency stop: remote L2 + B, hold 5 s." aria-label="Stop the real robot (Esc)">
         <span aria-hidden="true">■</span> STOP REAL ROBOT <kbd>Esc</kbd>
     </RadzenButton>
@@ -16,6 +18,9 @@
 </div>
 
 @code {
+    /// <summary>Dock to the bottom of the viewport on narrow screens (the R1 is connected or busy).</summary>
+    [Parameter] public bool Pinned { get; set; }
+
     private IJSObjectReference? _module;
     private DotNetObjectReference<EstopButton>? _self;
     private string? _msg;

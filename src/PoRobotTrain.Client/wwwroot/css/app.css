@@ -349,12 +349,14 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
 .estop--real { margin: 10px 0 4px; }
 .estop--real .estop__btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px; }
 /* the virtual card's Stop: same size and place as the red STOP (cards line up), plain blue: red means hardware */
-.estop--virtual { margin: 10px 0 4px; }
-.estop--virtual .estop__btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px;
-  background: rgba(39,112,224,.24); border-color: #4a7fd0; color: #cfe0ff; }
-.estop--virtual .estop__btn:hover { background: rgba(39,112,224,.4); }
-.estop--virtual .estop__btn[disabled] { opacity: .45; cursor: default; }
-.rc-move__n { font-weight: 700; color: var(--po-muted); }
+.vstop { position: relative; margin: 10px 0 4px; }
+.vstop__btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 2px solid #4a7fd0; border-radius: 8px; cursor: pointer;
+  width: 100%; justify-content: center; min-height: 52px; font: inherit; font-size: 18px; font-weight: 800; letter-spacing: .04em;
+  padding: 6px 12px; background: rgba(39,112,224,.24); color: #cfe0ff;
+}
+.vstop__btn:hover { background: rgba(39,112,224,.4); }
+.vstop__btn[disabled] { opacity: .45; cursor: default; }
 .estop__btn {
   display: inline-flex; align-items: center; gap: 6px; border: 2px solid #ff8a85; border-radius: 8px; cursor: pointer;
   background: var(--po-danger); color: #fff; font: inherit; font-weight: 800; letter-spacing: .04em; padding: 6px 12px; min-height: 36px;
@@ -513,9 +515,6 @@ a.po-chip, a.po-btn { text-decoration: none; display: inline-flex; align-items: 
 .mc-next__why { font-size: 14px; color: var(--po-muted); flex: 1 1 280px; }
 .mc-next__why.bad { color: #ff8a80; }
 .mc-next__why.warn { color: #ffb170; }
-.mc-adv { display: flex; flex-direction: column; gap: 10px; }
-.mc-adv .mc-gates { flex-direction: row; flex-wrap: wrap; }
-.mc-adv .mc-gate { flex: 1 1 160px; }
 @media (max-width: 900px) { .mc-grid--two { grid-template-columns: 1fr; } .mc-next__btn { width: 100%; } }
 a.chooser__card { text-decoration: none; }
 
@@ -646,15 +645,14 @@ a.chooser__card { text-decoration: none; }
 .tm-bad { color: #ff7b7b; font-weight: 600; }
 
 /* Robots page (Features/Robots/RobotsPage.razor): virtual robot always left (blue), real R1 always right (orange).
-   Both columns hold the same rows and buttons in the same order; .rc-row--na / .rc-act--na grey out what does not
-   exist on that robot so the two columns still line up. */
+   One stepper (.rc-steps) under the picker shows the path to a real run; while the R1 is not connected its column folds
+   to STOP + Look for the robot (.rc-col--compact) and the virtual robot takes the room (.rc-grid--compact). */
 .rc-page { display: flex; flex-direction: column; gap: 12px; }
 .rc-pick { display: flex; flex-direction: column; gap: 8px; }
 .rc-pick__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; }
 .rc-pick__h1 { margin: 0; white-space: nowrap; }
 .rc-pick__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .rc-pick__note { font-size: 14px; color: var(--po-text); }
-.rc-pick__n { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; border-radius: 50%; background: #2b3346; color: var(--po-text); font-size: 13px; vertical-align: 2px; }
 .rc-act__link { background: #23626c; }
 .rc-pick__links { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .rc-tag--virtual { color: #8ab8ff; }
@@ -675,10 +673,6 @@ a.chooser__card { text-decoration: none; }
 .rc-sec { margin: 6px 0 0; font-size: 12px; letter-spacing: .08em; color: var(--po-muted); font-weight: 700; }
 .rc-rows { display: flex; flex-direction: column; gap: 4px; }
 .rc-row { grid-template-columns: 24px 160px 1fr; }
-.rc-row--na, .rc-act--na { background: transparent; border: 1px dashed rgba(255,255,255,.12); border-radius: 8px; }
-.rc-row--na .step-row__label, .rc-row--na .step-row__mark { color: var(--po-muted); }
-.rc-act--na { padding: 2px 6px; }
-.rc-row--na .step-row__detail { font-style: italic; }
 .rc-actions { display: flex; flex-direction: column; gap: 8px; }
 .rc-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; }
 .rc-act__btn { min-width: 220px; justify-content: center; }
@@ -686,13 +680,75 @@ a.chooser__card { text-decoration: none; }
 .rc-act__why { flex: 1 1 200px; font-size: 13px; color: var(--po-muted); }
 .rc-act__why.ok { color: var(--po-ok); }
 .rc-act__why.warn { color: #ffb170; }
-.rc-act--off { opacity: .6; }
-.rc-act--na .rc-act__why { font-style: italic; }
 .rc-move__joint { width: 200px; }
 .rc-move__deg { width: 110px; }
-.rc-gates { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--po-muted); padding-left: 4px; }
-.rc-gates .done { color: #6ee79a; }
 .rc-toast { border-left: 4px solid; }
 .rc-toast--virtual { border-left-color: #2770e0; }
 .rc-toast--real { border-left-color: #a5591a; }
 @media (max-width: 1000px) { .rc-grid { grid-template-columns: minmax(0, 1fr); } .rc-act__btn { min-width: 0; width: 100%; } .rc-move__joint, .rc-move__deg { flex: 1 1 140px; } }
+
+/* ---- UI audit 2026-11-30 ---- */
+/* FocusOnNavigate (App.razor) focuses the page h1 for screen readers; no box around it, it is not a control */
+h1[tabindex="-1"]:focus { outline: none; }
+
+/* first-run tour: never under the red STOP (z-index 80 on purpose). Desktop: STOP sits high in the real column, so the
+   tour docks to the bottom; narrow: STOP is pinned to the bottom (or far down), so the tour docks to the top */
+.po-modal-bg:has(.tour) { align-items: flex-end; padding: 24px 16px; }
+@media (max-width: 900px) { .po-modal-bg:has(.tour) { align-items: flex-start; } }
+
+/* the real STOP stays in thumb reach on narrow screens while the R1 is connected: docked to the bottom of the viewport */
+@media (max-width: 900px) {
+  .estop--pin { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(11, 13, 18, .94); border-top: 1px solid var(--po-border); }
+  .estop--pin .estop__btn { min-height: 56px; }
+  .po-shell:has(.estop--pin) { padding-bottom: 84px; }
+}
+
+/* the path to a real run, ticked off as its gates pass */
+.rc-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; counter-reset: rcstep; }
+.rc-steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px;
+  color: var(--po-muted); background: rgba(255,255,255,.04); border: 1px solid var(--po-border); }
+.rc-steps li.done { color: var(--po-ok); border-color: rgba(82,217,132,.35); }
+.rc-steps li.now { color: var(--po-text); border-color: #6ea8ff; background: rgba(39,112,224,.18); font-weight: 700; }
+.rc-steps__mark { width: 12px; text-align: center; }
+
+/* R1 not connected: its column folds; the virtual robot gets the room */
+.rc-grid--compact { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
+.rc-col--compact { gap: 12px; }
+.rc-compact__msg { margin: 0; font-size: 14px; color: var(--po-muted); }
+.rc-compact__link { font-size: 13px; color: #ffb170; }
+.rc-col--compact .rc-act__btn { width: 100%; min-width: 0; }
+.rc-col__body { display: contents; }
+.rc-ghost { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+/* stacked (narrow): the folded R1 card is short, so it goes first and its STOP is near the top of the page */
+@media (max-width: 1000px) { .rc-grid--compact { grid-template-columns: minmax(0, 1fr); } .rc-grid--compact .rc-col--compact { order: -1; } }
+
+/* header: More menu (Advanced) and the expert-page note */
+.po-more { position: relative; }
+.po-more__menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; min-width: 160px; display: flex; flex-direction: column;
+  padding: 6px; border-radius: 10px; background: var(--po-surface); border: 1px solid var(--po-border); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.po-more__item { padding: 8px 12px; border-radius: 6px; color: var(--po-text); text-decoration: none; }
+.po-more__item:hover, .po-more__item.active { background: rgba(255,255,255,.06); }
+.po-expert-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; padding: 8px 12px;
+  border-radius: 10px; border: 1px dashed var(--po-border); font-size: 13px; color: var(--po-muted); }
+
+/* Skills page (Train + Library merged) */
+.lib-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.lib-note { font-size: 13px; }
+.lib-skill .lib-actions { margin-top: 0; align-items: center; }
+.lib-sessions-toggle { margin-left: auto; }
+
+/* Robustness: the headline and the folded one-factor strips */
+.rb-headline { margin: 0 0 10px; font-size: 16px; font-weight: 700; color: var(--po-text); }
+.rb-strips { display: flex; flex-direction: column; gap: 6px; }
+.rb-strip { display: grid; grid-template-columns: minmax(140px, 200px) auto 1fr; align-items: center; gap: 12px; font-size: 13px; }
+.rb-strip__dots { display: inline-flex; gap: 4px; }
+.rb-dot { width: 14px; height: 14px; border-radius: 50%; background: #ff8a80; }
+.rb-dot--pass { background: var(--po-ok); }
+.rb-dot--warn { background: var(--po-warn); }
+.rb-dot--nominal { outline: 2px solid var(--po-text); outline-offset: 1px; }
+@media (max-width: 560px) { .rb-strip { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Walk: drive / throw / replay / filter / voice wait until the sandbox runs */
+.walk-idle-hide { display: none !important; }
+.walk-idle-note { font-size: 13px; }

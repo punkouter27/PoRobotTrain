@@ -13,13 +13,17 @@
    Something that does not exist for one robot (motor temperature on the virtual robot, the no-power check, the
    pre-flight list) stays in place but greyed out. The real column keeps every gate the service enforces: played on the
    virtual robot, a fresh no-power check, the pre-flight checklist and a confirmation; nothing here bypasses them.
-   The old step routes (/step/1, 2, 4, 5) and /mission open this page. *@
+   The old step routes (/step/1, 2, 4, 5) and /mission open this page.
+   UI audit 2026-11-30: one stepper under the picker replaces the numbered headings, numbered buttons and a/b/c gates; the
+   real column folds to STOP + "Look for the robot" while the R1 is not connected; joint jog is an Advanced tool. *@
 <div class="rc-page">
     <section class="po-card rc-pick" aria-label="Choose a move">
         <div class="rc-pick__head">
-            <h1 class="dash-h1 rc-pick__h1"><span class="rc-pick__n">1</span> CHOOSE A MOVE</h1>
-            <span class="rc-pick__note">Choosing does not move anything. Then press <b>▶ Play</b> in the
-                <b class="rc-tag--virtual">← VIRTUAL ROBOT</b> column or the <b class="rc-tag--real">REAL R1 →</b> column below.</span>
+            <h1 class="dash-h1 rc-pick__h1">CHOOSE A MOVE</h1>
+            <span class="rc-pick__note">Choosing does not move anything. Then press <b>▶ Play</b> on the <b class="rc-tag--virtual">virtual robot</b>@if (RealConnected)
+                {
+                    <text> or the </text><b class="rc-tag--real">real R1</b>
+                }.</span>
         </div>
         <div class="rc-pick__row">
             <div class="mc-groups">
@@ -33,7 +37,7 @@
                                 var sel = b.Id == _behaviour;
                                 var locked = b.Kind == "trained" && !b.Ready;
                                 <RadzenButton class="@($"po-plain po-chip {(sel ? "active" : string.Empty)}")" Disabled="@(locked || (!IsIdle && !sel))"
-                                              title="@(locked ? "Needs training: open Train" : PlainOf(b.Desc))" Click="() => SelectAsync(b.Id, _amp)">
+                                              title="@(locked ? "Needs training: open Skills" : PlainOf(b.Desc))" Click="() => SelectAsync(b.Id, _amp)">
                                     @b.Label@(locked ? " (needs training)" : string.Empty)
                                 </RadzenButton>
                             }
@@ -55,8 +59,6 @@
                 </div>
             }
             <div class="rc-pick__links">
-                <a class="po-chip" href="/skills">Train skills</a>
-                <a class="po-chip" href="/library">Library</a>
                 @if (IsIdle && SelectedSkill is { State: "ready", Kind: "world", Portable: true } sk)
                 {
                     @* publish this brain to the UNITE store (PoPunkouterSoftware, R44) for the other apps: portable world
@@ -69,9 +71,17 @@
             </div>
         </div>
         <div class="po-muted">@if (SelectedSkill is { } kindOf) { <KindPill Kind="@kindOf.Kind" Portable="kindOf.Portable" /> } @PlainDesc @(_online ? string.Empty : "· The behaviour service is not answering: start python -m robotcontrol.behaviours.service")</div>
+        <ol class="rc-steps" aria-label="From the virtual robot to the real R1">
+            @foreach (var (label, done, now) in Steps)
+            {
+                <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
+                    <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                </li>
+            }
+        </ol>
     </section>
 
-    <div class="rc-grid">
+    <div class="rc-grid @(RealCompact ? "rc-grid--compact" : string.Empty)">
         @Column(false)
         @Column(true)
     </div>
@@ -83,9 +93,6 @@
 
     @if (Ui.Advanced)
     {
-        <section class="po-card mc-adv">
-            <label class="po-muted"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Show the virtual robot as a ghost over the real R1 (purple = differs by more than 2°)</label>
-        </section>
         <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync"
                              SelectedBehaviour="@_behaviour" SelectedAmplitude="EffAmp" HighlightJoint="@QueryJoint" Simple="false" />
     }
@@ -137,32 +144,53 @@
     private IDisposable? _pollLease;
 
     // ------------------------------------------------------------------ one column (left = virtual, right = real)
+    /// <summary>The real column folds to STOP + Look for the robot while the R1 is not connected and nothing runs on it.</summary>
+    private bool RealCompact => !RealConnected && !BusyOn(true) && !Looking;
+
     private RenderFragment Column(bool real) => __builder =>
     {
         var side = real ? "real" : "virtual";
         var busyHere = BusyOn(real);
-        <section class="po-card rc-col rc-col--@side" aria-label="@(real ? "Real robot" : "Virtual robot")">
+        <section class="po-card rc-col rc-col--@side @(real && RealCompact ? "rc-col--compact" : string.Empty)" aria-label="@(real ? "Real robot" : "Virtual robot")">
             <div class="rc-col__hdr">
                 <div>
-                    <div class="rc-col__title"><span class="rc-pick__n">2</span> @(real ? "REAL R1 →" : "← VIRTUAL ROBOT")</div>
+                    <div class="rc-col__title">@(real ? "REAL R1" : "VIRTUAL ROBOT")</div>
                     <div class="rc-col__sub">@(real ? "the physical robot on its stand: buttons here move hardware" : "simulation on this PC: nothing physical moves")</div>
                 </div>
                 <span class="rc-state rc-state--@StateClass(real)">@StateText(real)</span>
             </div>
             @if (real)
             {
-                @* the red STOP: top of the real column, always enabled, in every state (docs/prd.md B1) *@
-                <EstopButton />
+                @* the red STOP: top of the real column, always enabled, in every state (docs/prd.md B1); on phones it docks to
+                   the bottom of the screen while the R1 is connected *@
+                <EstopButton Pinned="@(!RealCompact)" />
             }
             else
             {
                 @* the virtual robot's own Stop, in the same place so the two cards line up; not red: red means hardware *@
-                <div class="estop estop--virtual">
-                    <RadzenButton class="po-plain estop__btn" Disabled="@(!busyHere)" Click="() => StopAsync(false)" aria-label="Stop the virtual robot">
+                <div class="vstop">
+                    <RadzenButton class="po-plain vstop__btn" Disabled="@(!busyHere)" Click="() => StopAsync(false)" aria-label="Stop the virtual robot">
                         <span aria-hidden="true">■</span> STOP VIRTUAL ROBOT
                     </RadzenButton>
                 </div>
             }
+
+            @if (real && RealCompact)
+            {
+                <p class="rc-compact__msg">Not connected. Look for it to read, check and play skills on the real R1. Reading never powers a motor.</p>
+                @Act("Look for the robot", "Reads all 26 joints, temperatures and battery. No motor power.", IsIdle, "po-btn--teal", ReadRealAsync, IsJob("snapshot"))
+                <a class="rc-compact__link" href="/setup">Setup and pre-flight checklist</a>
+            }
+            else
+            {
+                @ColumnBody(real, busyHere)
+            }
+        </section>
+    };
+
+    private RenderFragment ColumnBody(bool real, bool busyHere) => __builder =>
+    {
+        <div class="rc-col__body">
             @if (!real && Ui.Advanced)
             {
                 <div class="mc-engine">
@@ -176,7 +204,11 @@
             {
                 <Twin3DView Actual="RealQ" Sim="@(Ui.Advanced && _ghost ? VirtualQ : null)" Temps="@(RealConnected ? Real?.TempsC : null)" WantReal="true" RealConnected="RealConnected"
                             Camera="iso" Job="@_status?.Job" Results="@_status?.Results" PrimaryJoint="@Real?.PrimaryJoint" Behaviour="@_behaviour" Amplitude="EffAmp" Simple="@(!Ui.Advanced)" />
-                @Readout(Real, "#ffb170", RealConnected ? "Shows the measured joints after a read, check or run." : "Not connected: press Look for the robot.")
+                @if (Ui.Advanced)
+                {
+                    <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: show the virtual robot over the real R1 (purple = differs by more than 2°)</label>
+                }
+                @Readout(Real, "#ffb170", "Shows the measured joints after a read, check or run.")
             }
             else
             {
@@ -190,67 +222,83 @@
                 @if (real)
                 {
                     @Row("Connection", RealConnected ? "connected: joint state is streaming" : Looking ? "looking for 192.168.123.164…" : "not connected", RealConnected ? "ok" : Looking ? "pending" : "bad")
-                    @Row("Joint readings", Real is null ? "not read yet" : $"{Real.Source} · {(Real.AgeS < 2 ? "live" : $"{Real.AgeS:0} s ago")}", Real is null ? "pending" : "ok")
+                    @Row("Joint readings", Real is null ? "not read yet" : $"{Real.Source} · {UiFormat.Age(Real.AgeS)}", Real is null ? "pending" : "ok")
                     @Row("Motor temperatures", Real?.MaxTempC is int t ? $"hottest {t} °C{(Real.HotJoint is { Length: > 0 } hj ? $" ({Pretty(hj)})" : string.Empty)}" : "not read yet", Real?.MaxTempC is int tt ? (tt < 55 ? "ok" : "bad") : "pending")
                     @Row("Battery", Real?.BusV is double v ? $"{v:0.0} V" : "not read yet", Real?.BusV is null ? "pending" : "ok")
                     @Row("Body tilt (IMU)", Imu(Real), Real?.ImuRpyDeg is null ? "pending" : "ok")
-                    @Row("Diagnostics today", DiagText, _diagToday is { } dt ? (dt.Overall == "warn" ? "pending" : "ok") : "bad")
+                    @Row("Diagnostics today", DiagText, _diagToday is { } dt ? (dt.Overall == "warn" ? "pending" : "ok") : _diagLast is { Passed: false } ? "bad" : "pending")
                 }
                 else
                 {
                     @Row("Connection", _online ? "behaviour service answering" : "service not running", _online ? "ok" : "bad")
-                    @Row("Joint readings", Virtual is null ? "simulated: live while something plays" : $"{Virtual.Source} · {(Virtual.AgeS < 2 ? "live" : $"{Virtual.AgeS:0} s ago")}", _online ? "ok" : "pending")
+                    @Row("Joint readings", Virtual is null ? "simulated: live while something plays" : $"{Virtual.Source} · {UiFormat.Age(Virtual.AgeS)}", _online ? "ok" : "pending")
                     @Row("Body tilt (IMU)", Virtual?.ImuRpyDeg is null ? "level: fixed on the virtual stand" : Imu(Virtual), "ok")
                 }
             </div>
 
-            <h2 class="rc-sec">ACTIONS · @(real ? "on the REAL R1" : "on the VIRTUAL robot")</h2>
             <div class="rc-actions">
                 @if (real)
                 {
-                    @Act(RealConnected ? "1 · Read pose (no motor power)" : "1 · Look for the robot", "Reads all 26 joints, temperatures and battery. No motor power.", IsIdle, "po-btn--teal", ReadRealAsync, IsJob("snapshot"))
-                    @Act("2 · Run diagnostics (no motor power)", DiagWhy, IsIdle && RealConnected && !_diagBusy, "po-btn--teal", RunDiagnosticsAsync, _diagBusy)
-                    @Act(IsJob("monitor") ? "3 · Live view on…" : "3 · Live view (no motor power)", "Follows the robot's measured joints for 30 s.", IsIdle && RealConnected, "po-btn--teal", LiveRealAsync, IsJob("monitor"))
+                    <h2 class="rc-sec">PLAY ON THE REAL R1</h2>
                     <div class="rc-act">
-                        <a class="po-btn rc-act__btn rc-act__link" href="/setup">4 · Pre-flight checklist</a>
+                        <a class="po-btn rc-act__btn rc-act__link" href="/setup">Pre-flight checklist</a>
                         <span class="rc-act__why @(PreflightOk ? "ok" : string.Empty)">@(PreflightOk ? "✓ complete" : "Tick it on Setup before the first powered move.")</span>
                     </div>
-                    @Act("5 · Check (no motor power)", CheckMatched ? $"Checked {(_status?.CheckAgeS ?? 0):0} s ago (valid 5 min)." : "Play it on the virtual robot first (left), then this runs it read-only on the robot.", IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
-                    @Act($"6 · ▶ Play {Info?.Label}{SizeText}", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, "po-btn--orange", AskRunAsync, IsJob("run"), big: true)
-                    <div class="rc-gates" aria-label="Before the real robot plays">
-                        <span class="@(PreflightOk ? "done" : string.Empty)">@(PreflightOk ? "✓" : "a")  Pre-flight</span>
-                        <span class="@(PreviewMatched ? "done" : string.Empty)">@(PreviewMatched ? "✓" : "b")  Played on the virtual robot (left)</span>
-                        <span class="@(CheckMatched ? "done" : string.Empty)">@(CheckMatched ? "✓" : "c")  Checked, no motor power</span>
-                    </div>
+                    @Act("Check (no motor power)", CheckMatched ? $"Checked {UiFormat.Age(_status?.CheckAgeS ?? 0)} (valid 5 min)." : "Play it on the virtual robot first, then this runs it read-only on the robot.", IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
+                    @Act($"▶ Play {Info?.Label}{SizeText}", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, "po-btn--orange", AskRunAsync, IsJob("run"), big: true)
+                    <h2 class="rc-sec">TOOLS · no motor power</h2>
+                    @Act("Read pose", "Reads all 26 joints, temperatures and battery.", IsIdle, "po-btn--teal", ReadRealAsync, IsJob("snapshot"))
+                    @Act("Run diagnostics", DiagWhy, IsIdle && RealConnected && !_diagBusy, "po-btn--teal", RunDiagnosticsAsync, _diagBusy)
+                    @Act(IsJob("monitor") ? "Live view on…" : "Live view", "Follows the robot's measured joints for 30 s.", IsIdle && RealConnected, "po-btn--teal", LiveRealAsync, IsJob("monitor"))
                 }
                 else
                 {
                     @Act($"▶ Play {Info?.Label}{SizeText}{(SessionVersion is int sv ? $" (session v{sv})" : string.Empty)}", VirtualPlayWhy, IsIdle && Ready && _online, "po-btn--blue", PlayVirtualAsync, IsJob("preview"), big: true)
-                    <div class="rc-gates" aria-hidden="true"><span>Always play here first: the real R1 needs it before its check.</span></div>
                 }
-                @* 7 move one joint *@
-                <div class="rc-act rc-move @(real && !RealConnected ? "rc-act--off" : string.Empty)">
-                    <span class="rc-move__n">7 ·</span>
-                    <RadzenDropDown TValue="string" Data="JointNames" Value="@_moveJoint[real ? 1 : 0]" Change="@(v => _moveJoint[real ? 1 : 0] = (string)v)"
-                                    Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__joint" AllowFiltering="true" aria-label="Joint" />
-                    <RadzenNumeric TValue="double" Value="@_moveDeg[real ? 1 : 0]" Change="@(v => _moveDeg[real ? 1 : 0] = v)" Step="1" Min="@((decimal)LimitOf(_moveJoint[real ? 1 : 0], 0))" Max="@((decimal)LimitOf(_moveJoint[real ? 1 : 0], 1))"
-                                   Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__deg" aria-label="Target degrees" />
-                    <RadzenButton class="@($"po-plain po-btn {(real ? "po-btn--orange" : "po-btn--blue")}")" Disabled="@(!IsIdle || (real && !RealConnected))"
-                                  Click="() => MoveAsync(real)">@(IsJob(real ? "move_real" : "move_virtual") ? "Moving…" : "Move joint")</RadzenButton>
-                    <span class="rc-act__why">@(real ? "Powers only this joint; asks to confirm; needs pre-flight." : "Moves the joint in simulation.")</span>
-                </div>
+                @if (Ui.Advanced)
+                {
+                    @* move one joint: an expert tool (Advanced only) *@
+                    <div class="rc-act rc-move">
+                        <RadzenDropDown TValue="string" Data="JointNames" Value="@_moveJoint[real ? 1 : 0]" Change="@(v => _moveJoint[real ? 1 : 0] = (string)v)"
+                                        Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__joint" AllowFiltering="true" aria-label="Joint" />
+                        <RadzenNumeric TValue="double" Value="@_moveDeg[real ? 1 : 0]" Change="@(v => _moveDeg[real ? 1 : 0] = v)" Step="1" Min="@((decimal)LimitOf(_moveJoint[real ? 1 : 0], 0))" Max="@((decimal)LimitOf(_moveJoint[real ? 1 : 0], 1))"
+                                       Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__deg" aria-label="Target degrees" />
+                        <RadzenButton class="@($"po-plain po-btn {(real ? "po-btn--orange" : "po-btn--blue")}")" Disabled="@(!IsIdle || (real && !RealConnected))"
+                                      Click="() => MoveAsync(real)">@(IsJob(real ? "move_real" : "move_virtual") ? "Moving…" : "Move joint")</RadzenButton>
+                        <span class="rc-act__why">@(real ? "Powers only this joint; asks to confirm; needs pre-flight." : "Moves the joint in simulation.")</span>
+                    </div>
+                }
                 @if (!IsIdle && !busyHere && _online)
                 {
                     <div class="rc-act__why warn">Waiting: the @(real ? "virtual robot" : "real R1") is busy (@_status?.Job). One action runs at a time.</div>
                 }
             </div>
-        </section>
+        </div>
     };
+
+    /// <summary>The path to a real run, ticked off as its gates pass (the service enforces each of them).</summary>
+    private IEnumerable<(string Label, bool Done, bool Now)> Steps
+    {
+        get
+        {
+            var steps = new (string Label, bool Done)[]
+            {
+                ("Choose a move", Info is not null),
+                ("Play on the virtual robot", PreviewMatched),
+                ("Connect the R1", RealConnected),
+                ("Pre-flight checklist", PreflightOk),
+                ("Check on the R1, no power", CheckMatched),
+                ("Play on the R1", IsJob("run")),
+            };
+            var first = Array.FindIndex(steps, s => !s.Done);
+            return steps.Select((s, i) => (s.Label, s.Done, i == first));
+        }
+    }
 
     private RenderFragment Row(string label, string detail, string state) => __builder =>
     {
-        <div class="step-row rc-row @(state == "na" ? "rc-row--na" : state)" title="@(state == "na" ? "Does not exist on this robot" : null)">
-            <span class="step-row__mark" aria-hidden="true">@(state switch { "ok" => "✓", "bad" => "✕", "na" => "–", _ => "…" })</span>
+        <div class="step-row rc-row @state">
+            <span class="step-row__mark" aria-hidden="true">@(state switch { "ok" => "✓", "bad" => "✕", _ => "…" })</span>
             <span class="step-row__label">@label</span>
             <span class="step-row__detail">@detail</span>
         </div>
@@ -308,7 +356,7 @@
     };
 
     private string VirtualPlayWhy => _status?.Results.GetValueOrDefault("preview") is { Ok: false } f && IsIdle ? $"Last try stopped: {f.Reason}"
-        : !Ready ? $"{Info?.Label} needs training first (Train skills)."
+        : !Ready ? $"{Info?.Label} needs training first (Skills page)."
         : PreviewMatched ? "Played cleanly: the real R1 can play it now (right)."
         : "Plays the selected skill in simulation.";
 
@@ -367,7 +415,7 @@
             }
             if (trained.Count > 0)
             {
-                yield return new("TRAINED SKILLS (RL)", "Learned by reinforcement learning on the virtual robot (Train skills)", trained);
+                yield return new("TRAINED SKILLS (RL)", "Learned by reinforcement learning on the virtual robot (train them on the Skills page)", trained);
             }
         }
     }
@@ -424,7 +472,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Library / Train "Play" links (?behaviour=..&play=1) start it on the virtual robot right away
+        // Skills page "Play" links (?behaviour=..&play=1) start it on the virtual robot right away
         if (firstRender && Nav.Uri.Contains("play=1", StringComparison.Ordinal))
         {
             for (var i = 0; i < 20 && !IsIdle; i++)
@@ -502,7 +550,7 @@
 
     private string DiagText => _diagToday is { } t
         ? $"passed at {DateTimeOffset.FromUnixTimeMilliseconds((long)(t.At * 1000)).ToLocalTime():HH:mm}{(t.Overall == "warn" ? " (with warnings)" : string.Empty)}"
-        : _diagLast is { Passed: false } l ? $"last run failed: {string.Join(", ", l.Rows.Where(r => r.Status == "fail").Select(r => r.Label))}"
+        : _diagLast is { Passed: false } l ? $"last run ({DateTimeOffset.FromUnixTimeMilliseconds((long)(l.At * 1000)).ToLocalTime():ddd HH:mm}) failed: {string.Join(", ", l.Rows.Where(r => r.Status == "fail").Select(r => r.Label))}"
         : "not run today: powered runs stay locked";
 
     private string DiagWhy => _diagLast is { } l

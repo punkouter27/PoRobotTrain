@@ -67,6 +67,11 @@
     else
     {
         <section class="po-card">
+            @* the takeaway first (UI audit 2026-11-30): one sentence, then the numbers behind it *@
+            @if (DominantReason is { } dom)
+            {
+                <p class="rb-headline">@dom</p>
+            }
             <div class="rb-meta">
                 <span>@(_report.Quick ? "Quick" : "Full") sweep · @CreatedText · @(_report.DurationS is double d ? $"{d:0} s" : "—") · @(_report.RolloutS is double r ? $"{r:0} s rollouts" : string.Empty)</span>
                 <span class="po-muted" title="@_report.Policy">policy sha256 @Short(_report.PolicySha256)</span>
@@ -87,10 +92,6 @@
             {
                 <div class="po-muted">Worst cell: @worst</div>
             }
-            @if (DominantReason is { } dom)
-            {
-                <div class="walk-note walk-note--warn">@dom</div>
-            }
         </section>
 
         <section class="po-card">
@@ -101,11 +102,36 @@
                     <span class="rb-legend"><span class="rb-icon rb-icon--warn">!</span>warning</span>
                     <span class="rb-legend"><span class="rb-icon rb-icon--fail">✕</span>fail</span>
                     <span class="rb-legend"><span class="rb-nominal-key"></span>nominal</span>
-                    <RadzenButton class="@($"po-plain po-chip {(_table ? "active" : string.Empty)}")" aria-pressed="@_table" Click="() => _table = !_table">Table view</RadzenButton>
+                    <RadzenButton class="@($"po-plain po-chip {(_cells ? "active" : string.Empty)}")" aria-pressed="@_cells" Click="() => _cells = !_cells">@(_cells ? "Hide cells" : "Show cells")</RadzenButton>
+                    @if (_cells)
+                    {
+                        <RadzenButton class="@($"po-plain po-chip {(_table ? "active" : string.Empty)}")" aria-pressed="@_table" Click="() => _table = !_table">Table view</RadzenButton>
+                    }
                 </div>
             </div>
-            <p class="po-muted">Each row changes one factor; everything else stays nominal. Click a cell for its numbers. The bar under each cell is mean tracking error against the @Thr.MeanErrDeg.ToString("0.#", Inv)° limit.</p>
-            @if (_table)
+            <p class="po-muted">Each row changes one factor; everything else stays nominal.@(_cells ? $" Click a cell for its numbers. The bar under each cell is mean tracking error against the {Thr.MeanErrDeg.ToString("0.#", Inv)}° limit." : " One dot per level, smallest on the left; Show cells has the numbers.")</p>
+            @if (!_cells)
+            {
+                <div class="rb-strips">
+                    @foreach (var f in _report.Sensitivity ?? [])
+                    {
+                        var n = Math.Min(f.Cells.Count, f.Levels.Count);
+                        var fails = f.Cells.Take(n).Count(c => Verdict(c) == "fail");
+                        <div class="rb-strip">
+                            <b class="rb-strip__label">@f.Label</b>
+                            <span class="rb-strip__dots">
+                                @for (var i = 0; i < n; i++)
+                                {
+                                    var c = f.Cells[i];
+                                    <span class="rb-dot rb-dot--@Verdict(c) @(IsNominal(f, i) ? "rb-dot--nominal" : string.Empty)" title="@($"{f.Label} {Level(f.Levels[i], f.Unit)}: {VerdictWord(c)}")"></span>
+                                }
+                            </span>
+                            <span class="po-muted">@fails of @n fail</span>
+                        </div>
+                    }
+                </div>
+            }
+            else if (_table)
             {
                 <div class="rb-scroll">
                     <table class="diag-table rb-table">
@@ -153,9 +179,16 @@
 
         @if (_report.Interaction is { } ix)
         {
+            var ixCells = ix.Cells.Sum(r => r.Count);
+            var ixFails = ix.Cells.SelectMany(r => r).Count(c => Verdict(c) == "fail");
             <section class="po-card">
-                <h2 class="tel-title">@ix.X.Label.ToUpperInvariant() × @ix.Y.Label.ToUpperInvariant()</h2>
-                <p class="po-muted">Both factors at once: columns are @ix.X.Label.ToLowerInvariant() (@ix.X.Unit), rows are @ix.Y.Label.ToLowerInvariant() (@ix.Y.Unit).</p>
+                <div class="sec-hdr">
+                    <h2 class="tel-title">@ix.X.Label.ToUpperInvariant() × @ix.Y.Label.ToUpperInvariant()</h2>
+                    <RadzenButton class="@($"po-plain po-chip {(_matrix ? "active" : string.Empty)}")" aria-pressed="@_matrix" Click="() => _matrix = !_matrix">@(_matrix ? "Hide matrix" : $"Show matrix ({ixCells} cells)")</RadzenButton>
+                </div>
+                <p class="po-muted">Both factors at once: columns are @ix.X.Label.ToLowerInvariant() (@ix.X.Unit), rows are @ix.Y.Label.ToLowerInvariant() (@ix.Y.Unit). @ixFails of @ixCells cells fail.</p>
+                @if (_matrix)
+                {
                 <div class="rb-scroll">
                     <div class="rb-grid" style="grid-template-columns: minmax(90px, 110px) repeat(@ix.X.Levels.Count, minmax(96px, 1fr))">
                         <div class="rb-axis">@ix.Y.Unit \ @ix.X.Unit</div>
@@ -182,6 +215,7 @@
                         }
                     </div>
                 </div>
+                }
             </section>
         }
 
@@ -213,6 +247,9 @@
     private string? _loadError;
     private bool _online;
     private bool _table;
+    // the one-factor cells and the interaction matrix start folded: the headline above already says what they show
+    private bool _cells;
+    private bool _matrix;
     private string? _toast;
     private string? _lastJob;
     private (string Key, string Title, RobustnessCellDto Cell)? _selected;

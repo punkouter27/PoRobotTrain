@@ -73,7 +73,8 @@ class Twin {
     this.prevFootContacts = 0;
     this.comTrailPts = [];
     this.feedback = { self: [], stand: [] };
-    this.clock = new THREE.Clock();
+    // THREE.Clock is deprecated (three r18x): Timer needs an update() each frame, see the render loop
+    this.clock = THREE.Timer ? new THREE.Timer() : new THREE.Clock();
   }
 
   async init() {
@@ -130,7 +131,8 @@ class Twin {
     // #9 WebGPU selective post-processing bloom (emissive > 0.9 only; enabled on demand via setBloom)
     if (this.backend === "webgpu") {
       try {
-        const pp = new THREE.PostProcessing(r);
+        const Pipeline = THREE.RenderPipeline ?? THREE.PostProcessing; // renamed in three r18x
+        const pp = new Pipeline(r);
         const scenePass = pass(scene, this.camera);
         const sceneColor = scenePass.getTextureNode("output");
         pp.outputNode = sceneColor.add(bloom(sceneColor, 0.35, 0.4, 0.9));
@@ -386,6 +388,7 @@ class Twin {
   }
 
   _frame() {
+    this.clock.update?.();
     const dt = Math.min(0.1, this.clock.getDelta());
     let maxVel = 0;
     if (this.walk) {

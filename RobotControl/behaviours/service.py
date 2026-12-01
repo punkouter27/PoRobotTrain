@@ -1252,6 +1252,9 @@ class Service:
         res = montage_status(skill_id)
         if not res.get("ok"):
             res.setdefault("reason", res.get("error"))
+            # nothing to show yet is an empty state, not a bad request: reply 200 so the browser logs no error
+            if str(res.get("error", "")).startswith(("no checkpoints", "montage not built")):
+                res["_code"] = 200
         return res
 
     def poses_get(self) -> dict:

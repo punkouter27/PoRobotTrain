@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import socket
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +21,15 @@ class ServiceHTTPServer(ThreadingHTTPServer):
 
     request_queue_size = 128
     daemon_threads = True
+    # HTTPServer turns SO_REUSEADDR on. On Windows that lets a second service bind the same port next to a running
+    # one, and requests then land on either process (a stale copy answered 404 for /stream/telemetry; UI audit
+    # 2026-11-30). Bind exclusively there so a second start fails loudly instead.
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):

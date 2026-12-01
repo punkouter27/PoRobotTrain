@@ -2,7 +2,7 @@
 @inject UiState Ui
 @inject NavigationManager Nav
 
-@* Training window: opens when Train / Retrain is pressed (Skills page, Library) and stays until closed. While the job
+@* Training window: opens when Train / Retrain is pressed (Skills page) and stays until closed. While the job
    runs it shows the service's live progress (iteration, accuracy, speed, time left, phase); when the job ends it shows
    the outcome: passed and now active, or what failed. "Hide" only closes the window; training keeps running.
    The job is over when the service records a newer "train" result than the one present when the window opened. *@

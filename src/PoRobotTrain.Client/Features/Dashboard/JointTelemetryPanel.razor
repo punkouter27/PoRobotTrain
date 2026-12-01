@@ -173,12 +173,20 @@
                 <span class="po-muted" style="margin-left:8px">@(_wantReal ? (PracticeActive ? "Virtual robot pose" : "Real robot pose") : "Virtual robot preview run")</span>
             </div>
             <div class="size-row">
-                <RadzenButton class="@($"po-plain po-chip {(_cam == " iso" ? "active" : string.Empty)}")" Click='() => _cam = "iso"'>3/4 Iso</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_cam == " front" ? "active" : string.Empty)}")" Click='() => _cam = "front"'>Front</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_cam == " side" ? "active" : string.Empty)}")" Click='() => _cam = "side"'>Side</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_cam == " back" ? "active" : string.Empty)}")" Click='() => _cam = "back"'>Back</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_showTwin ? "active" : string.Empty)}")" aria-pressed="@_showTwin" Click="() => _showTwin = !_showTwin">@(_showTwin ? "Hide 3D view" : "Show 3D view")</RadzenButton>
+                @if (_showTwin)
+                {
+                <RadzenButton class="@($"po-plain po-chip {(_cam == "iso" ? "active" : string.Empty)}")" Click='() => _cam = "iso"'>3/4 Iso</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_cam == "front" ? "active" : string.Empty)}")" Click='() => _cam = "front"'>Front</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_cam == "side" ? "active" : string.Empty)}")" Click='() => _cam = "side"'>Side</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_cam == "back" ? "active" : string.Empty)}")" Click='() => _cam = "back"'>Back</RadzenButton>
+                }
             </div>
         </div>
+        @* folded by default (UI audit 2026-11-30): the Robots page already shows the virtual and real robot in 3D above;
+           this third view (camera presets + slider preview) opens on demand, so no extra GPU context until then *@
+        @if (_showTwin)
+        {
         <Twin3DView Actual="ActiveTelemetry?.QDeg"
                     Sim="@(_wantReal ? Virt?.QDeg : null)"
                     Temps="@(_wantReal ? Real?.TempsC : null)"
@@ -193,6 +201,7 @@
                     Amplitude="SelectedAmplitude"
                     FallbackUrl="@StandViewUrl"
                     OnFeedback="fb => _twinFeedback = fb" />
+        }
     </div>
 
     @if (!Simple)
@@ -242,6 +251,7 @@
     [Parameter] public bool Simple { get; set; }
 
     private bool _showJoints;
+    private bool _showTwin;
 
     private TwinFeedback _twinFeedback = TwinFeedback.Empty;
 

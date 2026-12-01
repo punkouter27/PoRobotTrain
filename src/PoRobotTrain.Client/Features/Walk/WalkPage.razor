@@ -78,7 +78,13 @@
             <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!Running || _busy)" Click="StopAsync">Stop</RadzenButton>
         </div>
 
-        <div class="sub-section sub-section--virtual">
+        @* Drive, throw, replay, filter and voice only do something while the sandbox runs: hidden (not removed, the
+           sticks are bound by JS) until Start (UI audit 2026-11-30). *@
+        @if (!Running)
+        {
+            <div class="po-muted walk-idle-note">Drive, throw, replay, action filter and voice appear once the sandbox runs.</div>
+        }
+        <div class="sub-section sub-section--virtual @(Running ? string.Empty : "walk-idle-hide")">
             <div class="sec-hdr">
                 <span class="sub-title sub-title--virtual">DRIVE</span>
                 <span class="po-pill @(DriveEnabled ? "po-pill--blue" : string.Empty)">@(DriveEnabled ? "ACTIVE" : "LOCKED")</span>
@@ -121,7 +127,7 @@
 
         <WalkSimTools State="_state" Online="_online" OnToast="t => _toast = t" OnRefresh="RefreshAsync" />
 
-        <div class="ctrl-row">
+        <div class="ctrl-row @(Running ? string.Empty : "walk-idle-hide")">
             <span class="ctrl-label">Voice</span>
             <VoiceInput @ref="_voice" Disabled="@(!DriveEnabled)" OnPartial="t => _heard = t" OnFinal="OnVoiceAsync"
                         IdleHint="Say: walk forward, turn left, faster, stop. A spoken command is held until stop or a key." />
