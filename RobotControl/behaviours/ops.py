@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .. import LOGS_DIR, MODELS_DIR, PROJECT_ROOT
-from ..configs.joint_map import JointMap
+from ..configs.joint_map import JointMap, joint_map_matches
 from .motions import LEG_JOINTS, soft_range_deg
 
 DOCS_DIR = PROJECT_ROOT / "docs"
@@ -81,7 +81,7 @@ def level0_validation_passed(report: Path = LOGS_DIR / "level0_validation" / "re
 # ------------------------------------------------------------------------------------------------ versions (#6)
 def policy_versions(models_dir: Path = MODELS_DIR, joint_map_path: Optional[Path] = None) -> list[dict]:
     jm_path = joint_map_path or (PROJECT_ROOT / "RobotControl/configs/r1_joint_map.yaml")
-    jm_sha = sha256_file(jm_path)[:16] if jm_path.is_file() else None
+    jm_ok = jm_path.is_file()
     out = []
     for d in sorted(p for p in models_dir.iterdir() if p.is_dir()) if models_dir.is_dir() else []:
         onnx, dep = d / "policy.onnx", d / "deploy.yaml"
@@ -111,7 +111,7 @@ def policy_versions(models_dir: Path = MODELS_DIR, joint_map_path: Optional[Path
                 "num_obs": y.get("num_obs"),
                 "num_actions": y.get("num_actions"),
                 "joint_map_sha256": trained_map,
-                "joint_map_matches": None if not trained_map or not jm_sha else str(trained_map) == jm_sha[: len(str(trained_map))],
+                "joint_map_matches": None if not trained_map or not jm_ok else joint_map_matches(trained_map, jm_path),
             }
         )  # fmt: skip
     return out

@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
-import hashlib
 import json
 import math
 import shutil
@@ -42,6 +41,7 @@ import yaml
 
 from .. import LOGS_DIR, MODELS_DIR, PROJECT_ROOT
 from ..behaviours import head_skills as hs
+from ..configs.joint_map import joint_map_digest
 from .head_skill_env import HeadSkillConfig, HeadSkillEnv
 from .level0_env import format_penalties
 from .ppo import PPO, ActorCritic
@@ -268,8 +268,7 @@ def train(
         "device": str(device),
         "env": "HeadSkillEnv",
         "train_time_s": round(time.time() - t0, 1),
-        "joint_map_sha256": hashlib.sha256((PROJECT_ROOT / "RobotControl/configs/r1_joint_map.yaml").read_bytes())
-        .hexdigest()[:16],
+        "joint_map_sha256": joint_map_digest(),
     }  # fmt: skip
     print(
         "@train_stats "

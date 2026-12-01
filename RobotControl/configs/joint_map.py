@@ -8,6 +8,7 @@ and uses this class to translate to motor slots / actuator names.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -17,6 +18,19 @@ import yaml
 
 DEFAULT_JOINT_MAP_PATH = Path(__file__).resolve().parent / "r1_joint_map.yaml"
 SOFT_LIMIT_FRACTION = 0.9
+
+
+def joint_map_digest(path: Path = DEFAULT_JOINT_MAP_PATH, crlf: bool = False) -> str:
+    """16-hex sha256 of the joint map with line endings normalised (LF), so a Windows checkout (CRLF) and the robot or
+    CI (LF) agree. ``crlf=True`` gives the digest older exports stamped from a CRLF checkout of the same content."""
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(data.replace(b"\n", b"\r\n") if crlf else data).hexdigest()[:16]
+
+
+def joint_map_matches(trained: str, path: Path = DEFAULT_JOINT_MAP_PATH) -> bool:
+    """True when a brain's stamped ``joint_map_sha256`` (any prefix length) is this joint map, LF or CRLF."""
+    t = str(trained or "")
+    return bool(t) and any(joint_map_digest(path, crlf).startswith(t[:16]) for crlf in (False, True))
 
 
 def actuator_name_for(joint_name: str) -> str:

@@ -371,10 +371,23 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+_YAML_CACHE: Dict[Tuple[str, int, int], dict] = {}
+
+
 def _load_yaml(path: Path) -> dict:
+    """Parsed YAML, cached by (path, mtime, size): /status re-reads every skill's deploy.yaml each second, and parsing
+    ~60 of them took ~0.7 s per refresh and pushed /status past the API's 5 s timeout under load (2026-12-01).
+    Returns a copy, so callers may change it."""
+    import copy
+
     import yaml
 
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _YAML_CACHE:
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when installed
+        _YAML_CACHE[key] = yaml.load(path.read_text(encoding="utf-8"), Loader=loader) or {}  # noqa: S506 (safe loader)
+    return copy.deepcopy(_YAML_CACHE[key])
 
 
 def skill_status(skill_id: str, version: Optional[int] = None) -> dict:

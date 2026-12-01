@@ -22,6 +22,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
 from .. import CONFIGS_DIR, LOGS_DIR, MODELS_DIR, PACKAGE_DIR
+from ..configs.joint_map import joint_map_digest, joint_map_matches
 from . import diagnostics, head_skills, ops
 from .chat import ChatAssistant
 from .mirror import ROBOT
@@ -243,10 +244,10 @@ class Console:
             return False, f"{sk.label}: {st['reason']}"
         meta = head_skills._load_yaml(Path(st["dir"]) / "deploy.yaml").get("metadata") or {}
         trained = str(meta.get("joint_map_sha256") or "")
-        current = ops.sha256_file(PACKAGE_DIR / "configs/r1_joint_map.yaml")[:16]
+        current = joint_map_digest()
         if not trained:
             return False, f"{sk.label}: its export does not say which joint map it was trained on"
-        if trained != current[: len(trained)]:
+        if not joint_map_matches(trained):
             return False, f"{sk.label}: trained on joint map {trained[:8]}, this robot uses {current[:8]}: retrain it"
         return True, f"{sk.label}: validated, joint map {current[:8]}"
 

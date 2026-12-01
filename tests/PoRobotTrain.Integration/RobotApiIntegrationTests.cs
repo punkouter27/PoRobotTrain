@@ -16,6 +16,7 @@ public sealed class RobotApiIntegrationTests
     private sealed class FakeRobotControlClient : IRobotControlClient
     {
         public bool FailUpstream { get; set; }
+        public bool TimeOutUpstream { get; set; }
         public string? LastPreviewTarget { get; private set; }
 
         public int StatusCalls { get; private set; }
@@ -26,6 +27,11 @@ public sealed class RobotApiIntegrationTests
             if (FailUpstream)
             {
                 throw new HttpRequestException("upstream offline");
+            }
+            if (TimeOutUpstream)
+            {
+                // what RobotServiceTimeoutHandler throws when the service is too slow
+                throw new TaskCanceledException("behaviour service did not answer /status in time", new TimeoutException());
             }
             return Task.FromResult(new RobotStatusDto(
                 Job: null,
@@ -258,7 +264,7 @@ public sealed class RobotApiIntegrationTests
     }
 
     [Fact]
-    public async Task RobotEndpointsProxyAndReport503WhenUpstreamOffline()
+    public async Task RobotEndpointsProxyAndReport503WhenOfflineAnd504WhenSlow()
     {
         var fake = new FakeRobotControlClient();
         using var factory = CreateFactory(fake);
@@ -286,6 +292,11 @@ public sealed class RobotApiIntegrationTests
         fake.FailUpstream = true;
         var down = await client.GetAsync("/api/robot/status");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, down.StatusCode);
+
+        // a slow service is a 504 problem, not an unhandled 500 (seen under load in the E2EUI run 2026-12-01)
+        (fake.FailUpstream, fake.TimeOutUpstream) = (false, true);
+        var slow = await client.GetAsync("/api/robot/status");
+        Assert.Equal(HttpStatusCode.GatewayTimeout, slow.StatusCode);
     }
 
     [Fact]

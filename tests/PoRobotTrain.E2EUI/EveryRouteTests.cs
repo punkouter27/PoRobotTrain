@@ -15,8 +15,13 @@ public sealed class EveryRouteTests(BrowserFixture fx)
             .filter(e => !e.closest('.rz-slider, .rz-dropdown, .rz-numeric, .rz-chkbox, .rz-fileupload') && !e.classList.contains('rz-textbox'))
             .map(e => e.outerHTML.slice(0, 80));
           const stamp = document.querySelector('.po-stamp');
+          const ui = document.getElementById('blazor-error-ui');
+          const blazorError = !!ui && getComputedStyle(ui).display !== 'none';
+          const cw = document.documentElement.clientWidth;
+          const wide = [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > cw + 0.5)
+            .slice(-4).map(e => `${e.tagName.toLowerCase()}.${String(e.className).trim().replace(/\s+/g, '.')} (right ${Math.round(e.getBoundingClientRect().right)})`);
           return { title: r('.po-title'), stamp: r('.po-stamp'), main: r('.po-main'), stampText: stamp ? stamp.textContent : '',
-                   h1: document.querySelectorAll('h1').length, footerStamp: !!document.querySelector('footer .po-stamp'),
+                   h1: document.querySelectorAll('h1').length, footerStamp: !!document.querySelector('footer .po-stamp'), blazorError, wide: wide.join(' | '),
                    scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, raw: raw.join(' | ') };
         }
         """;
@@ -53,21 +58,79 @@ public sealed class EveryRouteTests(BrowserFixture fx)
                 Assert.Matches(@"^v\d{6}$", m.StampText.Trim());
                 Assert.True(m.Stamp!.Right > width - 80, $"[{route}@{width}] stamp not right-aligned: right={m.Stamp.Right}");
                 Assert.True(m.Stamp.Y >= m.Main!.Bottom - 1, $"[{route}@{width}] stamp ({m.Stamp.Y}) is not after the content (main bottom {m.Main.Bottom})");
-                Assert.True(m.ScrollWidth <= m.ClientWidth, $"[{route}@{width}] sideways scroll: {m.ScrollWidth} > {m.ClientWidth}");
+                Assert.True(m.ScrollWidth <= m.ClientWidth, $"[{route}@{width}] sideways scroll: {m.ScrollWidth} > {m.ClientWidth}; widest: {m.Wide}");
                 Assert.True(m.Raw.Length == 0, $"[{route}@{width}] raw form controls (use Radzen): " + m.Raw);
                 Assert.True(m.H1 == 1, $"[{route}@{width}] expected exactly one h1, found {m.H1}");
                 Assert.True(m.FooterStamp, $"[{route}@{width}] the version stamp must sit in the <footer>");
+                Assert.False(m.BlazorError, $"[{route}@{width}] #blazor-error-ui is showing (unhandled WASM exception)");
+                if (BrowserFixture.ShotDir is { } dir)
+                {
+                    var name = route.Trim('/').Replace('/', '-') is { Length: > 0 } n ? n : "home";
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(dir, $"{name}-{width}.png"), FullPage = true });
+                }
 
                 var axe = await page.RunAxe(new AxeRunOptions { RunOnly = new RunOnlyOptions { Type = "rule", Values = ["color-contrast"] } });
                 Assert.True(axe.Violations.Length == 0,
                     $"[{route}@{width}] " + string.Join("; ", axe.Violations.SelectMany(v => v.Nodes.Select(n => string.Join(" ", n.Target) + " " + n.Any.FirstOrDefault()?.Message))));
-                Assert.Empty(errors);
+                Assert.True(errors.Count == 0, $"[{route}@{width}] " + string.Join(" | ", errors));
             }
             finally
             {
                 await ctx.CloseAsync();
             }
         }
+    }
+
+    private const string GpuScript = """
+        async () => {
+          const gl = document.createElement('canvas').getContext('webgl2');
+          const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+          let adapter = false;
+          if (navigator.gpu) { try { adapter = !!(await navigator.gpu.requestAdapter()); } catch (e) { adapter = false; } }
+          const badge = document.querySelector('.twin-badge');
+          return { webGl2: !!gl, renderer: gl ? String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '',
+                   gpuApi: 'gpu' in navigator, gpuAdapter: adapter, badge: badge ? badge.textContent.trim() : '' };
+        }
+        """;
+
+    /// <summary>The 3D virtual robot starts a GPU backend: WebGL2 always; when headed (hardware acceleration) the
+    /// browser must also hand out a WebGPU adapter. The app's own badge says which backend it chose.</summary>
+    [Fact]
+    public async Task VirtualRobotStartsAGpuBackend()
+    {
+        var (ctx, page, errors) = await fx.OpenAsync(1366, 800, advanced: true);
+        try
+        {
+            await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            await page.Locator(".twin-badge").First.WaitForAsync(new() { Timeout = 60000 });
+            var g = await page.EvaluateAsync<Gpu>(GpuScript);
+            Assert.True(g.WebGl2, "no WebGL2 context");
+            Assert.Matches("^(WebGPU|WebGL2) ", g.Badge);
+            if (BrowserFixture.Headed)
+            {
+                Assert.True(g.GpuApi && g.GpuAdapter, $"headed run without a WebGPU adapter (renderer {g.Renderer})");
+            }
+            if (BrowserFixture.ShotDir is { } dir)
+            {
+                var info = $"badge={g.Badge}\nrenderer={g.Renderer}\nwebgpuAdapter={g.GpuAdapter}\nheaded={BrowserFixture.Headed}\n";
+                await File.WriteAllTextAsync(Path.Combine(dir, "gpu.txt"), info);
+                await page.Locator(".twin-canvas").First.ScreenshotAsync(new() { Path = Path.Combine(dir, "virtual-robot.png") });
+            }
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
+        }
+        finally
+        {
+            await ctx.CloseAsync();
+        }
+    }
+
+    public sealed class Gpu
+    {
+        public bool WebGl2 { get; set; }
+        public string Renderer { get; set; } = "";
+        public bool GpuApi { get; set; }
+        public bool GpuAdapter { get; set; }
+        public string Badge { get; set; } = "";
     }
 
     public sealed class Box
@@ -86,6 +149,8 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         public string StampText { get; set; } = "";
         public int H1 { get; set; }
         public bool FooterStamp { get; set; }
+        public bool BlazorError { get; set; }
+        public string Wide { get; set; } = "";
         public double ScrollWidth { get; set; }
         public double ClientWidth { get; set; }
         public string Raw { get; set; } = "";

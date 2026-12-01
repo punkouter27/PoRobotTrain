@@ -330,6 +330,7 @@ class Service:
         self.console = Console(self)
         self._skills: Optional[dict] = None
         self._skills_at = 0.0
+        self._skills_lock = threading.Lock()  # one refresh at a time; parallel polls reuse it
 
     # ------------------------------------------------------------------ helpers
     def log(self, s: str) -> None:
@@ -378,11 +379,12 @@ class Service:
 
     def _skills_cached(self) -> dict:
         """Skill states for /status (polled ~3 Hz): re-read deploy.yaml at most once per second."""
-        now = time.time()
-        if self._skills is None or now - self._skills_at > 1.0:
-            self._skills = {s["id"]: s for s in skills_report()}
-            self._skills_at = now
-        return self._skills
+        with self._skills_lock:
+            now = time.time()
+            if self._skills is None or now - self._skills_at > 1.0:
+                self._skills = {s["id"]: s for s in skills_report()}
+                self._skills_at = now
+            return self._skills
 
     def status(self) -> dict:
         skills = self._skills_cached()

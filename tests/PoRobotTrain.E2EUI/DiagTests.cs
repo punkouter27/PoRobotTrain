@@ -28,14 +28,21 @@ public sealed class DiagTests(BrowserFixture fx)
             await Assertions.Expect(pill).Not.ToHaveTextAsync("RUNNING…", new() { Timeout = 60000 });
 
             var off = page.Locator("td.off");
-            Assert.True(await off.CountAsync() > 0, "headless Chromium has no WebGPU, so at least one OFF row is expected");
-            await Assertions.Expect(off.First).ToHaveTextAsync("OFF");
-            var color = await off.First.EvaluateAsync<string>("e => getComputedStyle(e).color");
-            Assert.Equal(await page.EvaluateAsync<string>(MutedColorScript), color);
+            if (!BrowserFixture.Headed)
+            {
+                // headed runs get a hardware WebGPU adapter, so the OFF row only exists headless
+                Assert.True(await off.CountAsync() > 0, "headless Chromium has no WebGPU, so at least one OFF row is expected");
+            }
+            if (await off.CountAsync() > 0)
+            {
+                await Assertions.Expect(off.First).ToHaveTextAsync("OFF");
+                var color = await off.First.EvaluateAsync<string>("e => getComputedStyle(e).color");
+                Assert.Equal(await page.EvaluateAsync<string>(MutedColorScript), color);
+            }
             // the pill is final once it stops saying RUNNING; it counts FAIL rows only (OFF rows are not failures)
             var failing = await page.Locator("td.bad").CountAsync();
             await Assertions.Expect(pill).ToHaveTextAsync(failing == 0 ? "ALL CHECKS PASS" : $"{failing} FAILING", new() { Timeout = 10000 });
-            Assert.Empty(errors);
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
         {

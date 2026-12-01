@@ -100,6 +100,14 @@ def test_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
     assert ok is (hs.skill_status("hold_centre")["state"] == "ready") and "Hold Centre" in detail
     monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "failed", "reason": "validation failed: x"})
     assert c._selected_brain_check() == (False, "Hold Centre: validation failed: x")
+    # The joint-map hash ignores line endings: CI and the robot check out LF, Windows CRLF (CI failure 2026-12-01).
+    from robotcontrol.configs.joint_map import joint_map_digest, joint_map_matches
+
+    lf, crlf = tmp_path / "lf.yaml", tmp_path / "crlf.yaml"
+    lf.write_bytes(b"a: 1\nb: 2\n")
+    crlf.write_bytes(b"a: 1\r\nb: 2\r\n")
+    assert joint_map_digest(lf) == joint_map_digest(crlf)
+    assert joint_map_matches(joint_map_digest(crlf, crlf=True), lf) and not joint_map_matches("0123abcd", lf)
 
 
 def test_joint_messages_name_the_value_and_tell_missing_from_out_of_range():

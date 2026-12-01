@@ -44,7 +44,7 @@ public sealed class RadzenCssTests(BrowserFixture fx)
             Assert.True(m.ImportIsRadzen, "the Radzen theme must be the first import, in layer radzen");
             Assert.True(m.AppRulesAfterImport);
             Assert.Equal(1, m.Radzen);
-            Assert.Empty(errors);
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
         {

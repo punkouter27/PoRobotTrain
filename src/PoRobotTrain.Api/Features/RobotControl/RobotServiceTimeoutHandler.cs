@@ -19,6 +19,28 @@ public sealed class RobotServiceTimeoutHandler : DelegatingHandler
         ["/skills/montage"] = TimeSpan.FromSeconds(60),
     };
 
+    // Reads the body here, so a socket dropped mid-body is caught (and retried) inside this handler.
+    private async Task<HttpResponseMessage> SendBufferedAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var resp = await base.SendAsync(request, ct);
+        try
+        {
+            await resp.Content.LoadIntoBufferAsync(ct);
+            return resp;
+        }
+        catch
+        {
+            resp.Dispose();
+            throw;
+        }
+    }
+
+    // Aborted/reset socket, or the service closed it before answering (no bytes at all): the request never ran there.
+    private static bool IsDroppedSocket(Exception ex) =>
+        ex is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionAborted or System.Net.Sockets.SocketError.ConnectionReset }
+        || ex is HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded }
+        || (ex.InnerException is { } inner && IsDroppedSocket(inner));
+
     public static TimeSpan TimeoutFor(string? path) =>
         path is not null && Slow.TryGetValue(path, out var t) ? t : Default;
 
@@ -28,7 +50,24 @@ public sealed class RobotServiceTimeoutHandler : DelegatingHandler
         cts.CancelAfter(TimeoutFor(request.RequestUri?.AbsolutePath));
         try
         {
-            return await base.SendAsync(request, cts.Token);
+            if (request.Method != HttpMethod.Get)
+            {
+                return await base.SendAsync(request, cts.Token);
+            }
+            // A GET (read-only, never moves anything) whose loopback socket was aborted or reset is retried up to twice,
+            // inside the same deadline. Seen on Windows under ~24 parallel polls (E2EUI 2026-12-01: WSAECONNABORTED,
+            // about 1 in 500 proxied GETs, in short bursts; direct calls to the service never showed it).
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await SendBufferedAsync(request, cts.Token);
+                }
+                catch (HttpRequestException ex) when (attempt < 3 && IsDroppedSocket(ex))
+                {
+                    await Task.Delay(50 * attempt, cts.Token);
+                }
+            }
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {

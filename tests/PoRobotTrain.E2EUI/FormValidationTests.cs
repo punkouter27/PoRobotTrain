@@ -25,7 +25,7 @@ public sealed class FormValidationTests(BrowserFixture fx)
             await Assertions.Expect(page.Locator("label:has-text('Host') .field-error")).ToHaveTextAsync("Host: a hostname or IP address.");
             await Assertions.Expect(page.Locator("label:has-text('Port') .field-error")).ToHaveTextAsync("Port must be 1-65535.");
             await Assertions.Expect(page.GetByText("Saved profile")).ToHaveCountAsync(0);
-            Assert.Empty(errors);
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
         {
@@ -48,7 +48,7 @@ public sealed class FormValidationTests(BrowserFixture fx)
 
             await Assertions.Expect(page.Locator(".field-error").First)
                 .ToHaveTextAsync("Name: 1-40 lower-case letters, digits or _, starting with a letter or digit.");
-            Assert.Empty(errors);
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
         {

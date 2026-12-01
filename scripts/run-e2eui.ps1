@@ -16,20 +16,22 @@
 [CmdletBinding()]
 param(
     [switch]$Headed,
-    [string]$Filter
+    [string]$Filter,
+    [int]$Port = 5080,  # another port lets it run beside a dev app already on 5080
+    [int]$ServicePort = 8765  # another port starts a fresh service beside a dev one (the app is pointed at it)
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path ([IO.Path]::GetTempPath()) 'porobottrain-e2eui-publish'
-$baseUrl = 'http://127.0.0.1:5080'
+$baseUrl = "http://127.0.0.1:$Port"
 
 function Test-Port([int]$port) {
     $client = [Net.Sockets.TcpClient]::new()
     try { $client.ConnectAsync('127.0.0.1', $port).Wait(1000) -and $client.Connected } catch { $false } finally { $client.Dispose() }
 }
 
-if (Test-Port 5080) { throw 'Something already listens on 5080. Stop it first: this script starts its own app there.' }
+if (Test-Port $Port) { throw "Something already listens on $Port. Stop it or pass -Port: this script starts its own app there." }
 
 Write-Host "Publishing Release to $publishDir"
 if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
@@ -37,16 +39,17 @@ dotnet publish (Join-Path $repoRoot 'src/PoRobotTrain.Api') -c Release -o $publi
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 $service = $null
-if (-not (Test-Port 8765)) {
+if (-not (Test-Port $ServicePort)) {
     $python = if ($env:PYTHON) { $env:PYTHON } else { Join-Path $repoRoot '.venv\Scripts\python.exe' }
     if (-not (Test-Path $python)) { throw "No Python at ${python}: create .venv (README) or set PYTHON" }
     Write-Host "Starting the behaviour service with $python"
-    $service = Start-Process $python -ArgumentList '-m', 'robotcontrol.behaviours.service' -WorkingDirectory $repoRoot `
+    $service = Start-Process $python -ArgumentList '-m', 'robotcontrol.behaviours.service', '--port', $ServicePort -WorkingDirectory $repoRoot `
         -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $publishDir 'service.log') -RedirectStandardError (Join-Path $publishDir 'service.err.log')
 }
 
 $env:ASPNETCORE_URLS = $baseUrl
 $env:ASPNETCORE_ENVIRONMENT = 'Production'
+$env:RobotControl__BaseUrl = "http://127.0.0.1:$ServicePort"
 $app = Start-Process (Join-Path $publishDir 'PoRobotTrain.Api.exe') -WorkingDirectory $publishDir -PassThru -NoNewWindow `
     -RedirectStandardOutput (Join-Path $publishDir 'app.log') -RedirectStandardError (Join-Path $publishDir 'app.err.log')
 $exit = 1
@@ -68,6 +71,7 @@ try {
     powershell -ExecutionPolicy Bypass -File $playwright install chromium | Out-Null
 
     $env:BASE_URL = $baseUrl
+    if (-not $env:SHOT_DIR) { $env:SHOT_DIR = Join-Path $repoRoot 'logs/e2eui' }  # screenshots + gpu.txt
     $env:HEADLESS = if ($Headed) { '0' } else { '1' }
     $testArgs = @('test', $testProject, '-c', 'Release', '--no-build')
     if ($Filter) { $testArgs += @('--filter', $Filter) }

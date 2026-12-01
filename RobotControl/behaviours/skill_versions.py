@@ -19,7 +19,7 @@ from typing import List, Optional
 import yaml
 
 from .. import MODELS_DIR
-from .head_skills import SKILLS, SKILLS_SUBDIR, brain_kind, sha256_file
+from .head_skills import SKILLS, SKILLS_SUBDIR, _load_yaml, brain_kind, sha256_file
 
 # what makes a version: the policy, its contract + gate, and the training record
 # policy.json is the UNITE sidecar (RULES.md R10): it travels with the onnx everywhere the onnx goes
@@ -47,7 +47,7 @@ def versions_dir(skill_id: str) -> Path:
 
 def _read_yaml(path: Path) -> dict:
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return _load_yaml(path)  # cached by mtime: /status lists every version each second
     except (OSError, yaml.YAMLError):
         return {}
 

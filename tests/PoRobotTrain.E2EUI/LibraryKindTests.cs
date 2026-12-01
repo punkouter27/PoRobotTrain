@@ -24,7 +24,7 @@ public sealed class LibraryKindTests(BrowserFixture fx)
             {
                 Assert.True(await card.Locator(".kind-pill--stand").CountAsync() > 0, "the stand filter lists stand behaviours only");
             }
-            Assert.Empty(errors);
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
         {

@@ -99,7 +99,7 @@ public static class RobotEndpoints
             {
                 return Results.Problem(
                     title: "RobotControl view unavailable",
-                    detail: $"Could not reach robotcontrol.behaviours.service: {ex.Message}",
+                    detail: $"Could not reach robotcontrol.behaviours.service: {Innermost(ex).Message}",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         });
@@ -242,7 +242,7 @@ public static class RobotEndpoints
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return Results.Problem(title: "RobotControl service timed out", statusCode: StatusCodes.Status504GatewayTimeout);
+            return TimedOut();
         }
     }
 
@@ -291,6 +291,10 @@ public static class RobotEndpoints
         {
             return Unavailable(ex);
         }
+        catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
+        {
+            return TimedOut();
+        }
     }
 
     private static async Task<IResult> ExecuteCommandAsync(Func<Task<CommandResultDto>> action)
@@ -304,7 +308,18 @@ public static class RobotEndpoints
         {
             return Unavailable(ex);
         }
+        catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
+        {
+            return TimedOut();
+        }
     }
+
+    // RobotServiceTimeoutHandler gave up on the service (TimeoutException inside); a client abort is not caught here.
+    private static IResult TimedOut() =>
+        Results.Problem(title: "RobotControl service timed out", statusCode: StatusCodes.Status504GatewayTimeout);
+
+    // The socket-level cause (refused, reset, ...), not HttpClient's generic "An error occurred while sending the request".
+    private static Exception Innermost(Exception ex) => ex.InnerException is { } inner ? Innermost(inner) : ex;
 
     // A 404 from the service means it is running but predates the endpoint (restart it from the current RobotControl).
     private static IResult Unavailable(HttpRequestException ex) => ex.StatusCode == System.Net.HttpStatusCode.NotFound
@@ -314,6 +329,6 @@ public static class RobotEndpoints
             statusCode: StatusCodes.Status501NotImplemented)
         : Results.Problem(
             title: "RobotControl service unavailable",
-            detail: $"Could not reach robotcontrol.behaviours.service: {ex.Message}",
+            detail: $"Could not reach robotcontrol.behaviours.service: {Innermost(ex).Message}",
             statusCode: StatusCodes.Status503ServiceUnavailable);
 }

@@ -31,6 +31,19 @@ class ServiceHTTPServer(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def shutdown_request(self, request) -> None:
+        """Lingering close: send FIN, then read until the client closes (at most 2 s) before closing. Closing with
+        client bytes still unread makes Windows send RST, and the client then drops a response it already received
+        (.NET HttpClient: WSAECONNABORTED / 'response ended prematurely', ~1% of proxied calls; E2EUI 2026-12-01)."""
+        try:
+            request.shutdown(socket.SHUT_WR)
+            request.settimeout(2.0)
+            while request.recv(4096):
+                pass
+        except OSError:
+            pass
+        self.close_request(request)
+
 
 def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
     class H(BaseHTTPRequestHandler):

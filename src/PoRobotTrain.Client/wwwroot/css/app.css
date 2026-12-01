@@ -164,9 +164,11 @@ body {
 .po-modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.68); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .po-modal { background: #17120e; border: 1px solid var(--po-orange); border-top: 5px solid var(--po-orange); border-radius: 10px; padding: 20px; width: min(460px, 92vw); }
 .po-modal h2 { margin: 0 0 8px; color: #ff9c47; font-size: 18px; }
-.diag-list { display: grid; grid-template-columns: 180px 1fr; gap: 8px 12px; margin: 0; }
+/* minmax(0, ...): a long value (the upstream URL) wraps instead of widening the page on phones (E2EUI 2026-12-01). */
+.diag-list { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 8px 12px; margin: 0; }
 .diag-list dt { color: var(--po-muted); }
-.diag-list dd { margin: 0; font-family: ui-monospace, Consolas, monospace; }
+.diag-list dd { margin: 0; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .diag-list { grid-template-columns: minmax(0, 120px) minmax(0, 1fr); } }
 .stand-card { margin-top: 12px; background: var(--po-card); border: 1px solid var(--po-border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .stand-stage { display: flex; justify-content: center; align-items: center; background: #0a0c10; border: 1px solid var(--po-border); border-radius: 8px; overflow: hidden; min-height: 300px; }
 .stand-img { max-width: 100%; height: auto; display: block; border-radius: 6px; }

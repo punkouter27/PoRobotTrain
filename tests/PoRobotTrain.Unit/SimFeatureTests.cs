@@ -11,22 +11,22 @@ public sealed class SimFeatureTests
 {
     // ------------------------------------------------------------------ validators
 
-    [Theory]
-    [InlineData("Look up", 0, 0, true)]
-    [InlineData("a", -30, -15, true)]
-    [InlineData("left_low-2", 30, 20, true)]
-    [InlineData("x2345678901234567890123456789012", 0, 0, true)]
-    [InlineData("x23456789012345678901234567890123", 0, 0, false)]
-    [InlineData("", 0, 0, false)]
-    [InlineData("   ", 0, 0, false)]
-    [InlineData("bad/name", 0, 0, false)]
-    [InlineData("ok", 31, 0, false)]
-    [InlineData("ok", -31, 0, false)]
-    [InlineData("ok", 0, 21, false)]
-    [InlineData("ok", 0, -16, false)]
-    public void TaughtPoseFollowsTheServiceRule(string name, double yaw, double pitch, bool valid)
+    [Fact]
+    public void TaughtPoseFollowsTheServiceRule()
     {
-        Assert.Equal(valid, new TaughtPoseRequestValidator().Validate(new TaughtPoseRequest(name, yaw, pitch)).IsValid);
+        // One table-driven case (test-count cap): name 1-32 chars of [A-Za-z0-9 _-], yaw +-30, pitch -15..+20.
+        (string Name, double Yaw, double Pitch, bool Valid)[] cases =
+        [
+            ("Look up", 0, 0, true), ("a", -30, -15, true), ("left_low-2", 30, 20, true),
+            ("x2345678901234567890123456789012", 0, 0, true), ("x23456789012345678901234567890123", 0, 0, false),
+            ("", 0, 0, false), ("   ", 0, 0, false), ("bad/name", 0, 0, false),
+            ("ok", 31, 0, false), ("ok", -31, 0, false), ("ok", 0, 21, false), ("ok", 0, -16, false),
+        ];
+        var validator = new TaughtPoseRequestValidator();
+        foreach (var c in cases)
+        {
+            Assert.True(c.Valid == validator.Validate(new TaughtPoseRequest(c.Name, c.Yaw, c.Pitch)).IsValid, $"{c}");
+        }
     }
 
     [Theory]

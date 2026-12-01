@@ -22,7 +22,7 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
-STATIC = ["style.css", "diag.js", "showcase_twin.js", "staticwebapp.config.json"]
+STATIC = ["style.css", "favicon.svg", "diag.js", "showcase_twin.js", "staticwebapp.config.json"]
 TWIN_SRC = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "twin"
 TWIN_FILES = ("r1_stand.glb", "twin_manifest.json")
 GROUPS = ("api", "data", "service")

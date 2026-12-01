@@ -63,9 +63,10 @@ def run_meta(iters, num_envs, horizon, seed, device):
         "git": git,
         "device": str(device),
         "env": "Level0StandEnv",
-        "joint_map_sha256": hashlib.sha256((ROOT / "RobotControl/configs/r1_joint_map.yaml").read_bytes()).hexdigest()[
-            :16
-        ],
+        # LF-normalised, the same digest as configs.joint_map.joint_map_digest() (CRLF checkouts hash the same).
+        "joint_map_sha256": hashlib.sha256(
+            (ROOT / "RobotControl/configs/r1_joint_map.yaml").read_bytes().replace(b"\r\n", b"\n")
+        ).hexdigest()[:16],
         "presettle_s": PRESETTLE_S,
     }
 
