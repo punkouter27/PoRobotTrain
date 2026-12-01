@@ -170,7 +170,7 @@ def _parity(folder: Path, sk: hs.HeadSkill, pol: hs.OnnxPolicy) -> float:
     n_obs = pol.num_obs
     n_act = pol.unite.n_action if pol.is_unite else len(sk.powered)
     ac = ActorCritic(n_obs, n_act, hidden=(128, 64), use_obs_norm=not pol.is_unite)
-    ac.load_state_dict(torch.load(folder / "model.pt", map_location="cpu"))
+    ac.load_state_dict(torch.load(folder / "model.pt", map_location="cpu", weights_only=True))
     ac.eval()
     x = np.random.default_rng(0).normal(size=(256, n_obs)).astype(np.float32)
     with torch.no_grad():

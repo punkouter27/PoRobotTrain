@@ -1,7 +1,7 @@
 // node --test: the per-adapter WebGPU reach tolerance (gpu_tolerance.js). Run by tests/test_reach_tolerance.py.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyAdapter, toleranceFor, DISCRETE_TOL_M, INTEGRATED_TOL_M } from "./gpu_tolerance.js";
+import { classifyAdapter, toleranceFor, DISCRETE_TOL_M, INTEGRATED_TOL_M } from "../src/PoRobotTrain.Client/wwwroot/js/twin/gpu_tolerance.js";
 
 test("discrete GPUs keep the 0.1 mm tolerance", () => {
   for (const info of [

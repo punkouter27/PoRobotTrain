@@ -191,9 +191,8 @@ class Twin {
         this.plume = new m.ThermalPlumeField(THREE, this.scene, 256);
         this.cloth = new m.WalkClothBanner(THREE, this.zUp);
       }),
-      import("./fleet.js").then((m) => (this.fleetMod = m)),
     ];
-    const names = ["particles", "rapier", "audio", "reach", "labfx", "fleet"];
+    const names = ["particles", "rapier", "audio", "reach", "labfx"];
     (await Promise.allSettled(tasks)).forEach((r, i) => {
       out[names[i]] = r.status === "fulfilled" ? "ok" : String(r.reason?.message ?? r.reason);
       if (r.status === "rejected") console.warn(`[twin] ${names[i]} unavailable`, r.reason);
@@ -723,51 +722,6 @@ class Twin {
     const kfs = JSON.parse(keyframesJson);
     const res = await this.checker.checkTimelineAsync(kfs, 8, 0.02);
     return JSON.stringify(res);
-  }
-
-  /** #17: Render 91-twin parallel robustness fleet from robustness report JSON. */
-  async setFleetJson(reportJson, phase = 0) {
-    await this.extras;
-    if (!this.fleetMod) return;
-    if (!reportJson) {
-      if (this._fleetMesh) this._fleetMesh.visible = false;
-      return;
-    }
-    const report = JSON.parse(reportJson);
-    const cases = this.fleetMod.buildFleetFromReport(report, phase);
-    const { links } = fk.chainTo(this.model, "right_wrist_roll_link");
-    const anglesDeg = new Float32Array(cases.length * links.length);
-    cases.forEach((c, t) => {
-      links.forEach((L, j) => {
-        const jName = this.joints[L.joint]?.name ?? "";
-        anglesDeg[t * links.length + j] = /shoulder_pitch/i.test(jName) ? c.shoulderPitchDeg : /head_yaw/i.test(jName) ? c.headYawDeg : 0;
-      });
-    });
-    const { transforms } = await this.fleetMod.computeFleetPoses(links, anglesDeg, cases.length);
-    if (!this._fleetMesh) {
-      const geo = new THREE.SphereGeometry(0.018, 8, 6);
-      const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.72, depthWrite: false });
-      this._fleetMesh = new THREE.InstancedMesh(geo, mat, 128 * 8);
-      this._fleetMesh.frustumCulled = false;
-      this.zUp.add(this._fleetMesh);
-    }
-    const m = new THREE.Matrix4();
-    const col = new THREE.Color();
-    let idx = 0;
-    for (let t = 0; t < cases.length; t++) {
-      const v = cases[t].verdict;
-      col.set(v === "fail" ? "#ff5c57" : v === "warn" ? "#ffbd42" : "#52d984");
-      const lastLink = links.length - 1;
-      const base = (t * links.length + lastLink) * 8;
-      m.makeTranslation(transforms[base], transforms[base + 1], transforms[base + 2]);
-      this._fleetMesh.setMatrixAt(idx, m);
-      this._fleetMesh.setColorAt(idx, col);
-      idx++;
-    }
-    this._fleetMesh.count = idx;
-    this._fleetMesh.instanceMatrix.needsUpdate = true;
-    if (this._fleetMesh.instanceColor) this._fleetMesh.instanceColor.needsUpdate = true;
-    this._fleetMesh.visible = true;
   }
 
   _syncCable(res) {

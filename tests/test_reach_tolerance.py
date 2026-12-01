@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-TEST = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "js" / "twin" / "reach_tolerance.test.mjs"
+TEST = ROOT / "tests" / "reach_tolerance.test.mjs"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

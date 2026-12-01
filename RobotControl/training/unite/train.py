@@ -353,7 +353,7 @@ def main():
     ppo = PPO(model, pcfg, env.N, env.n_obs, env.n_priv, env.n_act, env.device)
     start_it, env_steps, wall0 = 0, 0, 0.0
     if a.init and not (a.resume and (out / "latest.pt").exists()):
-        ck = torch.load(a.init, map_location=env.device, weights_only=False)
+        ck = torch.load(a.init, map_location=env.device, weights_only=True)
         model.load_state_dict(ck["model"])
         if not a.keep_std:
             with torch.no_grad():  # re-open exploration for the new skill
@@ -362,7 +362,7 @@ def main():
             f"warm start: weights from {a.init} (iter {ck.get('iter')}, {ck.get('env_steps', 0):,} steps)", flush=True
         )
     if a.resume and (out / "latest.pt").exists():
-        ck = torch.load(out / "latest.pt", map_location=env.device, weights_only=False)
+        ck = torch.load(out / "latest.pt", map_location=env.device, weights_only=True)
         model.load_state_dict(ck["model"])
         ppo.opt.load_state_dict(ck["opt"])
         ppo.lr = ck.get("lr", pcfg.lr)

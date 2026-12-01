@@ -39,7 +39,7 @@ async function initGraph(T) {
   try {
     const rawCtx = T.getContext().rawContext;
     if (rawCtx?.audioWorklet) {
-      await rawCtx.audioWorklet.addModule(new URL("./servo-worklet.js", import.meta.url).href);
+      await rawCtx.audioWorklet.addModule(new URL("./servo_worklet.js", import.meta.url).href);
       servoNode = new AudioWorkletNode(rawCtx, "po-servo-whine");
       const rawDest = buses.telemetry.input?.input ?? buses.telemetry.input ?? rawCtx.destination;
       servoNode.connect(rawDest);

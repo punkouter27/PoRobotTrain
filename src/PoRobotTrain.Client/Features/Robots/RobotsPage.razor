@@ -1,14 +1,8 @@
 @page "/"
-@page "/mission"
-@page "/step/1"
-@page "/step/2"
-@page "/step/4"
-@page "/step/5"
 @using System.Globalization
 @using PoRobotTrain.Client.Features.Skills
 @implements IDisposable
 @inject RobotApiClient Api
-@inject ConsoleApiClient ConsoleApi
 @inject UiState Ui
 @inject NavigationManager Nav
 
@@ -126,7 +120,6 @@
     /// <summary>From the Library: play this stored training session on the virtual robot instead of the active version.</summary>
     [SupplyParameterFromQuery(Name = "version")] public int? QueryVersion { get; set; }
 
-    private static readonly string[] ScriptedHead = ["neck_turn", "neck_nod"];
     /// <summary>Which column a service job belongs to (the service runs one job at a time).</summary>
     private static readonly HashSet<string> VirtualJobs = new(StringComparer.OrdinalIgnoreCase) { "preview", "move_virtual" };
     private static readonly HashSet<string> RealJobs = new(StringComparer.OrdinalIgnoreCase) { "check", "run", "move_real", "snapshot", "monitor" };
@@ -141,7 +134,7 @@
     private bool _toastReal;
     private readonly string[] _moveJoint = ["head_pitch_joint", "head_pitch_joint"]; // [virtual, real]
     private readonly double[] _moveDeg = [0.0, 0.0];
-    private CancellationTokenSource? _cts;
+    private IDisposable? _pollLease;
 
     // ------------------------------------------------------------------ one column (left = virtual, right = real)
     private RenderFragment Column(bool real) => __builder =>
@@ -207,68 +200,22 @@
                 {
                     @Row("Connection", _online ? "behaviour service answering" : "service not running", _online ? "ok" : "bad")
                     @Row("Joint readings", Virtual is null ? "simulated: live while something plays" : $"{Virtual.Source} · {(Virtual.AgeS < 2 ? "live" : $"{Virtual.AgeS:0} s ago")}", _online ? "ok" : "pending")
-                    @Row("Motor temperatures", "not simulated on the virtual robot", "na")
-                    @Row("Battery", "no battery on the virtual robot", "na")
                     @Row("Body tilt (IMU)", Virtual?.ImuRpyDeg is null ? "level: fixed on the virtual stand" : Imu(Virtual), "ok")
-                    @Row("Diagnostics today", "not needed: nothing physical", "na")
                 }
             </div>
 
             <h2 class="rc-sec">ACTIONS · @(real ? "on the REAL R1" : "on the VIRTUAL robot")</h2>
             <div class="rc-actions">
-                @* The same rows on both cards, in the order they are used (owner request 2026-11-30):
-                   1 read pose, 2 diagnostics, 3 live view, 4 pre-flight, 5 check, 6 play, 7 move one joint. *@
-                @* 1 read the pose *@
                 @if (real)
                 {
                     @Act(RealConnected ? "1 · Read pose (no motor power)" : "1 · Look for the robot", "Reads all 26 joints, temperatures and battery. No motor power.", IsIdle, "po-btn--teal", ReadRealAsync, IsJob("snapshot"))
-                }
-                else
-                {
-                    @Na("1 · Read pose (no motor power)", "Always live on the virtual robot: nothing to read.")
-                }
-                @* 2 read-only diagnostics: saved, and powered runs stay locked until one passed today (docs/prd.md C1, C2) *@
-                @if (real)
-                {
                     @Act("2 · Run diagnostics (no motor power)", DiagWhy, IsIdle && RealConnected && !_diagBusy, "po-btn--teal", RunDiagnosticsAsync, _diagBusy)
-                }
-                else
-                {
-                    @Na("2 · Run diagnostics (no motor power)", "Not needed: nothing physical can be worn or hot.")
-                }
-                @* 3 live view *@
-                @if (real)
-                {
                     @Act(IsJob("monitor") ? "3 · Live view on…" : "3 · Live view (no motor power)", "Follows the robot's measured joints for 30 s.", IsIdle && RealConnected, "po-btn--teal", LiveRealAsync, IsJob("monitor"))
-                }
-                else
-                {
-                    @Na("3 · Live view (no motor power)", "The virtual robot is always shown live.")
-                }
-                @* 4 pre-flight *@
-                @if (real)
-                {
                     <div class="rc-act">
                         <a class="po-btn rc-act__btn rc-act__link" href="/setup">4 · Pre-flight checklist</a>
                         <span class="rc-act__why @(PreflightOk ? "ok" : string.Empty)">@(PreflightOk ? "✓ complete" : "Tick it on Setup before the first powered move.")</span>
                     </div>
-                }
-                else
-                {
-                    @Na("4 · Pre-flight checklist", "Not needed: nothing physical moves.")
-                }
-                @* 5 no-power check (after playing the skill on the virtual robot, left) *@
-                @if (real)
-                {
-                    @Act("5 · Check (no motor power)", CheckMatched ? $"Checked {(_status?.CheckAgeS ?? 0):0} s ago (valid 5 min)." : "Play it on the virtual robot first (left, step 6 there), then this runs it read-only on the robot.", IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
-                }
-                else
-                {
-                    @Na("5 · Check (no motor power)", "Not needed: nothing physical moves.")
-                }
-                @* 6 play the selected skill *@
-                @if (real)
-                {
+                    @Act("5 · Check (no motor power)", CheckMatched ? $"Checked {(_status?.CheckAgeS ?? 0):0} s ago (valid 5 min)." : "Play it on the virtual robot first (left), then this runs it read-only on the robot.", IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
                     @Act($"6 · ▶ Play {Info?.Label}{SizeText}", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, "po-btn--orange", AskRunAsync, IsJob("run"), big: true)
                     <div class="rc-gates" aria-label="Before the real robot plays">
                         <span class="@(PreflightOk ? "done" : string.Empty)">@(PreflightOk ? "✓" : "a")  Pre-flight</span>
@@ -278,7 +225,7 @@
                 }
                 else
                 {
-                    @Act($"6 · ▶ Play {Info?.Label}{SizeText}{(SessionVersion is int sv ? $" (session v{sv})" : string.Empty)}", VirtualPlayWhy, IsIdle && Ready && _online, "po-btn--blue", PlayVirtualAsync, IsJob("preview"), big: true)
+                    @Act($"▶ Play {Info?.Label}{SizeText}{(SessionVersion is int sv ? $" (session v{sv})" : string.Empty)}", VirtualPlayWhy, IsIdle && Ready && _online, "po-btn--blue", PlayVirtualAsync, IsJob("preview"), big: true)
                     <div class="rc-gates" aria-hidden="true"><span>Always play here first: the real R1 needs it before its check.</span></div>
                 }
                 @* 7 move one joint *@
@@ -313,15 +260,6 @@
     {
         <div class="rc-act">
             <RadzenButton class="@($"po-plain po-btn {color} rc-act__btn {(big ? "rc-act__btn--big" : string.Empty)}")" Disabled="@(!enabled)" Click="click">@(running ? $"{label} …" : label)</RadzenButton>
-            <span class="rc-act__why">@why</span>
-        </div>
-    };
-
-    /// <summary>A greyed-out action: the concept does not exist on this robot, but the row stays so both columns line up.</summary>
-    private RenderFragment Na(string label, string why) => __builder =>
-    {
-        <div class="rc-act rc-act--na" title="Does not exist on this robot">
-            <RadzenButton class="po-plain po-btn rc-act__btn" Disabled="true">@label</RadzenButton>
             <span class="rc-act__why">@why</span>
         </div>
     };
@@ -421,7 +359,7 @@
     {
         get
         {
-            var coded = All.Where(b => b.Kind != "trained" && ScriptedHead.Contains(b.Id)).ToList();
+            var coded = All.Where(b => b.Kind != "trained" && UiFormat.CodedHeadSkills.Contains(b.Id)).ToList();
             var trained = All.Where(b => b.Kind == "trained").ToList();
             if (coded.Count > 0)
             {
@@ -434,7 +372,7 @@
         }
     }
 
-    private static string PlainOf(string d) => d.StartsWith("Trained: ", StringComparison.Ordinal) ? char.ToUpperInvariant(d[9]) + d[10..] : d;
+    private static string PlainOf(string d) => UiFormat.Plain(d);
     private BehaviourInfoDto? Info => All.FirstOrDefault(b => b.Id == _behaviour);
     private bool Ready => Info is null || Info.Ready;
     private string PlainDesc => Info is null ? string.Empty : (Info.Kind == "trained" ? "Trained skill: " : "Coded move: ") + PlainOf(Info.Desc);
@@ -468,8 +406,8 @@
     // ------------------------------------------------------------------ lifecycle
     protected override async Task OnInitializedAsync()
     {
-        _cts = new CancellationTokenSource();
         Ui.Changed += OnUiChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(300));
         await Ui.InitAsync();
         _behaviour = QueryBehaviour is { Length: > 0 } qb ? qb : Ui.LastSkill;
         _amp = QueryAmp is double a && a is >= 1 and <= 30 ? a : Ui.LastSize;
@@ -479,9 +417,9 @@
             var j = qj.EndsWith("_joint", StringComparison.Ordinal) ? qj : qj + "_joint";
             _moveJoint[0] = _moveJoint[1] = j;
         }
-        await PollOnceAsync();
+        await Ui.RefreshNowAsync();
+        SyncFromUi();
         FixAmp();
-        _ = PollLoopAsync(_cts.Token);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -517,41 +455,28 @@
         await Ui.SetSkillAsync(_behaviour, _amp);
     }
 
-    private void OnUiChanged() => InvokeAsync(StateHasChanged);
-
-    private async Task PollLoopAsync(CancellationToken ct)
+    private void SyncFromUi()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(300));
-        try
+        _status = Ui.Status;
+        _online = Ui.Online;
+        var visible = Groups.SelectMany(g => g.Items).ToList();
+        if (visible.Count > 0 && !visible.Any(b => b.Id == _behaviour))
         {
-            while (await timer.WaitForNextTickAsync(ct))
-            {
-                await PollOnceAsync();
-            }
+            _behaviour = (visible.FirstOrDefault(b => b.Ready) ?? visible[0]).Id;
+            FixAmp();
         }
-        catch (OperationCanceledException)
-        {
-            // page closed
-        }
+    }
+
+    private void OnUiChanged()
+    {
+        SyncFromUi();
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private async Task PollOnceAsync()
     {
-        try
-        {
-            _status = await Api.GetStatusAsync(_cts?.Token ?? CancellationToken.None);
-            _online = _status is not null;
-            var visible = Groups.SelectMany(g => g.Items).ToList();
-            if (visible.Count > 0 && !visible.Any(b => b.Id == _behaviour))
-            {
-                _behaviour = (visible.FirstOrDefault(b => b.Ready) ?? visible[0]).Id;
-                FixAmp();
-            }
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            _online = false;
-        }
+        await Ui.RefreshNowAsync();
+        SyncFromUi();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -587,7 +512,7 @@
     private async Task LoadDiagnosticsAsync()
     {
         // an older service has no /diagnostics: its error reply still deserializes, with Runs null
-        var (h, err) = await ConsoleApi.DiagnosticsAsync(1);
+        var (h, err) = await Api.DiagnosticsAsync(1);
         if (err is null && h?.Runs is not null)
         {
             _diagToday = h.Today;
@@ -619,7 +544,7 @@
                     break;
                 }
             }
-            var (got, err) = await ConsoleApi.RunDiagnosticsAsync();
+            var (got, err) = await Api.RunDiagnosticsAsync();
             var rep = err is null && got?.Rows is not null ? got : null;
             _diagLast = rep ?? _diagLast;
             await LoadDiagnosticsAsync();
@@ -695,6 +620,6 @@
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
-        _cts?.Cancel(); // not disposed: a poll still in flight reads _cts.Token after the page closes
+        _pollLease?.Dispose();
     }
 }

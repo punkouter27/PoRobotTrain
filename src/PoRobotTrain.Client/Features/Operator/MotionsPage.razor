@@ -3,7 +3,7 @@
 @using System.Text.Json
 @implements IAsyncDisposable
 @inject IValidator<MotionClipDto> ClipValidator
-@inject ConsoleApiClient Console
+@inject RobotApiClient Console
 @inject IJSRuntime JS
 @inject UiState Ui
 
@@ -18,7 +18,7 @@
             <h1 class="dash-h1">MOTIONS</h1>
             <span class="po-pill po-pill--blue">VIRTUAL ROBOT ONLY · NOTHING PHYSICAL MOVES</span>
         </div>
-        <p class="po-muted">Pick a motion and press ▶ to watch it on the virtual robot (the 3D view on Virtual | Real robot, or Unreal). Motions move several joints at once, so they never run on the real robot.</p>
+        <p class="po-muted">Pick a motion and press ▶ to watch it on the virtual robot (the 3D view on Robots, or Unreal). Motions move several joints at once, so they never run on the real robot.</p>
         <div class="ctrl-row ops-row">
             <span class="ctrl-label">Virtual robot engine</span>
             <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "builtin" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("builtin")'>Built-in</RadzenButton>
@@ -189,8 +189,8 @@
                     <RadzenButton class="po-plain po-btn po-btn--orange-soft" Click="RecordStartAsync">● Record</RadzenButton>
                 }
                 <div class="po-muted">@(_recSource == "real"
-                    ? "Start \"Live view\" on Virtual | Real robot (Advanced), then move a limp arm by hand. No motor is powered."
-                    : "Move the virtual robot with the joint sliders on Virtual | Real robot (Advanced) (or play a motion) while recording.")</div>
+                    ? "Start \"Live view\" on Robots, then move a limp arm by hand. No motor is powered."
+                    : "Move the virtual robot with the joint sliders on Robots (or play a motion) while recording.")</div>
             </div>
             <div class="timeline-wrap">
                 <svg class="timeline" @ref="_timeline" role="img" aria-label="Keyframes on a timeline; drag a diamond to retime it">

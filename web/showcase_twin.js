@@ -1,5 +1,4 @@
-// Upgrade #11: Zero-backend interactive 3D Unitree R1 + live ONNX Runtime Web policy playground
-// for the public Azure Static Web App showcase (web/index.html).
+// Interactive 3D Unitree R1 digital twin for the public Azure Static Web App showcase (web/index.html).
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js";
 import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/DRACOLoader.js";
@@ -7,8 +6,6 @@ import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.187.0/exampl
 import { RoomEnvironment } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/environments/RoomEnvironment.js";
 
 const DRACO_PATH = "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/";
-const ORT_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.bundle.min.mjs";
-const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 const DEG = Math.PI / 180;
 
 async function boot() {
@@ -16,7 +13,21 @@ async function boot() {
   const statusEl = document.getElementById("showcase-twin-status");
   const yawInput = document.getElementById("showcase-yaw");
   const armInput = document.getElementById("showcase-arm");
+  const yawOut = document.getElementById("showcase-yaw-val");
+  const armOut = document.getElementById("showcase-arm-val");
   if (!canvas || !statusEl) return;
+
+  let manual = false;
+  const syncOutputs = (yaw, arm) => {
+    if (yawOut) yawOut.textContent = `${Math.round(yaw)}°`;
+    if (armOut) armOut.textContent = `${Math.round(arm)}°`;
+  };
+  const onInput = () => {
+    manual = true;
+    syncOutputs(Number(yawInput?.value ?? 0), Number(armInput?.value ?? 0));
+  };
+  yawInput?.addEventListener("input", onInput);
+  armInput?.addEventListener("input", onInput);
 
   try {
     const renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
@@ -87,21 +98,7 @@ async function boot() {
     new ResizeObserver(fit).observe(canvas);
     fit();
 
-    // Load live ONNX Runtime Web Level 0 policy for interactive target tracking
-    let ortInfo = "kinematic preview";
-    try {
-      const ort = await import(ORT_URL);
-      ort.env.wasm.wasmPaths = ORT_DIST;
-      ort.env.wasm.numThreads = 1;
-      const bytes = await fetch("twin/policy.onnx").then((r) => r.arrayBuffer());
-      const session = await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
-      ortInfo = `ONNX Runtime Web (${session.inputNames[0]} -> ${session.outputNames[0]})`;
-      await session.release?.();
-    } catch {
-      // keep kinematic preview if ONNX CDN is blocked
-    }
-
-    statusEl.textContent = `${backend} · Draco glTF · ${ortInfo}`;
+    statusEl.textContent = `${backend} · Draco glTF · kinematic preview`;
 
     const headIdx = joints.findIndex((j) => j.name === "head_yaw_joint");
     const armIdx = joints.findIndex((j) => j.name === "right_shoulder_pitch_joint");
@@ -111,8 +108,9 @@ async function boot() {
     renderer.setAnimationLoop(() => {
       const dt = Math.min(0.05, clock.getDelta());
       t += dt;
-      const targetYaw = yawInput ? Number(yawInput.value) : Math.sin(t * 1.4) * 25;
-      const targetArm = armInput ? Number(armInput.value) : Math.sin(t * 0.9) * 20;
+      const targetYaw = manual ? Number(yawInput?.value ?? 0) : Math.sin(t * 1.1) * 18;
+      const targetArm = manual ? Number(armInput?.value ?? 0) : Math.sin(t * 0.7) * 12;
+      if (!manual) syncOutputs(targetYaw, targetArm);
       if (headIdx >= 0) angles[headIdx] += (targetYaw - angles[headIdx]) * Math.min(1, dt * 8);
       if (armIdx >= 0) angles[armIdx] += (targetArm - angles[armIdx]) * Math.min(1, dt * 8);
       applyPose();

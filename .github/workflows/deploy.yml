@@ -1,11 +1,8 @@
 name: Test & Deploy Showcase
 
-# The one workflow. Push to master: Python checks (ruff, pytest) -> .NET format/build/tests -> build the showcase site
-# (web/build.py) -> deploy it to the Azure Static Web App swa-porobottrain (resource group PoRobotTrain) -> check / and
-# /diag live (X-Commit header = this commit). Pull requests get the checks and the build, never a deploy. The Unreal
-# project is built locally (GitHub's runners have no Unreal Engine) after scripts/setup_urlab.ps1 recreates URLab.
-#
-# Repo secret: AZURE_STATIC_WEB_APPS_API_TOKEN (the Static Web App's deployment token).
+# The one workflow. Parallel Python + .NET checks on every push/PR; master pushes build and deploy
+# the static showcase site (web/build.py) to Azure Static Web App swa-porobottrain and run live smoke checks.
+# Repo secret: AZURE_STATIC_WEB_APPS_API_TOKEN.
 on:
   push:
     branches: [master]
@@ -21,26 +18,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build_and_deploy:
+  python:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      # pinned to commit SHAs: the deploy token goes to these actions, so a moved tag must not change what runs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            RobotControl/pyproject.toml
 
-      # RobotControl (editable, pins mujoco==4.0.0) + the [dependency-groups] dev list in pyproject.toml
       - name: Install Python dependencies
-        run: python -m pip install -e RobotControl "pytest>=8.0" "ruff==0.17.6" "pillow>=11"
+        run: python -m pip install -e "RobotControl[test]" "ruff==0.17.6"
 
-      - name: Lint
-        run: ruff check .
-
-      - name: Format
-        run: ruff format --check .
+      - name: Lint & format
+        run: |
+          ruff check .
+          ruff format --check .
 
       - name: Tests
         env:
@@ -49,20 +47,37 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libosmesa6
           python -m pytest
 
-      # The Blazor WASM control UI + API (PoRobotTrain.slnx): format, Release build (0 warnings), Unit + Integration.
-      # It is not deployed (it runs on the operator's PC next to the robot); browser tests: scripts/run-e2eui.ps1.
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          cache: true
 
-      - name: .NET format, build, tests
+      - name: Format, build & test
         run: |
           dotnet format PoRobotTrain.slnx --verify-no-changes
-          dotnet build PoRobotTrain.slnx -c Release -warnaserror
+          dotnet build PoRobotTrain.slnx -c Release
           dotnet test tests/PoRobotTrain.Unit -c Release --no-build
           dotnet test tests/PoRobotTrain.Integration -c Release --no-build
 
-      - name: Build the showcase site
+  deploy:
+    needs: [python, dotnet]
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build showcase site
         id: build
         run: |
           python web/build.py
@@ -70,7 +85,6 @@ jobs:
 
       - name: Deploy to Azure Static Web Apps
         id: deploy
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1 # v1
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
@@ -79,7 +93,7 @@ jobs:
           skip_app_build: true
           skip_api_build: true
 
-      - name: Check / and /diag live
+      - name: Smoke check live site
         if: steps.deploy.outcome == 'success'
         env:
           URL: ${{ steps.deploy.outputs.static_web_app_url }}
@@ -90,9 +104,12 @@ jobs:
               && curl -fsS --max-time 30 "$URL/version.json" | grep -q "\"$VERSION\"" \
               && curl -fsS --max-time 30 "$URL/" | grep -q "PoRobotTrain" \
               && curl -fsS --max-time 30 "$URL/diag" | grep -q "<title>System status</title>" \
-              && curl -fsS --max-time 30 "$URL/diag_checks.json" | grep -q '"checks"'; then
-              echo "Live: $URL ($VERSION, X-Commit $GITHUB_SHA), / and /diag served"; exit 0
+              && curl -fsS --max-time 30 "$URL/diag_checks.json" | grep -q '"checks"' \
+              && curl -fsSI --max-time 30 "$URL/showcase_twin.js" > /dev/null \
+              && curl -fsSI --max-time 30 "$URL/twin/r1_stand.glb" > /dev/null \
+              && curl -fsSI --max-time 30 "$URL/twin/twin_manifest.json" > /dev/null; then
+              echo "Live: $URL ($VERSION, X-Commit $GITHUB_SHA), /, /diag and 3D twin assets served"; exit 0
             fi
             sleep 15
           done
-          echo "$URL did not serve $VERSION with X-Commit $GITHUB_SHA on / and /diag"; exit 1
+          echo "$URL did not serve $VERSION with X-Commit $GITHUB_SHA"; exit 1

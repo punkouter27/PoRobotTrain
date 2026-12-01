@@ -1,6 +1,6 @@
 @page "/robot-health"
 @implements IAsyncDisposable
-@inject ConsoleApiClient Console
+@inject RobotApiClient Console
 @inject IJSRuntime JS
 @inject UiState Ui
 
@@ -32,7 +32,7 @@
                 <RadzenButton class="@($"po-plain po-chip {(_source == s ? " active" : string.Empty)}")" Click="() => SetSource(s)">@SourceLabel(s)</RadzenButton>
             }
             <RadzenButton class="po-plain po-chip" Click="() => _showDetails = !_showDetails" aria-expanded="@_showDetails">@(_showDetails ? "Hide details" : "Show details")</RadzenButton>
-            <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears after "Check the robot" on Virtual | Real robot.</span>
+            <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears after "Read pose" on Robots.</span>
         </div>
         <div class="po-muted">More checks: <a href="/robustness">Robustness explorer</a> (how the policy copes with changed physics) · <a href="/diag">Browser diagnostics</a> (3D virtual robot, speech, files).</div>
         @if (_healthError is not null)

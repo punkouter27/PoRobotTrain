@@ -10,14 +10,14 @@ that is not validated, and moves no motor itself.
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+from ..utils import SSH_OPTS, load_yaml, sha256_file
 from .head_skills import SKILLS, SKILLS_SUBDIR, skill_status
 from .mirror import ROBOT, ROBOT_DIR
-
-SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 
 
 def push(skill_id: str) -> None:
@@ -25,16 +25,12 @@ def push(skill_id: str) -> None:
     if st["state"] != "ready":
         raise RuntimeError(f"{SKILLS[skill_id].label}: {st['reason']}")
     remote = f"{ROBOT_DIR}/{SKILLS_SUBDIR}/{skill_id}"
-    subprocess.run(["ssh", *SSH_OPTS, ROBOT, f"mkdir -p {remote}"], check=True, timeout=20)
+    subprocess.run(["ssh", *SSH_OPTS, ROBOT, f"mkdir -p {shlex.quote(remote)}"], check=True, timeout=20)
     files = [f"{st['dir']}/policy.onnx", f"{st['dir']}/deploy.yaml"]
     if (Path(st["dir"]) / "policy.json").exists():  # UNITE sidecar (R10): the onnx never travels without it
         files.append(f"{st['dir']}/policy.json")
     subprocess.run(["scp", "-q", *SSH_OPTS, *files, f"{ROBOT}:{remote}/"], check=True, timeout=60)
-    import yaml
-
-    from .head_skills import sha256_file
-
-    version = (yaml.safe_load(open(f"{st['dir']}/deploy.yaml", encoding="utf-8")) or {}).get("version") or 1
+    version = load_yaml(Path(st["dir"]) / "deploy.yaml").get("version") or 1
     print(f"pushed {skill_id} policy to the robot ({remote})", flush=True)
     # parsed by the behaviour service: which version the robot now has (Library: "On the robot: v2")
     print(f"@pushed {skill_id} v{version} {sha256_file(Path(st['dir']) / 'policy.onnx')}", flush=True)

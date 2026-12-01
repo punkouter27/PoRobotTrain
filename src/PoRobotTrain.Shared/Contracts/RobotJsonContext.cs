@@ -86,19 +86,6 @@ namespace PoRobotTrain.Shared.Contracts;
 [JsonSerializable(typeof(ChatRequest))]
 [JsonSerializable(typeof(ChatResponseDto))]
 [JsonSerializable(typeof(SessionRequest))]
-// Part B AI enhancement contracts
-[JsonSerializable(typeof(BanterRequest))]
-[JsonSerializable(typeof(BanterResponse))]
-[JsonSerializable(typeof(CurriculumGenerationRequest))]
-[JsonSerializable(typeof(CurriculumGenerationResponse))]
-[JsonSerializable(typeof(BcDemoUploadRequest))]
-[JsonSerializable(typeof(BcDemoUploadResponse))]
-[JsonSerializable(typeof(SceneCriticRequest))]
-[JsonSerializable(typeof(SceneCriticResponse))]
-[JsonSerializable(typeof(DiagnosticsCopilotRequest))]
-[JsonSerializable(typeof(DiagnosticsCopilotResponse))]
-[JsonSerializable(typeof(RewardAdvisorRequest))]
-[JsonSerializable(typeof(RewardAdvisorResponse))]
 public sealed partial class RobotJsonContext : JsonSerializerContext;
 
 public sealed record EmptyBody;

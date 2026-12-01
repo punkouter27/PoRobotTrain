@@ -34,7 +34,9 @@ def test_checkpoint_format_and_montage(tmp_path):
         save_checkpoint(ac, tmp_path / "checkpoints", it)
     assert [i for i, _ in M.checkpoints(tmp_path)] == [1, 5, 10]
     ac2 = ActorCritic(hs.obs_size(sk), len(sk.powered), hidden=(128, 64))
-    ac2.load_state_dict(torch.load(tmp_path / "checkpoints" / "iter_00005.pt", map_location="cpu"))  # model.pt format
+    ac2.load_state_dict(
+        torch.load(tmp_path / "checkpoints" / "iter_00005.pt", map_location="cpu", weights_only=True)
+    )  # model.pt format
     x = torch.zeros(1, hs.obs_size(sk))
     assert torch.allclose(ac.act_inference(x), ac2.act_inference(x))
     assert (

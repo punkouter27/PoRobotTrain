@@ -1,9 +1,9 @@
-using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using PoRobotTrain.Api.Features.RobotControl;
+using PoRobotTrain.Shared;
 using PoRobotTrain.Shared.Contracts;
 
 namespace PoRobotTrain.Api.Features.Diagnostics;
@@ -23,9 +23,7 @@ public static class DiagEndpoints
             ServiceHealthReport report,
             CancellationToken ct) =>
         {
-            var buildVersion = typeof(DiagEndpoints).Assembly
-                .GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(a => a.Key == "BuildVersion")?.Value ?? "dev";
+            var buildVersion = BuildInfo.GetVersion(typeof(DiagEndpoints).Assembly);
 
             var probe = await report.GetAsync(client, ct);
 

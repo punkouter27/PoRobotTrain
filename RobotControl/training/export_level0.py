@@ -212,7 +212,7 @@ def main():
     args = ap.parse_args()
     env = Level0StandEnv(Level0Config(num_envs=1, seed=0))
     ac = ActorCritic(env.num_obs, env.num_actions)
-    ac.load_state_dict(torch.load(args.checkpoint, map_location="cpu"))
+    ac.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
     export(ac, env, args.out, run_meta(args.iters, "n/a", "n/a", "n/a", "cpu-export"))
     env.close()
 

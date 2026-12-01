@@ -1,5 +1,4 @@
 @page "/skills"
-@page "/step/3"
 @using System.Globalization
 @implements IDisposable
 @inject RobotApiClient Api
@@ -131,7 +130,7 @@
                     <div class="why">@(Ui.Advanced ? s.Reason : WhyPlain(s.State))</div>
                 }
                 <div class="btn-row">
-                    <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open Virtual | Real robot with this skill" : "Train it first")" Click="() => Use(s.Id)">Use</RadzenButton>
+                    <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open Robots with this skill" : "Train it first")" Click="() => Use(s.Id)">Use</RadzenButton>
                     <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle || !s.Trainable)" title="@(s.Trainable ? "Train a UNITE brain for this skill" : s.TrainWhyNot)" Click="() => TrainAsync(s.Id)">
                         @(IsTrainingSkill(s.Id) ? "Training…" : s.State == "untrained" ? "Train" : "Retrain")
                     </RadzenButton>
@@ -170,33 +169,21 @@
     private bool _modalOpen;
     private double _trainBaseline;
     private string? _trainError;
-    private CancellationTokenSource? _cts;
 
 
     private IReadOnlyList<SkillInfoDto> Skills => _status?.Skills is { Count: > 0 } s ? s : Fallback;
 
-    /// <summary>The coded head moves (stand phase: head only; the coded arm motions are not offered).</summary>
-    private static readonly string[] CodedHead = ["neck_turn", "neck_nod"];
-    private IEnumerable<BehaviourInfoDto> Coded => (_status?.Behaviours ?? []).Where(b => b.Kind != "trained" && CodedHead.Contains(b.Id));
+    private IEnumerable<BehaviourInfoDto> Coded => (_status?.Behaviours ?? []).Where(b => b.Kind != "trained" && UiFormat.CodedHeadSkills.Contains(b.Id));
     private bool IsIdle => _online && string.IsNullOrEmpty(_status?.Job);
     private bool Training => string.Equals(_status?.Job, "train", StringComparison.OrdinalIgnoreCase);
     private bool IsTrainingSkill(string id) => Training && (_trainingSkill == id || _trainingSkill == "all");
     private string LastTrainLine => _status?.Lines.LastOrDefault(l => l.StartsWith('[')) ?? string.Empty;
 
-    private static string Deg(double? v) => v is double d ? $"{d.ToString("0.0", Inv)}°" : "—";
-    private static string FmtDur(double s) => s < 60 ? $"{s.ToString("0", Inv)}s" : $"{(int)(s / 60)}m {(int)(s % 60):00}s";
-    private static string Short(string? iso) => string.IsNullOrEmpty(iso) ? "—" : iso.Replace('T', ' ');
-    /// <summary>The service's descriptions start with "Trained: "; every card here is a trained skill.</summary>
-    private static string Plain(string desc) => desc.StartsWith("Trained: ", StringComparison.Ordinal) ? char.ToUpperInvariant(desc[9]) + desc[10..] : desc;
-
-    private static string Accuracy(double? err) => err switch
-    {
-        null => "—",
-        < 1.0 => $"excellent ({err.Value.ToString("0.0", Inv)}°)",
-        < 2.0 => $"good ({err.Value.ToString("0.0", Inv)}°)",
-        < 4.0 => $"fair ({err.Value.ToString("0.0", Inv)}°)",
-        _ => $"poor ({err.Value.ToString("0.0", Inv)}°)",
-    };
+    private static string Deg(double? v) => UiFormat.Deg(v);
+    private static string FmtDur(double s) => UiFormat.Duration(s);
+    private static string Short(string? iso) => UiFormat.ShortDate(iso);
+    private static string Plain(string desc) => UiFormat.Plain(desc);
+    private static string Accuracy(double? err) => UiFormat.Accuracy(err);
 
     private static string StateText(string state) => state switch
     {
@@ -220,45 +207,27 @@
         _ => string.Empty,
     };
 
+    private IDisposable? _pollLease;
+
     protected override async Task OnInitializedAsync()
     {
-        _cts = new CancellationTokenSource();
         Ui.Changed += OnUiChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(700));
         await Ui.InitAsync();
-        await PollOnceAsync();
-        _ = PollLoopAsync(_cts.Token);
+        SyncFromUi();
+        await Ui.RefreshNowAsync();
     }
 
-    private void OnUiChanged() => InvokeAsync(StateHasChanged);
-
-    private async Task PollLoopAsync(CancellationToken ct)
+    private void SyncFromUi()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(700));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-            {
-                await PollOnceAsync();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // page closed
-        }
+        _status = Ui.Status;
+        _online = Ui.Online;
     }
 
-    private async Task PollOnceAsync()
+    private void OnUiChanged()
     {
-        try
-        {
-            _status = await Api.GetStatusAsync(_cts?.Token ?? CancellationToken.None);
-            _online = _status is not null;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            _online = false;
-        }
-        await InvokeAsync(StateHasChanged);
+        SyncFromUi();
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private async Task TrainAsync(string id)
@@ -270,7 +239,7 @@
         _trainError = res.Ok ? null : res.Error ?? "the service refused";
         _toast = null;
         _modalOpen = true;
-        await PollOnceAsync();
+        await Ui.RefreshNowAsync();
     }
 
     /// <summary>Reopen the window for a run in progress (also one started elsewhere, e.g. the Library).</summary>
@@ -290,6 +259,6 @@
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
-        _cts?.Cancel(); // not disposed: a poll still in flight reads _cts.Token after the page closes
+        _pollLease?.Dispose();
     }
 }

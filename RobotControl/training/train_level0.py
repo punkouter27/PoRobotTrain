@@ -40,7 +40,7 @@ def main():
     env = Level0StandEnv(Level0Config(num_envs=args.num_envs, seed=args.seed))
     ac = ActorCritic(env.num_obs, env.num_actions)
     if args.resume:
-        ac.load_state_dict(torch.load(args.resume, map_location="cpu"))
+        ac.load_state_dict(torch.load(args.resume, map_location="cpu", weights_only=True))
     ppo = PPO(ac, device)
     N, T = args.num_envs, args.horizon
     print(f"device={device} envs={N} horizon={T} obs={env.num_obs} act={env.num_actions} threads={env.cfg.nthread}")

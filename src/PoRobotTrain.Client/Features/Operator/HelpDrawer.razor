@@ -1,8 +1,10 @@
 @implements IAsyncDisposable
-@inject ConsoleApiClient Console
+@using Microsoft.AspNetCore.Components.WebAssembly.Hosting
+@inject RobotApiClient Console
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject UiState Ui
+@inject IWebAssemblyHostEnvironment HostEnv
 
 @* Feature #19: the repo's docs/*.md in a drawer, opened on the document for the current page. *@
 <RadzenButton class="po-plain po-nav__link help-btn" Click="ToggleAsync" aria-expanded="@_open" aria-controls="help-drawer" title="Help for this page">? Help</RadzenButton>
@@ -21,7 +23,10 @@
         }
         <div class="help-links">
             <RadzenButton class="po-plain po-chip" Click="TourAsync">Take the 4-step tour</RadzenButton>
-            <a class="po-chip" href="/scalar" target="_blank" rel="noopener">API reference (OpenAPI)</a>
+            @if (HostEnv.IsDevelopment())
+            {
+                <a class="po-chip" href="/scalar" target="_blank" rel="noopener">API reference (OpenAPI)</a>
+            }
         </div>
         <article class="help-md" @ref="_body"></article>
     </aside>
@@ -33,7 +38,6 @@
     {
         [""] = "head_skills",
         ["skills"] = "head_skills",
-        ["mission"] = "head_skills",
         ["walk"] = "level2_walk",
         ["robustness"] = "robustness",
         ["robot-health"] = "robot_connection_guide",

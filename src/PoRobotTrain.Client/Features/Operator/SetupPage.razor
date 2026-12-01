@@ -1,6 +1,6 @@
 @page "/setup"
 @inject IValidator<ConnectionProfileDto> ProfileValidator
-@inject ConsoleApiClient Console
+@inject RobotApiClient Console
 @inject RobotApiClient Api
 @inject UiState Ui
 @implements IDisposable
@@ -19,7 +19,7 @@
                 <span class="po-pill @(_pf.Complete ? "po-pill--ok" : "po-pill--orange")">@(_pf.Complete ? $"✓ COMPLETE · {_pf.ValidForS / 60:0} MIN LEFT" : $"{_pf.Missing.Count} OPEN")</span>
             }
         </div>
-        <p class="po-muted">Needed before anything moves the real robot (step 3 on Virtual | Real robot). Practising on the virtual robot doesn't need it. Each tick lasts 30 minutes.</p>
+        <p class="po-muted">Needed before anything moves the real robot on Robots. Practising on the virtual robot doesn't need it. Each tick lasts 30 minutes.</p>
         @if (_pf is not null)
         {
             <h3 class="diag-sec">You confirm</h3>

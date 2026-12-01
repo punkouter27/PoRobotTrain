@@ -248,18 +248,10 @@
         : "—";
 
     private static string Size(long? bytes) => bytes is long b ? b >= 1024 * 1024 ? $"{b / 1048576.0:0.0} MB" : $"{b / 1024.0:0} KB" : "—";
-    private static string Plain(string d) => d.StartsWith("Trained: ", StringComparison.Ordinal) ? char.ToUpperInvariant(d[9]) + d[10..] : d;
-    private static string Short(string? iso) => string.IsNullOrEmpty(iso) ? "—" : iso.Replace('T', ' ');
+    private static string Plain(string d) => UiFormat.Plain(d);
+    private static string Short(string? iso) => UiFormat.ShortDate(iso);
     private static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
-
-    private static string Accuracy(double? err) => err switch
-    {
-        null => "—",
-        < 1.0 => $"excellent ({err.Value.ToString("0.0", Inv)}°)",
-        < 2.0 => $"good ({err.Value.ToString("0.0", Inv)}°)",
-        < 4.0 => $"fair ({err.Value.ToString("0.0", Inv)}°)",
-        _ => $"poor ({err.Value.ToString("0.0", Inv)}°)",
-    };
+    private static string Accuracy(double? err) => UiFormat.Accuracy(err);
 
     private static string StateText(string state) => state switch
     {

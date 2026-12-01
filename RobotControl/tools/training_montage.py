@@ -64,7 +64,7 @@ def load_policy(skill: hs.HeadSkill, path: Path):
     from ..training.ppo import ActorCritic
 
     ac = ActorCritic(hs.obs_size(skill), len(skill.powered), hidden=(128, 64))
-    ac.load_state_dict(torch.load(path, map_location="cpu"))
+    ac.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     ac.eval()
 
     def pol(obs: np.ndarray) -> np.ndarray:

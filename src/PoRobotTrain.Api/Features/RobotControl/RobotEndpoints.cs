@@ -201,11 +201,21 @@ public static class RobotEndpoints
             var name = ctx.Request.RouteValues["name"]?.ToString() ?? string.Empty;
             path = path.Replace("{name}", Uri.EscapeDataString(name), StringComparison.Ordinal);
         }
+        const int maxForwardBytes = 2 * 1024 * 1024;
         byte[]? body = null;
         if (method != HttpMethod.Get)
         {
             using var ms = new MemoryStream();
-            await ctx.Request.Body.CopyToAsync(ms, ct);
+            var buf = new byte[16 * 1024];
+            int read;
+            while ((read = await ctx.Request.Body.ReadAsync(buf, ct)) > 0)
+            {
+                if (ms.Length + read > maxForwardBytes)
+                {
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buf, 0, read);
+            }
             body = ms.ToArray();
         }
         return await SendAsync(method, path + ctx.Request.QueryString.Value, body, client, ct);

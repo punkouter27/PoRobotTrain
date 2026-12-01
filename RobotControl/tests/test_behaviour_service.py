@@ -196,8 +196,8 @@ def test_web_ui_served_and_sim_preview_option(svc):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     try:
-        html = urllib.request.urlopen(base + "/").read().decode("utf-8")
-        assert "PHYSICAL R1" in html and "26 DOF" in html
+        info = json.load(urllib.request.urlopen(base + "/"))
+        assert info["service"] == "porobottrain-behaviours"
         req = urllib.request.Request(base + "/preview", data=json.dumps(dict(P, target="sim")).encode(), method="POST")
         assert json.load(urllib.request.urlopen(req)) == {"ok": True}
         assert svc.started[-1][1][-2:] == ["--target", "sim"]

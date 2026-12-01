@@ -130,10 +130,9 @@
     /// A skill that just passed is a trained skill, so step 3 counts as done (the 2 s status poll would mark it too).</summary>
     private async Task PlayVirtualAsync()
     {
-        await Ui.MarkStepAsync(3);
         await OnClose.InvokeAsync();
         Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(SkillId)}&play=1");
     }
 
-    private static string FmtDur(double s) => s < 60 ? $"{s.ToString("0", Inv)}s" : $"{(int)(s / 60)}m {(int)(s % 60):00}s";
+    private static string FmtDur(double s) => UiFormat.Duration(s);
 }

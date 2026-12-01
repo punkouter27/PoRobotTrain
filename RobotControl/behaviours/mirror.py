@@ -23,9 +23,9 @@ from typing import Callable, Iterator, List, Optional
 import numpy as np
 
 from ..configs.joint_map import JointMap
+from ..utils import ROBOT_DIR, ROBOT_HOST
 
-ROBOT = "unitree@192.168.123.164"
-ROBOT_DIR = "~/porobot"
+ROBOT = ROBOT_HOST
 
 # Why the last ``--telemetry`` stream gave no data before robot_stream fell back to joint angles only ("" = it worked).
 last_telemetry_error = ""

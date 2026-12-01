@@ -1,6 +1,5 @@
 using FluentValidation;
 using Microsoft.Extensions.Options;
-using PoRobotTrain.Api.Features.Ai;
 using PoRobotTrain.Api.Features.Diagnostics;
 using PoRobotTrain.Api.Features.RobotControl;
 using PoRobotTrain.Shared.Contracts;
@@ -33,10 +32,6 @@ try
 
     builder.Services.Configure<RobotServiceOptions>(
         builder.Configuration.GetSection(RobotServiceOptions.SectionName));
-    builder.Services.Configure<AiServiceOptions>(
-        builder.Configuration.GetSection(AiServiceOptions.SectionName));
-    builder.Services.AddHttpClient("AiServices");
-    builder.Services.AddSingleton<AiEnhancementService>();
 
     builder.Services.AddHttpClient<IRobotControlClient, RobotControlHttpClient>((sp, client) =>
     {
@@ -58,12 +53,6 @@ try
     builder.Services.AddScoped<IValidator<WalkFilterRequest>, WalkFilterRequestValidator>();
     builder.Services.AddScoped<IValidator<VerifySkillRequest>, VerifySkillRequestValidator>();
     builder.Services.AddScoped<IValidator<RejectSkillRequest>, RejectSkillRequestValidator>();
-    builder.Services.AddScoped<IValidator<BanterRequest>, BanterRequestValidator>();
-    builder.Services.AddScoped<IValidator<CurriculumGenerationRequest>, CurriculumGenerationRequestValidator>();
-    builder.Services.AddScoped<IValidator<BcDemoUploadRequest>, BcDemoUploadRequestValidator>();
-    builder.Services.AddScoped<IValidator<SceneCriticRequest>, SceneCriticRequestValidator>();
-    builder.Services.AddScoped<IValidator<DiagnosticsCopilotRequest>, DiagnosticsCopilotRequestValidator>();
-    builder.Services.AddScoped<IValidator<RewardAdvisorRequest>, RewardAdvisorRequestValidator>();
 
     var app = builder.Build();
 
@@ -82,6 +71,20 @@ try
 
     app.Use(async (ctx, next) =>
     {
+        ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        ctx.Response.Headers["X-Frame-Options"] = "DENY";
+        ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+
+        if (ctx.Request.Path.StartsWithSegments("/api/robot"))
+        {
+            var remote = ctx.Connection.RemoteIpAddress;
+            if (remote is not null && !System.Net.IPAddress.IsLoopback(remote))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+        }
+
         if (ctx.Request.Path.StartsWithSegments("/_framework") || ctx.Request.Path.StartsWithSegments("/css") || ctx.Request.Path == "/")
         {
             ctx.Response.Headers.CacheControl = "no-cache, must-revalidate";
@@ -99,7 +102,6 @@ try
 
     app.MapDiagEndpoints();
     app.MapRobotEndpoints();
-    app.MapAiEndpoints();
 
     app.MapStaticAssets();
     app.MapFallbackToFile("index.html");

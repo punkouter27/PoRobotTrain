@@ -91,16 +91,17 @@ def check_bundle(bundle: Path) -> None:
 
 def check_network(iface: Optional[str]) -> Optional[str]:
     from ..interfaces.unitree_interface import detect_robot_iface
+    from ..utils import MOTION_CONTROLLER_IP
 
     found = iface or detect_robot_iface()
     record("PASS" if found else "FAIL", "robot network interface", found or "no interface with a 192.168.123.x address")
     try:
         r = subprocess.run(
-            ["ping", "-c", "2", "-W", "1", "192.168.123.161"], capture_output=True, text=True, timeout=10
+            ["ping", "-c", "2", "-W", "1", MOTION_CONTROLLER_IP], capture_output=True, text=True, timeout=10
         )
         record(
             "PASS" if r.returncode == 0 else "WARN",
-            "ping motion controller 192.168.123.161",
+            f"ping motion controller {MOTION_CONTROLLER_IP}",
             "reachable" if r.returncode == 0 else "no reply (may block ICMP; DDS check below is authoritative)",
         )
     except (OSError, subprocess.SubprocessError) as exc:

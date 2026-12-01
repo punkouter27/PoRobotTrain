@@ -76,7 +76,7 @@ uv pip install --python .venv-train\Scripts\python.exe --no-deps -e RobotControl
 
 ## ONNX policy contract
 
-* Input `obs` float32 `(1, N)`, output `actions` float32 `(1, A)`; observation normalisation is baked into the graph.
+* Legacy Level 0: input `obs` float32 `(1, N)`, output `actions` float32 `(1, A)` with observation normalisation baked into the graph. New UNITE policies use plain-MLP ONNX with no in-graph normalisation (see `AGENTS.md`).
 * `deploy.yaml` beside the model lists joint names (action order), motor slots, default joint positions, kp, kd,
   per-joint action scale, observation term order, commands and passive joints.
 * Target joint position `q* = default + action_scale * action`, clipped to 0.9 of the joint range.
@@ -98,7 +98,7 @@ src/                    Blazor WASM control UI + .NET API; browser 3D twin asset
 docs/                   setup and procedures
 external/               reference clones (unitree_mujoco, unitree_sdk2_python, unitree_rl_mjlab, urlab_bridge) - not committed
 logs/                   training logs, validation reports - not committed
-SCREENSHOTS/            before/after reports for UI changes (<feature>_report.html), made by scripts/screenshots.ps1
+SCREENSHOTS/            local before/after reports for UI changes (<feature>_report.html), made by scripts/screenshots.ps1 (not committed)
 ```
 
 UI changes get a before/after report in [`SCREENSHOTS/`](SCREENSHOTS/):
@@ -149,7 +149,7 @@ and it reclaims them when the client finishes. The follow camera frames the stan
 
 The control UI shows a live three.js / WebGPU twin with limit, error and temperature tints, a Rapier check of
 slider-preview poses, reach clouds and browser-side policy parity on `/diag`. Build its assets with
-`scriptsuild_web_twin.py --compress`; details and the library-by-library map are in `docs/web_twin.md`.
+`scripts/build_web_twin.py --compress`; details and the library-by-library map are in `docs/web_twin.md`.
 
 ## Voice, robustness explorer, walk sandbox
 

@@ -15,7 +15,7 @@ public sealed class ConsoleApiClientTests
             Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
     }
 
-    private static ConsoleApiClient Client(HttpStatusCode code, string body) =>
+    private static RobotApiClient Client(HttpStatusCode code, string body) =>
         new(new HttpClient(new FixedHandler(code, body)) { BaseAddress = new Uri("http://127.0.0.1:5080") });
 
     [Fact]

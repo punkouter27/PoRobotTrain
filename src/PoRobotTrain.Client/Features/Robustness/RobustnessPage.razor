@@ -2,6 +2,7 @@
 @using System.Globalization
 @implements IDisposable
 @inject RobotApiClient Api
+@inject UiState Ui
 @inject IJSRuntime JS
 
 <PageTitle>Robustness explorer — PoRobotTrain</PageTitle>
@@ -236,7 +237,7 @@
     private static string VerdictWord(RobustnessCellDto c) => Verdict(c) switch { "pass" => "pass", "warn" => "warning", _ => "fail" };
     private static string Icon(RobustnessCellDto c) => Verdict(c) switch { "pass" => "✓", "warn" => "!", _ => "✕" };
 
-    private static string Deg(double? v) => v is double d ? $"{d.ToString("0.0", Inv)}°" : "—";
+    private static string Deg(double? v) => UiFormat.Deg(v);
     private static string Acc(double? v) => v is double d ? $"{d.ToString("0", Inv)} rad/s²" : "—";
 
     private static string Level(double v, string unit) => unit switch
@@ -359,42 +360,29 @@
         await JS.InvokeVoidAsync("poScrollIntoView", "rb-detail"); // the detail card sits under the grids
     }
 
+    private IDisposable? _pollLease;
+
     protected override async Task OnInitializedAsync()
     {
         _cts = new CancellationTokenSource();
-        await PollStatusAsync();
+        Ui.Changed += OnUiChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromSeconds(1));
+        await Ui.InitAsync();
+        await Ui.RefreshNowAsync();
+        await SyncStatusAsync();
         await LoadReportAsync();
-        _ = LoopAsync(_cts.Token);
     }
 
-    private async Task LoopAsync(CancellationToken ct)
+    private void OnUiChanged() => _ = InvokeAsync(async () =>
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-            {
-                await PollStatusAsync();
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // page closed
-        }
-    }
+        await SyncStatusAsync();
+        StateHasChanged();
+    });
 
-    private async Task PollStatusAsync()
+    private async Task SyncStatusAsync()
     {
-        try
-        {
-            _status = await Api.GetStatusAsync(_cts?.Token ?? CancellationToken.None);
-            _online = _status is not null;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            _online = false;
-        }
+        _status = Ui.Status;
+        _online = Ui.Online;
         var job = _status?.Job;
         if (string.Equals(_lastJob, "robustness", StringComparison.OrdinalIgnoreCase) && !Sweeping)
         {
@@ -423,11 +411,14 @@
     {
         var res = await Api.RunRobustnessAsync(quick);
         _toast = res.Ok ? $"Started a {(quick ? "quick" : "full")} sweep. The report refreshes when it finishes." : $"Could not start: {res.Error}";
-        await PollStatusAsync();
+        await Ui.RefreshNowAsync();
+        await SyncStatusAsync();
     }
 
     public void Dispose()
     {
-        _cts?.Cancel(); // not disposed: a poll still in flight reads _cts.Token after the page closes
+        Ui.Changed -= OnUiChanged;
+        _pollLease?.Dispose();
+        _cts?.Cancel();
     }
 }

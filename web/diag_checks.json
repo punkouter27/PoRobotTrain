@@ -1,10 +1,11 @@
 {
-  "_doc": "The /diag check list. web/build.py validates it, expands each file list (with the byte sizes it wrote) and publishes it as dist/diag_checks.json; diag.js probes every entry live from the browser. This static site calls no external API (the robot and the behaviour service are on the local network, never reached from here), so the checks cover the deployed bundle.",
+  "_doc": "The /diag check list. web/build.py validates it, expands each file list (with the byte sizes it wrote) and publishes it as dist/diag_checks.json; diag.js probes every entry live from the browser.",
   "checks": [
     {"name": "page", "group": "api", "kind": "files", "label": "Showcase page", "purpose": "The home page and its stylesheet are served", "files": ["/index.html", "/style.css"]},
     {"name": "status-page", "group": "api", "kind": "files", "label": "Status page", "purpose": "This page and its probe script are served", "files": ["/diag.html", "/diag.js"]},
     {"name": "version", "group": "api", "kind": "version", "label": "Build version", "purpose": "version.json carries the same stamp as this page (no stale or mixed deploy)", "path": "/version.json"},
+    {"name": "twin", "group": "data", "kind": "files", "label": "3D twin assets", "purpose": "Interactive 3D script, Draco glTF model and joint manifest are served", "files": ["/showcase_twin.js", "/twin/r1_stand.glb", "/twin/twin_manifest.json"]},
     {"name": "screenshots", "group": "data", "kind": "files", "label": "Screenshots", "purpose": "Every screenshot on the home page is served and decodes", "files": "@screenshots"},
-    {"name": "external", "group": "service", "kind": "none", "label": "External services", "purpose": "APIs, databases or model files this site calls", "detail": "None: the showcase is static. The robot, its behaviour service and the twin run on the local network and are never called from this site"}
+    {"name": "external", "group": "service", "kind": "none", "label": "External services", "purpose": "APIs, databases or CDN libraries this site uses", "detail": "No backend APIs: the robot and behaviour service run on the local network only. Three.js and Draco are loaded from cdn.jsdelivr.net"}
   ]
 }

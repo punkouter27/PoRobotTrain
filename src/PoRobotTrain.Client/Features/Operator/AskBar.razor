@@ -1,4 +1,4 @@
-@inject ConsoleApiClient Console
+@inject RobotApiClient Console
 @inject UiState Ui
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -28,7 +28,7 @@
                     <RadzenButton class="po-plain po-chip active" Click="() => PoseAsync(r.Pose)">Preview on virtual robot</RadzenButton>
                     break;
                 case "behaviour" when r.Id is not null && !r.Blocked:
-                    <a class="po-chip active" href="@($"/?behaviour={Uri.EscapeDataString(r.Id)}&amp={r.Amplitude ?? 10:0}")">Open on Virtual | Real robot</a>
+                    <a class="po-chip active" href="@($"/?behaviour={Uri.EscapeDataString(r.Id)}&amp={r.Amplitude ?? 10:0}")">Open on Robots</a>
                     break;
                 case "joint" when r.Joint is not null:
                     <a class="po-chip active" href="@($"/?joint={Uri.EscapeDataString(r.Joint)}")">Show the slider</a>

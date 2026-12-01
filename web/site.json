@@ -1,5 +1,5 @@
 {
-  "_doc": "Showcase content. web/build.py turns this into dist/index.html; screenshots are copied from SCREENSHOTS/ at build time.",
+  "_doc": "Showcase content. web/build.py turns this into dist/index.html; screenshots are copied from web/assets/ at build time.",
   "title": "PoRobotTrain",
   "tagline": "A Unitree R1 humanoid digital twin: train in MuJoCo, rehearse in Unreal Engine 5, run the same policy on the real robot.",
   "repo": "https://github.com/punkouter27/PoRobotTrain",
@@ -14,9 +14,9 @@
     ["Safety", "Stand-mounted Level 0, virtual run first, emergency stop on the remote"]
   ],
   "screenshots": [
-    {"src": "SCREENSHOTS/behaviour_panel_head_readout.png", "caption": "Head turn on the virtual robot, with the live head readout"},
-    {"src": "SCREENSHOTS/behaviour_panel_before.png", "caption": "The behaviour panel before a run: real robot locked"},
-    {"src": "SCREENSHOTS/behaviour_panel_after_done.png", "caption": "After the virtual run: steps checked off"}
+    {"src": "web/assets/behaviour_panel_head_readout.png", "caption": "Head turn on the virtual robot, with the live head readout"},
+    {"src": "web/assets/behaviour_panel_before.png", "caption": "The behaviour panel before a run: real robot locked"},
+    {"src": "web/assets/behaviour_panel_after_done.png", "caption": "After the virtual run: steps checked off"}
   ],
   "extra_files": []
 }
