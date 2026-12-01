@@ -44,7 +44,7 @@ def test_paths_are_refused(name, tmp_path):
 
 
 def test_service_gap_and_runs():
-    svc = S.Service(mirror_enabled=False)
+    svc = S.Service()
     assert svc.runs()["ok"]
     res = svc.gap({"a": "../pyproject.toml", "b": "x.csv"})
     assert not res["ok"] and res["_code"] == 400

@@ -1,7 +1,6 @@
 """Transports for behaviours. Each one powers ONLY the behaviour's ``powered`` joints.
 
     sim    headless MuJoCo stand scene (this PC)
-    urlab  Unreal Engine twin through URLab (MuJoCo inside Unreal), Python steps physics in direct mode
     real   R1 low-level DDS commands (on the robot's Jetson)
 
 Common API: ``read() -> (q, dq, age_s)`` as arrays in joint-map order, ``command(targets: {joint: rad})``,
@@ -14,13 +13,6 @@ What happens to the joints the behaviour does not power:
          creeps; those are locked where they settle. A second head-off copy of the scene is stepped
          alongside and ``read`` reports other joints as start + (with - without), i.e. only motion CAUSED by
          the behaviour.
-  urlab  held at the pose they had when the run started (PD with joint-map gains). This stands in for the
-         real geared joints holding still; it is a visual twin of the motion, not a test of the reaction
-         torques. The real robot run checks those with the other-joint abort.
-         The twin's MJCF gives the legs no stiffness (kp 0, built for the upper-body Level 0 policy), so after
-         the home reset they hang and keep creeping (knee ~11 deg in 2 s, ankles ~0.7 deg/s after that). The
-         backend lets the twin settle for SETTLE_S before taking the start pose, and joints the twin cannot
-         hold (model kp 0) are left out of the other-joint check on this target only.
 """
 
 from __future__ import annotations
@@ -245,81 +237,6 @@ class SimBackend(_Base):
             self.mj.mj_step(self.m, self.d)
             self.mj.mj_step(self.m, self.d_ref)
             self.t += self.dt
-
-
-# ----------------------------------------------------------------------------- Unreal (URLab)
-class URLabBackend(_Base):
-    """Drives the Unreal twin through ``URLabInterface`` (direct mode: Python steps the physics, 50 Hz)."""
-
-    rate_hz = 50.0
-    SETTLE_S = 2.0
-
-    def __init__(
-        self,
-        jm: JointMap,
-        powered: Sequence[str],
-        address: str = "tcp://localhost",
-        realtime: bool = True,
-        start_q: Optional[Dict[str, float]] = None,
-    ):
-        super().__init__(jm, powered)
-        from ..interfaces.urlab_interface import URLabInterface
-
-        head_only = set(self.powered) <= {"head_yaw_joint", "head_pitch_joint"}
-        self.itf = URLabInterface(
-            jm,
-            address=address,
-            step_mode="direct",
-            policy_dt=1.0 / self.rate_hz,
-            reset_on_connect=not head_only and start_q is None,
-        )
-        self.itf.connect()
-        self.realtime = realtime
-        self.kp = jm.kp.copy()
-        self.kd = jm.kd.copy()
-        self.hold = self.itf.get_low_state().q.copy()
-        if start_q:
-            for n, v in start_q.items():
-                self.hold[jm.index_of(n)] = float(v)
-        for _ in range(int(self.SETTLE_S * self.rate_hz)):  # let the limp legs hang and align upper body to start_q
-            self.itf.send_low_cmd(self.hold, self.kp, self.kd)
-            self.itf.tick()
-        self.hold = self.itf.get_low_state().q.copy()
-        model_kp = self.itf.model_kp()
-        if model_kp is not None:
-            self.unchecked = [n for i, n in enumerate(jm.names) if model_kp[i] <= 0.0 and n not in self.powered]
-        print(f"[urlab] connected; powered: {self.powered}; every other joint held at its start pose")
-        if self.unchecked:
-            print(
-                f"[urlab] twin has no stiffness on {len(self.unchecked)} joints ({', '.join(self.unchecked)}): "
-                f"they hang freely here and are not part of the other-joint check on the twin"
-            )
-
-    def read(self):
-        s = self.itf.get_low_state()
-        return s.q, s.dq, 0.0
-
-    def telemetry(self) -> dict:
-        s = self.itf.get_low_state()
-        rpy = quat_to_rpy(s.imu_quat)
-        return {"imu_rpy_deg": [round(math.degrees(float(x)), 1) for x in rpy]}
-
-    def command(self, targets: Dict[str, float]) -> None:
-        q = self.hold.copy()
-        for n, v in targets.items():
-            q[self.jm.index_of(n)] = v
-        self.itf.send_low_cmd(q, self.kp, self.kd)
-
-    def advance(self, until_t: float) -> None:
-        self.itf.tick()
-
-    def release(self) -> None:
-        # end in the same held pose; the in-engine policy reclaims the actuators when the client disconnects
-        self.itf.send_low_cmd(self.itf.get_low_state().q, self.kp, self.kd)
-        self.itf.tick()
-
-    def close(self) -> None:
-        self.itf.close()
 
 
 # ----------------------------------------------------------------------------- real robot

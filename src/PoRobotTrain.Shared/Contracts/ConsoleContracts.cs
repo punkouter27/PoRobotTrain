@@ -4,8 +4,7 @@ using System.Text.Json.Serialization;
 namespace PoRobotTrain.Shared.Contracts;
 
 // Operator console (docs/service_api.md sections 4-7). Field names follow the Python behaviour service
-// (snake_case). The .NET API forwards these paths unchanged under /api/robot/...; the Blazor UI and the
-// Unreal panel implement the same features against the same endpoints.
+// (snake_case). The .NET API forwards these paths unchanged under /api/robot/....
 
 // ------------------------------------------------------------------------------------------------ status extras
 

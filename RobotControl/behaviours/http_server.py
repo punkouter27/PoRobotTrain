@@ -145,9 +145,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                 self._reply(skill_detail((qs.get("id") or [""])[0], int(ver) if ver and ver.isdigit() else None))
             elif self.path.startswith("/skills"):
                 self._send(200, svc.skills())
-            elif self.path.startswith("/lab/poll"):
-                seen = (parse_qs(urlparse(self.path).query).get("seen") or ["0"])[0]
-                self._send(200, svc.lab_poll(int(seen) if seen.isdigit() else 0))
             elif self.path.startswith("/walk/state"):
                 self._send(200, svc.walk_state())
             elif self.path.startswith("/robot_view.png"):
@@ -203,8 +200,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                     return self._reply(svc.skill_duel(body))
                 if self.path == "/gap":
                     return self._reply(svc.gap(body))
-                if self.path == "/lab/play":
-                    return self._reply(svc.lab_play(body))
                 if self.path.startswith("/walk/"):
                     return self._reply(svc.walk_post(self.path[len("/walk/") :], body))
                 if self.path == "/monitor":
@@ -224,7 +219,7 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                 p = parse_params(body)
                 svc.console.limits.check_params(p)
                 if self.path == "/preview":
-                    return self._send(200, svc.preview(p, target=str(body.get("target", "urlab"))))
+                    return self._send(200, svc.preview(p, target=str(body.get("target", "sim"))))
                 if self.path == "/check":
                     return self._send(200, svc.check(p, practice=bool(body.get("practice", False))))
                 if self.path == "/run":

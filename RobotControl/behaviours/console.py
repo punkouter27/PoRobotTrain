@@ -5,7 +5,7 @@
 
 Safety contract:
   * read-only features (health, events, history, power, IMU, camera, versions, network, docs, chat) never command;
-  * motion playback, poses and modes run on the simulated stand twin (optionally mirrored onto Unreal); a request
+  * motion playback, poses and modes run on the simulated stand twin; a request
     with target "real" is refused, because these power several joints at once;
   * the pre-flight checklist and session limits only add restrictions to the existing robot gates;
   * E-STOP stops every job, the walk sandbox and the simulation player (the remote's L2+B stays the real e-stop).
@@ -29,7 +29,7 @@ from .motions import MODES, MotionLibrary, Recorder, SimPlayer, validate_clip
 from .telemetry_log import TEMP_WARN_C, EventLog, TelemetryHistory, scan_telemetry
 
 USER_DATA_DIR = PACKAGE_DIR / "user_data"  # git-ignored: the operator's motions, profiles and offsets
-PLAY_TARGETS = ("sim", "urlab", "practice")
+PLAY_TARGETS = ("sim", "practice")
 # service jobs that talk to the physical R1 (unless started as a practice run); the red STOP acts only on these
 REAL_JOBS = ("check", "run", "move_real", "monitor", "snapshot")
 REMOTE_NOTE = "the remote (L2 + B, hold 5 s) stays the hardware emergency stop"
@@ -60,7 +60,7 @@ class Console:
         self.limits = ops.SessionLimits()
         self.library = MotionLibrary(self.jm, PACKAGE_DIR / "motions", data / "motions", CONFIGS_DIR / "poses.json")
         self.recorder = Recorder(self.jm)
-        self.player = SimPlayer(self.jm, svc.calibration, self._publish, svc.log, mirror_factory=self._mirror_factory)
+        self.player = SimPlayer(self.jm, svc.calibration, self._publish, svc.log)
         self.offsets = ops.ZeroOffsets(self.jm, data / "joint_zero_offsets.json",
                                        getattr(svc.calibration, "zero_offset_rad", None))  # fmt: skip
         self.profiles = ops.ConnectionProfiles(data / "connection_profiles.json")
@@ -93,13 +93,6 @@ class Console:
 
     def _publish(self, who: str, pkt: dict, job: str) -> None:
         self.svc.update_telemetry(who, pkt, source=job)
-
-    def _mirror_factory(self):
-        if not self.svc.mirror_enabled:
-            raise RuntimeError("mirror disabled (--no-mirror)")
-        from .mirror import UnrealMirror
-
-        return UnrealMirror(self.jm, self.svc.address)
 
     # ------------------------------------------------------------------ helpers
     def _latest(self, who: Optional[str] = None) -> tuple[Optional[str], dict]:
@@ -155,7 +148,6 @@ class Console:
     # ------------------------------------------------------------------ health (#1), versions (#6)
     def health(self) -> dict:
         svc = self.svc
-        urlab_host, urlab_port = ops._host_port(svc.address, 5555)
         robot_host = ROBOT.split("@", 1)[-1]
         _, real = self._latest("real")
         live = bool(real) and time.time() - real.get("at", 0) < 5.0
@@ -164,7 +156,6 @@ class Console:
         probes = [
             ("Services", "Behaviour service", False,
              lambda: (True, f"up {int(time.time() - self.started_at)} s, v{ops.SERVICE_VERSION}")),
-            ("Services", "Unreal twin (URLab)", True, lambda: ops.tcp_probe(urlab_host, urlab_port, 0.3)[::2]),
             ("Services", f"Robot SSH ({robot_host}:22)", True, lambda: ops.tcp_probe(robot_host, 22, 0.5)[::2]),
             ("Services", "Robot state stream", True,
              lambda: (live, "streaming" if live else "no live robot state (Monitor or Snapshot reads it)")),
@@ -343,7 +334,7 @@ class Console:
             return busy
         who = "practice" if target == "practice" else "virtual"
         self.player.start("mode", self._start_q_deg(who), who, "mode", mode=mode, joints=joints,
-                          mirror=target == "urlab", max_s=float(body.get("max_s", 120.0)), on_done=self._done("mode"))  # fmt: skip
+                          max_s=float(body.get("max_s", 120.0)), on_done=self._done("mode"))  # fmt: skip
         self.events.record("info", "mode", f"{mode} on {target}: {', '.join(joints) or 'all joints limp'}")
         return {"ok": True, "mode": mode, "target": target, "joints": joints}
 
@@ -359,7 +350,7 @@ class Console:
         if busy:
             return busy
         who = "practice" if target == "practice" else "virtual"
-        self.player.start("clip", self._start_q_deg(who), who, job, clip=clip, mirror=target == "urlab", loop=loop,
+        self.player.start("clip", self._start_q_deg(who), who, job, clip=clip, loop=loop,
                           time_scale=self.limits.values["motion_speed_scale"], on_done=self._done(job))  # fmt: skip
         self.svc.log(f"{job}: {clip.get('name')} on {target}{' (loop)' if loop else ''}")
         return {"ok": True, "name": clip.get("name"), "target": target, "duration_s": v["duration_s"], "loop": loop}

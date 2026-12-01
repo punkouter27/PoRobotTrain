@@ -29,13 +29,13 @@ side, with the real robot's live joint positions mirrored on screen. The owner w
 | Training | short (minutes) | long (hours), across the full range of real-world conditions |
 | Can leave the stand | never | yes, after it is stand-proven |
 | Runs in other UNITE apps | no (marked not portable) | yes (marked portable) |
-| Plays in the 3D scene player | yes, on the stand model | yes, in any environment |
+| Plays in the web 3D viewer | yes, on the stand model | yes, in any environment |
 
 A behaviour's kind is fixed when it is created and shown everywhere it appears. A stand behaviour cannot be relabelled
 as a world behaviour; it has to be retrained as one.
 
-A separate **3D scene player** (the Unreal app) plays the same behaviours on a high-fidelity rigged R1 in different
-environments (flat ground, bumpy ground and so on), for showing and exploring them. It never touches the real robot.
+The web app's **3D viewer** (three.js on WebGPU) plays the same ONNX behaviours on the R1 model, for showing and
+exploring them. It never touches the real robot.
 
 **Value.** Safety first: nothing reaches the real robot unless it has passed on the virtual robot, on the real robot on
 its stand, and the owner's own check. It also teaches: anyone can see what a behaviour does in simulation and in real

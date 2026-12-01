@@ -13,7 +13,7 @@ The guide has three parts: **1. Coding standard** (project contracts, the .NET c
 
 ### Project contracts
 
-- Keep training, MuJoCo simulation, Unreal / URLab, and hardware interfaces
+- Keep training, MuJoCo simulation, the browser 3D viewer, and hardware interfaces
   aligned with the same model, timing, joint map, and ONNX deployment contract.
   Do not silently reorder or reinterpret observations, actions, or motor slots.
 - The interface shape and hashes are pinned in `contracts.lock.json` (re-pin with
@@ -33,7 +33,7 @@ anywhere else, and all four are enforced, not documented:
   (`clip(default + a*action_scale, soft_lo, hi)`). Roles this creature lacks are zero-filled and
   PD-held at nominal. Get the numbers from `RobotControl/configs/contract.py`, never from a literal.
 - **The observation is shared data, the builder is not.** `PoPunkouterSoftware/docs/unite/tools/role_obs.py` writes
-  `golden_role_obs.npz` (100 states per creature). Any runtime that builds the 131 floats — C++ twin,
+  `golden_role_obs.npz` (100 states per creature). Any runtime that builds the 131 floats — Python runner,
   web twin, a Unity plugin — must reproduce that golden to 1e-5. Two implementations agreeing is
   evidence; one library imported from two places is not.
 - **No normalisation inside the exported graph** (R9). Normalisation belongs in the runtime and is
@@ -62,13 +62,11 @@ its sidecar match), so flip it when the next policy is retrained, knowing it wil
 Level 0 / head-skill exports by design. Never hand-write an interface constant, reorder an
 observation to make an old brain load, or invent a creature contract: stop and report instead.
 
-- MuJoCo / URLab owns simulated physics; Unreal Chaos must not simulate the
-  robot. Preserve the documented 5 ms physics step and 50 Hz policy rate.
+- Headless MuJoCo (Python) is the only simulated physics; no viewer simulates the robot. Preserve the
+  documented 5 ms physics step and 50 Hz policy rate.
 - Keep the Level 0 scope bounded to the stand-mounted upper-body policy and
   its documented safety checks. Do not start a real-robot session or change
   hardware safety behavior unless explicitly requested.
-- Treat `docs/ue5_setup.md` as historical UE 5.7 scaffold guidance. The current UE 5.8
-  project and verified runtime reference are documented in `README.md` and `docs/step5_runtime.md`.
 - Keep generated models, policies, and external reference checkouts in their
   documented locations. Do not replace or promote a policy without its
   validation gate.
@@ -79,18 +77,14 @@ observation to make an old brain load, or invent a creature contract: stop and r
 - Operator console (`RobotControl/behaviours/console.py`, `docs/service_api.md` sections 4-7): poses, motions and
   modes power several joints, so they stay simulation-only (the service refuses target `real`); the pre-flight
   checklist and session limits may only add restrictions; zero offsets are stored, never applied to a controller.
-- Two clients, two jobs (no feature parity; `docs/scenario_lab.md`):
-  | Web app (Blazor, `src/`) | Unreal app (`UnrealProject/`) |
-  |---|---|
-  | Debug and train with the R1 on its stand: train + validate skills, skill library, every real-robot path (preview, read-only check, pre-flight, confirm, mirror), health, setup, logs, assistant, robustness, walk page | Scenario lab, simulation only: hatch the web app's validated head skills in-engine (`UR1SkillBrainComponent`, NNE), look-at target, head camera, timeline, disturbances; Walk (sim) tab |
-  The web app is a five-step flow (1 Check, 2 Coded moves, 3 Train, 4 Virtual robot, 5 Real robot; a step opens when
-  the previous one is done) plus the Library (every trained skill and session). The service endpoints in
-  `docs/service_api.md` are implemented by the web app. Unreal never connects to the physical robot and never trains;
-  it calls the service only for the walk sandbox and the Library's play requests (`/lab/poll`), loads a skill only when its `deploy.json`
-  validation passed and the SHA-256 matches the ONNX, and lets go of the actuators while a Python client drives URLab.
+- One client: the Blazor web app (`src/`) debugs and trains with the R1 on its stand (train + validate skills, skill
+  library, every real-robot path (preview, read-only check, pre-flight, confirm, mirror), health, setup, logs,
+  assistant, robustness, walk page) and is the one place to view and play back UNITE ONNX behaviours, in its WebGPU
+  three.js 3D viewer. The web app is a five-step flow (1 Check, 2 Coded moves, 3 Train, 4 Virtual robot, 5 Real
+  robot; a step opens when the previous one is done) plus the Library (every trained skill and session). The service
+  endpoints in `docs/service_api.md` are implemented by the web app. The public showcase (`web/`) is a static site.
 - Reward penalty weights (torque², joint angular velocity², action rate, foot slip) and the curriculum
-  thresholds live in `RobotControl/configs/reward_config.json`; `Level0Config` reads them and the Unreal
-  DataAsset mirrors them (a pytest checks parity). Level 0 hangs on a stand, so `foot_slip` is inactive there.
+  thresholds live in `RobotControl/configs/reward_config.json`; `Level0Config` reads them. Level 0 hangs on a stand, so `foot_slip` is inactive there.
   The shipped Level 0 policy predates the file; changing a weight does not retrain it. Each weighted penalty is also
   logged on its own (`pen_torque_sq`, `pen_joint_ang_vel_sq`, `pen_action_rate_sq`, `pen_foot_slip` in the env's step
   info and a `penalties |` line in the trainers' console log; `level0_env.penalty_terms`, tested in `test_reward_config.py`).
@@ -100,12 +94,10 @@ observation to make an old brain load, or invent a creature contract: stop and r
 - Preserve existing local work. Do not commit, push, or deploy unless explicitly
   requested.
 - Checks before a push: `ruff check .`, `ruff format --check .`, `pytest` (repo root; collects
-  `RobotControl/tests`), the `R1TwinEditor` build, and `python web/build.py`. Run the smallest relevant
+  `RobotControl/tests`), and `python web/build.py`. Run the smallest relevant
   validation scripts for changed code.
-  Report skipped Unreal, device, and hardware gates explicitly; the mock bridge
-  is not evidence that URLab drives the robot.
-- For UI changes, retain the Unreal lab's five HUD anchors (Brain, Target, Disturb, STOP, Details;
-  `R1BehaviourPanel.h`) and document before/after screenshots and an HTML report under `SCREENSHOTS/`.
+  Report skipped device and hardware gates explicitly; the mock bridge is not evidence that the robot is driven.
+- For UI changes, document before/after screenshots and an HTML report under `SCREENSHOTS/`.
 - Radzen is the only component library (`Radzen.Blazor` pinned in `Directory.Packages.props`; owner decision, Radzen
   wins). Buttons are `RadzenButton class="po-plain ..."`: Radzen's theme sits in a low CSS layer (`app.css`
   `@layer radzen, po-reset`), `po-plain` drops the theme look, so the app's `po-chip` / `po-btn` styling stays. Inputs
@@ -136,8 +128,6 @@ observation to make an old brain load, or invent a creature contract: stop and r
   the .NET checks (format, Release build with 0 warnings, Unit, Integration), builds the showcase site
   (`web/build.py`), deploys it to the Azure Static Web App `swa-porobottrain` (resource group `PoRobotTrain`, secret
   `AZURE_STATIC_WEB_APPS_API_TOKEN`) and checks `/`, `/diag` and the `X-Commit` header (= the pushed commit) live.
-- The Unreal twin is built and tested locally (GitHub's runners have no Unreal Engine). URLab is not tracked:
-  `scripts/setup_urlab.ps1` recreates it (pinned upstream commit + MuJoCo 4.0.0 + `scripts/patches/`).
 - **Hosting:** Azure Static Web App `swa-porobottrain` (RG `PoRobotTrain`), Free tier; the control UI is not hosted. Never
   run test suites against the live site; live checks = at most 6 page loads + /diag + X-Commit.
 
@@ -147,27 +137,19 @@ observation to make an old brain load, or invent a creature contract: stop and r
 |---|---|---|---|
 | No Entra sign-in on the localhost robot console (it holds the software E-STOP and may run offline) — proposed 2026-11-22, awaiting owner decision | Profile A asks for Microsoft Entra | — | add Entra sign-in if the owner decides so |
 | Red STOP moved from the header (every page) to the top of the real-robot column on the Robots page; `/estop` stops only real-robot jobs and reports `robot: confirmed/unconfirmed` | owner decision 2026-11-30 (`docs/prd.md` B1-B3): the STOP means the physical robot; simulation has its own Stop | 2026-11-30 (local, uncommitted) | put `<EstopButton />` back in `MainLayout` and restore the old `Console.estop` |
-| URLab gitlink from owner commit `f03c5e7` replaced by `scripts/setup_urlab.ps1` (same pinned upstream + patches, MuJoCo 4.0.0); folder git-ignored | the gitlink pointed at a local-only commit, so fresh clones could not build; v3 forbids submodules | `9dc0eb7` 2026-11-22 (local) | revert `9dc0eb7`'s `.gitignore`/index change for a true vendored copy |
 | Radzen exceptions: read-only `<table class="diag-table">` / `lib-table` tables; the twin and joint-history `<canvas>` and SVG charts are drawings | allowed kinds (Profile A) | `03ff3b2` 2026-11-22 (local) | — |
 | /diag (control UI and showcase): capabilities off on purpose (WebGPU, speech recognition; the showcase's switched-off row) show a grey **Off**, not counted | not faults | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | — |
 | Control UI: version stamp in the footer after the content; showcase: sticky 20 px footer on desktop, static on phones | a fixed stamp covered content on phones | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | `git revert` the stamp part |
-| `bRunLevel0PolicyOnPlay=False` kept: on a normal Play the overlay shows reward/latency as n/a | owner decision 2026-11-15 | — | set it to True |
 | The Blazor control UI is not deployed (local operator console); only `web/` is | it drives the robot | — | — |
-
-### Unreal content layout
-
-`/Game/Project/{Agents,DataAssets,Environments,RL_Policies}` (the R1 MuJoCo import, the reward + showcase DataAssets
-selected in `DefaultGame.ini`, the R1_Stand level, the NNE policy). Core and UI are C++ (`Source/R1Twin`), so those
-folders hold no assets. Move or rename content only in the editor (AssetTools rename + fix up redirectors), never on
-disk. The overlay's "Benchmark sim speed" button steps a private copy of the MuJoCo scene for 1 s and reports
-steps/s; the robot and the live simulation are untouched.
 
 ### Po Game Standard (Unity / Unreal RL games)
 
-This repo is one of several independent Po games. It follows the conventions below, but it owns every file:
+This repo is one of several independent Po games. Since 2026-11-30 it has no game-engine client (the Unreal client
+was removed); the engine-specific lines below apply to the other Po games, and here the page, version and /diag rules
+apply to `web/` and the Blazor console. It owns every file:
 nothing is generated from, synced with, or required to stay identical to another repository (no "same file in
 every game" headers, no sync scripts that copy into other repos). Third-party code it needs (ML-Agents, MuJoCo
-plugins, URLab) is vendored INSIDE this repo at a pinned version. Azure resources may be shared through `PoShared`.
+plugins) is vendored INSIDE this repo at a pinned version. Azure resources may be shared through `PoShared`.
 
 #### Repo skeleton
 ```
@@ -234,21 +216,19 @@ every publish. Tests never write into tracked files.
 ## 2. Concurrent work
 
 - Preserve existing local work. Do not commit, push, or deploy unless explicitly requested.
-- One Unreal editor or headless browser at a time on this PC; close the editor when done. Editor Python only with
-  Play stopped (URLab crash, `docs/step5_runtime.md`).
+- One headless browser at a time on this PC.
 - `scripts/run-e2eui.ps1` owns ports 5080 (published app) and 8765 (behaviour service, only if nothing answers there);
   stop your own app / service first. It stops everything it started.
-- Report skipped Unreal, device, and hardware gates explicitly; the mock bridge is not evidence that URLab drives
-  the robot. Never start a real-robot session from tests.
-- For UI changes, retain the five HUD anchors and document before/after screenshots and an HTML report under
-  `SCREENSHOTS/`.
+- Report skipped device and hardware gates explicitly; the mock bridge is not evidence that the robot is driven.
+  Never start a real-robot session from tests.
+- For UI changes, document before/after screenshots and an HTML report under `SCREENSHOTS/`.
 
 ## 3. Verify the repo (exact commands)
 
-The sequence below verifies the repo; for the non-Unreal part in one line:
+The sequence below verifies the repo; in one line:
 `.venv\Scripts\python.exe -m ruff check . && .venv\Scripts\python.exe -m pytest && dotnet build PoRobotTrain.slnx -c Release && dotnet test tests\PoRobotTrain.Unit -c Release --no-build && dotnet test tests\PoRobotTrain.Integration -c Release --no-build && powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1`.
 Last full run (2026-11-23): pytest 243 passed / 1 skipped (the montage test needs torch); Release build 0 warnings;
-Unit 88/88; Integration 31/31; E2EUI 36/36 (3 runs in a row); R1TwinEditor build succeeded; Unreal automation 2/2.
+Unit 88/88; Integration 31/31; E2EUI 36/36 (3 runs in a row). That run predates the Unreal client's removal (2026-11-30).
 Pillow is a dev dependency (training montage, synthetic camera and their tests): `uv pip install --python .venv\Scripts\python.exe pillow`.
 
 ```powershell
@@ -263,21 +243,12 @@ dotnet build PoRobotTrain.slnx -c Release            # 0 warnings (TreatWarnings
 dotnet test tests\PoRobotTrain.Unit -c Release --no-build
 dotnet test tests\PoRobotTrain.Integration -c Release --no-build
 powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1   # browser tier on the trimmed Release publish
-# Unreal: URLab once per clone, then the editor target
-powershell -ExecutionPolicy Bypass -File scripts\setup_urlab.ps1
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" R1TwinEditor Win64 Development "-Project=$PWD\UnrealProject\R1Twin.uproject" -WaitMutex -MaxParallelActions=6
-# Unreal automation tests (R1Twin.*; they render: never add -nullrhi). Editor closed first.
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\UnrealProject\R1Twin.uproject" -ExecCmds="Automation RunTests R1Twin; Quit" -unattended -nopause -NoSound -ReportExportPath="$env:TEMP\r1auto"
-# Unreal runtime check: overlay + benchmark + demo mode screenshots (also -ResX=450 -ResY=800), docs/showcase.md.
-# Add -ini:Game:[/Script/R1Twin.R1TwinGameMode]:bRunLevel0PolicyOnPlay=True to see the Level 0 policy run (sim only;
-# the log then has "R1Policy step" / "R1Policy perf" lines and the overlay shows reward and latency).
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" UnrealProject\R1Twin.uproject -game -windowed -ResX=1600 -ResY=900 -ForceRes -ShowcaseCapture=$env:TEMP\r1cap -ShowcaseTouch -ShowcaseBench -unattended
 ```
 
 UI changes: the before/after report under `SCREENSHOTS/` is one command. It Release-publishes this tree and the
 `-Before` ref (default `HEAD~1`, a temporary worktree), runs each with the behaviour service in simulation, shoots `/`,
 `/diag`, `/skills` (or `-Routes`) at 1366x768 and 390x844 in headless Edge (never the live site), or takes `-BeforeDir`
-PNGs named `*_<route>_<W>x<H>.png` (e.g. a `-ShowcaseCapture` folder renamed that way):
+PNGs named `*_<route>_<W>x<H>.png`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name> [-Before <ref> | -BeforeDir <dir>] [-Routes /walk] [-Notes "..."]

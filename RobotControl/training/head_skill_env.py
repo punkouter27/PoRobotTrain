@@ -6,7 +6,7 @@ including an unpowered head joint, is held at its default with the joint-map gai
 unpowered joint; the runner's other-joint check aborts if one moves more than 5 deg).
 
 Observation, action, command and reference motion come from ``robotcontrol.behaviours.head_skills`` so training and
-the runtime (PC, Unreal, Jetson) cannot drift apart.
+the runtime (PC, Jetson) cannot drift apart.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from ..configs.sim_calibration import SimCalibration
 from .level0_env import _PEN, penalty_terms
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-MODEL_XML = ROOT / "UnrealProject/MJCF/r1_twin_stand_train.xml"
+MODEL_XML = ROOT / "mjcf/r1_twin_stand_train.xml"
 SUBSTEPS = 4  # 4 x 5 ms physics = one 20 ms policy step
 PASSIVE_KD_LEGS = 3.0
 

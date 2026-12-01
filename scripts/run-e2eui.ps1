@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     1. dotnet publish src/PoRobotTrain.Api -c Release into a temp folder: the trimmed Release WebAssembly build.
-    2. Starts the behaviour service (python -m robotcontrol.behaviours.service --no-mirror, simulation only; it never
+    2. Starts the behaviour service (python -m robotcontrol.behaviours.service, simulation only; it never
        moves a robot) unless something already answers on 8765, using .venv\Scripts\python.exe (or PYTHON).
     3. Starts the published app on http://127.0.0.1:5080 and waits until its /api/diag reaches the service.
     4. Runs tests/PoRobotTrain.E2EUI (Release, headless unless -Headed); installs the Playwright Chromium if missing.
@@ -41,7 +41,7 @@ if (-not (Test-Port 8765)) {
     $python = if ($env:PYTHON) { $env:PYTHON } else { Join-Path $repoRoot '.venv\Scripts\python.exe' }
     if (-not (Test-Path $python)) { throw "No Python at ${python}: create .venv (README) or set PYTHON" }
     Write-Host "Starting the behaviour service with $python"
-    $service = Start-Process $python -ArgumentList '-m', 'robotcontrol.behaviours.service', '--no-mirror' -WorkingDirectory $repoRoot `
+    $service = Start-Process $python -ArgumentList '-m', 'robotcontrol.behaviours.service' -WorkingDirectory $repoRoot `
         -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $publishDir 'service.log') -RedirectStandardError (Join-Path $publishDir 'service.err.log')
 }
 

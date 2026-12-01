@@ -33,9 +33,9 @@ except ImportError:  # imported as a top-level module by train_level0.py / expor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # mesh-free variant (identical physics; visual geoms carry no mass/collision) so 512 per-env model copies fit in RAM
-MODEL_XML = ROOT / "UnrealProject/MJCF/r1_twin_stand_train.xml"
+MODEL_XML = ROOT / "mjcf/r1_twin_stand_train.xml"
 JOINT_MAP = ROOT / "RobotControl/configs/r1_joint_map.yaml"
-# penalty weights + curriculum thresholds, mirrored by the Unreal DataAsset UR1RewardConfig
+# penalty weights + curriculum thresholds
 REWARD_CONFIG = ROOT / "RobotControl/configs/reward_config.json"
 
 CONTROLLED_JOINTS = [

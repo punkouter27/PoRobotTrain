@@ -1,7 +1,6 @@
-"""Run a behaviour on the MuJoCo twin, the Unreal twin, or the real robot - same behaviour code everywhere.
+"""Run a behaviour on the MuJoCo twin or the real robot - same behaviour code everywhere.
 
     python -m robotcontrol.behaviours.runner neck_turn --target sim
-    python -m robotcontrol.behaviours.runner neck_turn --target urlab          # Unreal editor in Play
     ./run.sh robotcontrol.behaviours.runner neck_turn --target real            # robot, read-only
     ./run.sh robotcontrol.behaviours.runner neck_turn --target real --go       # robot, powered
 
@@ -95,7 +94,7 @@ def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: floa
                 return 3
             backend.command(targets)
             log.row(t, beh.phase(t), [targets[n] for n in beh.powered], q)
-            if k % 10 == 0:  # 5 Hz telemetry + head readout for the Unreal panel (behaviours/service.py)
+            if k % 10 == 0:  # 5 Hz telemetry + head readout for the web app (behaviours/service.py)
                 tg_yaw = targets.get("head_yaw_joint", float("nan"))
                 print(
                     f"@head t={t:.2f} phase={beh.phase(t)} yaw={math.degrees(q[i_yaw]):.2f} "
@@ -145,13 +144,12 @@ def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: floa
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Run a behaviour on sim | urlab | real; only its joints are powered.")
+    ap = argparse.ArgumentParser(description="Run a behaviour on sim | real; only its joints are powered.")
     ap.add_argument("behaviour", nargs="?", default="neck_turn", choices=sorted(BEHAVIOURS))
-    ap.add_argument("--target", choices=["sim", "urlab", "real"], default="sim")
+    ap.add_argument("--target", choices=["sim", "real"], default="sim")
     ap.add_argument("--go", action="store_true", help="real: actually publish (otherwise read-only)")
     ap.add_argument("--yes", action="store_true", help="real --go: skip the confirmation prompt")
     ap.add_argument("--iface", default=None, help="real: network interface (auto-detected)")
-    ap.add_argument("--address", default="tcp://localhost", help="urlab: server address")
     ap.add_argument("--amplitude", type=float, default=10.0, help="deg, max 30 (default 10)")
     ap.add_argument("--freq", type=float, default=0.2, help="Hz (default 0.2 = one left-right cycle per 5 s)")
     ap.add_argument("--duration", type=float, default=20.0, help="sweeping seconds (default 20)")
@@ -208,10 +206,6 @@ def main(argv=None) -> int:
         # Someone is watching (web app twin preview, practice check/run): play at the real robot's speed, so a 20 s
         # move takes 20 s on the virtual robot too. Automated checks call run() directly and still fast-forward.
         backend.realtime = not args.fast
-    elif args.target == "urlab":
-        from .backends import URLabBackend
-
-        backend = URLabBackend(jm, beh.powered, address=args.address, start_q=start_q_map)
     else:
         if args.go and not args.yes:
             print(

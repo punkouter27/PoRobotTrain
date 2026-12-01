@@ -17,7 +17,7 @@ then repeated on the robot. Nothing in this procedure lets the robot leave the s
 
 1. `validate_level0.py` printed **ALL CHECKS PASSED** on the current `policy.onnx`.
 2. `onnx_validate` passed against `deploy.yaml` and `r1_joint_map.yaml`.
-3. The same ONNX ran for at least 60 s in the UE5 twin on the stand (`--target urlab`) with keyboard commands and no safety trips.
+3. The same ONNX ran for at least 60 s on the headless MuJoCo stand twin (`--target sim --scene stand`) with keyboard commands and no safety trips.
 4. Robot on its stand, feet clear of the floor, nothing within arm's reach of the right arm or head.
 5. Robot kit installed on the Jetson and the read-only preflight passed (`docs/robot_connection_guide.md`, Stages 1 to 4).
 

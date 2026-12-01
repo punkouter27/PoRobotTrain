@@ -11,7 +11,7 @@ confirm dialogs as before.
 .venv\Scripts\python.exe scripts\build_web_twin.py --compress     # needs Node (npx) for Draco
 ```
 
-This writes `src/PoRobotTrain.Client/wwwroot/twin/` from the compiled `UnrealProject/MJCF/scene_stand.xml`:
+This writes `src/PoRobotTrain.Client/wwwroot/twin/` from the compiled `mjcf/scene_stand.xml`:
 
 | file | what | checked by |
 |---|---|---|

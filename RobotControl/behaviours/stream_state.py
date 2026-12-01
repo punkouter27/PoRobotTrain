@@ -1,4 +1,4 @@
-"""READ-ONLY joint-state and telemetry stream for the live Unreal mirror. Runs on the robot's Jetson.
+"""READ-ONLY joint-state and telemetry stream of the real R1 (live monitor / snapshot). Runs on the robot's Jetson.
 
 Subscribes to rt/lowstate only - no publisher is ever created, so it cannot move the robot.
 Prints one JSON line per sample to stdout: {"t": seconds, "q": [26 joint angles in joint-map order], ...}.

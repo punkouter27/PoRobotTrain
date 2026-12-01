@@ -109,7 +109,7 @@
     @if (Ui.Advanced)
     {
         <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync"
-                             SelectedBehaviour="@_behaviour" SelectedAmplitude="EffAmp" HighlightJoint="@QueryJoint" Simple="false" VirtualTarget="@Ui.PreviewTarget" />
+                             SelectedBehaviour="@_behaviour" SelectedAmplitude="EffAmp" HighlightJoint="@QueryJoint" Simple="false" />
     }
 </div>
 
@@ -210,15 +210,6 @@
     private RenderFragment ColumnBody(bool real, bool busyHere) => __builder =>
     {
         <div class="rc-col__body">
-            @if (!real && Ui.Advanced)
-            {
-                <div class="mc-engine">
-                    <span class="po-muted">Engine</span>
-                    <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "builtin" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("builtin")'>Built-in</RadzenButton>
-                    <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "unreal" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("unreal")'>Unreal</RadzenButton>
-                </div>
-            }
-
             @if (real)
             {
                 <Twin3DView Actual="RealQ" Sim="@(Ui.Advanced && _ghost ? VirtualQ : null)" Temps="@(RealConnected ? Real?.TempsC : null)" WantReal="true" RealConnected="RealConnected"
@@ -560,7 +551,7 @@
     private async Task PlayVirtualAsync()
     {
         await Ui.SetSkillAsync(_behaviour, _amp);
-        var res = await Api.PreviewAsync(new PreviewRequest(_behaviour, _amp, 0.2, 20.0, Ui.PreviewTarget, SessionVersion));
+        var res = await Api.PreviewAsync(new PreviewRequest(_behaviour, _amp, 0.2, 20.0, "sim", SessionVersion));
         await Report(false, res, $"Playing {Info?.Label} in simulation. Nothing physical moves.");
     }
 
@@ -654,7 +645,7 @@
             _confirm = "move";
             return;
         }
-        var res = await Api.MoveJointAsync(new MoveJointRequest(_moveJoint[0], _moveDeg[0], Ui.PreviewTarget));
+        var res = await Api.MoveJointAsync(new MoveJointRequest(_moveJoint[0], _moveDeg[0], "sim"));
         await Report(false, res, $"Moving {Pretty(_moveJoint[0])} to {_moveDeg[0]:+0.0;-0.0;0.0}° in simulation.");
     }
 

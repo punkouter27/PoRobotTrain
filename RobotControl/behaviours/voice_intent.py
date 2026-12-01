@@ -1,7 +1,7 @@
 """Plain-words intent matcher for voice commands (docs/service_api.md section 1).
 
-Deterministic and lexical, so the Unreal panel (which has no browser-side MiniLM) gets the same kinds of
-suggestion as the Blazor assistant: a behaviour + sweep size, a single joint's slider, a walk-sandbox velocity
+Deterministic and lexical, so clients without the browser-side MiniLM get the same kinds of suggestion as
+the Blazor assistant: a behaviour + sweep size, a single joint's slider, a walk-sandbox velocity
 command, or "unknown". It only *suggests*. Nothing here starts, checks or runs a behaviour; the caller fills in a
 selection, and Steps 1 + 2 + the confirm dialog still gate any robot run. A request about one joint is answered
 with that joint's slider, never with a multi-joint behaviour.

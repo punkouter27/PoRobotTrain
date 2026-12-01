@@ -1,7 +1,7 @@
 """Walk sandbox physics: free-floating R1 on the ground scene, driven by the Level 2 policy (or a PD hold).
 
 MuJoCo owns physics (5 ms step, implicitfast, 50 Hz policy = 4 substeps). The model is
-``UnrealProject/MJCF/scene_ground.xml`` with the course boxes from ``course.py`` added at load time and the
+``mjcf/scene_ground.xml`` with the course boxes from ``course.py`` added at load time and the
 calibrated actuator/joint dynamics from ``sim_calibration.yaml`` applied, like the other twins.
 Pure and single-threaded: ``WalkSandbox`` (sandbox.py) runs it in real time for the service.
 
@@ -28,7 +28,7 @@ from .course import course as get_course
 from .physics import analyse_fall, capture_point, convex_hull, signed_margin
 from .policy import NUM_POLICY_JOINTS, Level2Policy, ObsSignals, build_obs
 
-SCENE_XML = PROJECT_ROOT / "UnrealProject/MJCF/scene_ground.xml"
+SCENE_XML = PROJECT_ROOT / "mjcf/scene_ground.xml"
 POLICY_DT = 0.02
 SUBSTEPS = 4
 FALL_HEIGHT = 0.45  # pelvis below this = fallen
@@ -517,5 +517,5 @@ class WalkSim:
         }
 
     def full_qpos(self) -> Tuple[np.ndarray, np.ndarray]:
-        """(root qpos 7: x y z qw qx qy qz, 26 joint angles) for the Unreal puppet."""
+        """(root qpos 7: x y z qw qx qy qz, 26 joint angles): the pose the walk sandbox shows."""
         return self.d.qpos[self.root_qadr : self.root_qadr + 7].copy(), self.q

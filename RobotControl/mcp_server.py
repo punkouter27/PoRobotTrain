@@ -84,7 +84,7 @@ TOOLS = [
     },
     {
         "name": "preview_behaviour_sim",
-        "description": "Run a behaviour preview on the virtual MuJoCo/Unreal twin only (never touches real hardware).",
+        "description": "Run a behaviour preview on the virtual MuJoCo twin only (never touches real hardware).",
         "inputSchema": {
             "type": "object",
             "properties": {

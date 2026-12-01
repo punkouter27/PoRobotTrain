@@ -32,18 +32,6 @@ PREFLIGHT_VALID_S = 1800.0
 SERVICE_VERSION = "2026.11.21"
 
 
-def _host_port(address: str, default_port: int) -> tuple[str, int]:
-    """'tcp://localhost' / 'tcp://1.2.3.4:5555' / 'user@host' -> (host, port)."""
-    a = address.split("://", 1)[-1].split("@", 1)[-1]
-    if ":" in a:
-        h, p = a.rsplit(":", 1)
-        try:
-            return h or "127.0.0.1", int(p)
-        except ValueError:
-            return h, default_port
-    return a or "127.0.0.1", default_port
-
-
 def tcp_probe(host: str, port: int, timeout: float = 0.5) -> tuple[bool, float, str]:
     t0 = time.perf_counter()
     try:
@@ -306,7 +294,6 @@ class ZeroOffsets:
 # ------------------------------------------------------------------------------------------------ network (#17)
 DEFAULT_PROFILES = [
     {"name": "sim", "target": "sim", "host": "127.0.0.1", "port": 8765, "interface": "", "note": "headless MuJoCo"},
-    {"name": "urlab", "target": "urlab", "host": "127.0.0.1", "port": 5555, "interface": "", "note": "Unreal twin"},
     {"name": "real", "target": "real", "host": "192.168.123.164", "port": 22, "interface": "",
      "note": "R1 Jetson over Ethernet (set the interface for --network)"},
 ]  # fmt: skip
@@ -371,8 +358,8 @@ class ConnectionProfiles:
         if not re.match(r"^[A-Za-z0-9_\-]{1,32}$", name):
             raise ValueError("profile name: 1-32 letters, digits, - or _")
         target = str(p.get("target", "real"))
-        if target not in ("sim", "urlab", "real"):
-            raise ValueError("target must be sim, urlab or real")
+        if target not in ("sim", "real"):
+            raise ValueError("target must be sim or real")
         host = str(p.get("host", "")).strip()
         if not re.match(r"^[A-Za-z0-9.\-:]{1,253}$", host):
             raise ValueError("host must be a hostname or IP address")

@@ -75,7 +75,7 @@ before/after report in `SCREENSHOTS/`. No slice starts a real-robot session; eve
 - Off-stand STOP = hold posture, then lower. This needs a new safety design.
 - **AGENTS.md safety-contract change** to allow off-stand runs from the app. This needs an explicit owner decision.
 - Copy and trigger world behaviours off the stand; hand portable files to other UNITE apps.
-- Unreal: selectable flat / bumpy environments for skill playback (bumpy exists today only in the walk tab).
+- Web 3D viewer: selectable flat / bumpy environments for skill playback.
 
 ## Todo
 

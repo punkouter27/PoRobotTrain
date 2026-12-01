@@ -91,7 +91,7 @@ def test_training_env_accepts_a_pose_skill(store):
 
 
 def test_service_pose_endpoints(store):
-    svc = S.Service(mirror_enabled=False)
+    svc = S.Service()
     presets = svc.poses_get()["poses"]
     assert all("id" not in p for p in presets)  # the console's preset poses, unchanged
     res = svc.poses_post({"name": "Nod down", "yaw_deg": 0, "pitch_deg": 12})

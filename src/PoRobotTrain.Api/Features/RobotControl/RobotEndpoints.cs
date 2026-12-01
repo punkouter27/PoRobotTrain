@@ -174,7 +174,7 @@ public static class RobotEndpoints
         "motions/import", "motions/play", "motions/record/start", "motions/record/stop", "player/stop",
         "calibration/capture", "calibration/save", "network/test", "network/profiles", "network/profiles/delete",
         "network/active", "preflight", "preflight/reset", "assistant/chat", "assistant/chat/reset", "diagnostics/run",
-        "skills/train", "skills/activate", "skills/push", "skills/share", "lab/play",
+        "skills/train", "skills/activate", "skills/push", "skills/share",
         // simulation features (docs/sim_features.md): policy duel, sim-to-real gap check, taught head poses
         "skills/duel", "gap", "poses", "poses/delete",
     ];

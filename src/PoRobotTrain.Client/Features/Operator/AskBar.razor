@@ -76,7 +76,7 @@
                 var ctxJson = new System.Text.Json.Nodes.JsonObject
                 {
                     ["session"] = Ui.ChatSession,
-                    ["target"] = Ui.PlayTarget,
+                    ["target"] = "practice",
                 }.ToJsonString();
                 var json = await slm.InvokeAsync<string>("askLocalSlmJson", text, ctxJson);
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
@@ -101,7 +101,7 @@
 
     private async Task PoseAsync(string pose)
     {
-        var (r, err) = await Console.PreviewPoseAsync(pose, Ui.PlayTarget);
+        var (r, err) = await Console.PreviewPoseAsync(pose, "practice");
         _reply = _reply! with { Answer = r?.Ok == true ? $"Moving the virtual robot to {pose.Replace('_', ' ')}." : $"Not started: {err}", Kind = "answer" };
     }
 }

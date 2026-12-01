@@ -18,21 +18,12 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
     public string LastSkill { get; private set; } = "hold_centre";
     public double LastSize { get; private set; } = 10.0;
 
-    /// <summary>"builtin" (headless MuJoCo stand twin) or "unreal" (the UE5 twin through URLab).</summary>
-    public string Engine { get; private set; } = "builtin";
-
     public bool TourOpen { get; set; }
     public RobotStatusDto? Status { get; private set; }
     public bool Online { get; private set; }
     public string ChatSession { get; } = "blazor-" + Guid.NewGuid().ToString("N")[..8];
 
     public bool RealConnected => Status?.RealConnected ?? false;
-
-    /// <summary>Preview target for "Play on twin".</summary>
-    public string PreviewTarget => Engine == "unreal" ? "urlab" : "sim";
-
-    /// <summary>Play target for poses, motions and modes.</summary>
-    public string PlayTarget => Engine == "unreal" ? "urlab" : "practice";
 
     private readonly List<TimeSpan> _pollLeases = [];
     private CancellationTokenSource? _cts;
@@ -47,7 +38,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         LastSkill = await GetAsync("po.skill") is { Length: > 0 } sk ? sk : LastSkill;
         LastSize = double.TryParse(await GetAsync("po.size"), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var sz) && sz is >= 1 and <= 30 ? sz : LastSize;
-        Engine = await GetAsync("po.engine") == "unreal" ? "unreal" : "builtin";
         var tourDone = await GetAsync("po.tour") == "done";
         TourOpen = !tourDone;
         Loaded = true;
@@ -90,13 +80,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         LastSize = size;
         await SetAsync("po.skill", skill);
         await SetAsync("po.size", size.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Changed?.Invoke();
-    }
-
-    public async Task SetEngineAsync(string engine)
-    {
-        Engine = engine == "unreal" ? "unreal" : "builtin";
-        await SetAsync("po.engine", Engine);
         Changed?.Invoke();
     }
 

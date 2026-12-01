@@ -16,7 +16,7 @@ exports and validates into DIR only (checkpoints in DIR/checkpoints): no version
 
 Outputs (RobotControl/models/head_skills/<skill>/): policy.onnx, deploy.yaml (with the validation block),
 model.pt, train_log.csv, validation.json. Prints "@progress k/n" lines that the behaviour service turns into the
-Train progress bar in the Blazor client and the Unreal panel. The previous policy is kept until the new one is
+Train progress bar in the Blazor client. The previous policy is kept until the new one is
 exported, and a skill only runs when its validation passed (behaviours/head_skills.py: load_validated).
 """
 
@@ -120,7 +120,7 @@ def export(ac: ActorCritic, env: HeadSkillEnv, out: Path, meta: dict) -> Path:
         "num_actions": env.num_actions,
         "joint_names": list(sk.powered),
         "role_indices": [u.role_of(j) for j in sk.powered],
-        # the contract's slot table, so the robot (no contract file) and Unreal build the same 131 floats
+        # the contract's slot table, so the robot (no contract file) and every other runtime build the same 131 floats
         "unite": u.table,
         "motor_slots": [int(jm.motor_slots[i]) for i in idx],
         "default_joint_pos": [float(jm.defaults[i]) for i in idx],
@@ -414,7 +414,7 @@ def _floor_deploy(skill_id: str, stage: Path, run_dir: Path, seed: int, wall_s: 
         "interface": "unite",
         "interface_sha256": u.interface_sha256,
         # trained standing free on the floor with every joint driven (UNITE envelope). A full-body runtime (another
-        # app, Unreal's UNITE runner) applies all 28 actions; the robot's stand runner powers only joint_names.
+        # app's UNITE runner) applies all 28 actions; the robot's stand runner powers only joint_names.
         "body": "full",
         "trained_on": f"floor, UNITE real-Earth envelope v{card.get('envelope_version')} (policy.training.json)",
         "tier": card.get("tier"),

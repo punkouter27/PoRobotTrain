@@ -1,5 +1,5 @@
 {
-  "_comment": "Named upper-body poses (deg, joint-map names). Previewed on the simulated stand twin / Unreal only (POST /poses/preview). 'home' with no angles = the joint map's default pose for the waist, arms and head.",
+  "_comment": "Named upper-body poses (deg, joint-map names). Previewed on the simulated stand twin only (POST /poses/preview). 'home' with no angles = the joint map's default pose for the waist, arms and head.",
   "poses": [
     {"name": "home", "label": "Home", "say": "Home pose, ready to preview.", "words": ["rest", "neutral", "default pose"], "q_deg": {}},
     {"name": "look_left", "label": "Look left", "words": [], "q_deg": {"head_yaw_joint": 30.0, "head_pitch_joint": 0.0}},

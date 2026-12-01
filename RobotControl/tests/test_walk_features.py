@@ -77,7 +77,7 @@ def test_props_are_capped_and_recycled():
 
 
 def test_replay_pauses_the_sim_and_serves_replayed_frames():
-    sb = WalkSandbox(mirror_factory=None, log=lambda s: None)
+    sb = WalkSandbox(log=lambda s: None)
     sb.sim, sb.running = WalkSim("flat", mode="free_hold"), True
     assert sb.state()["replay"]["active"] is False
     for _ in range(100):
@@ -99,7 +99,7 @@ def test_replay_pauses_the_sim_and_serves_replayed_frames():
 
 
 def test_auto_replay_on_fall_and_scenario_steps():
-    sb = WalkSandbox(mirror_factory=None, log=lambda s: None)
+    sb = WalkSandbox(log=lambda s: None)
     sb.sim, sb.running = WalkSim("flat", mode="free_hold"), True
     assert sb.replay_post({"auto_on_fall": True}) == {"ok": True, "auto_on_fall": True}
     sb.scenario = {"id": "t", "steps": [{"t": 0.1, "do": "throw", "kind": "box", "speed": 5, "from_deg": 0},
@@ -120,7 +120,7 @@ def test_auto_replay_on_fall_and_scenario_steps():
 
 @pytest.fixture
 def svc():
-    s = S.Service(mirror_enabled=False)
+    s = S.Service()
     yield s
     if s.walk is not None:
         s.walk.stop()

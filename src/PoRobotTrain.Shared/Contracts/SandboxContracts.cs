@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace PoRobotTrain.Shared.Contracts;
 
 // Voice, robustness explorer and Level 2 walk sandbox (docs/service_api.md). Field names follow the Python
-// behaviour service (snake_case); both the Blazor UI and the Unreal twin talk to the same endpoints.
+// behaviour service (snake_case).
 
 // ---------------------------------------------------------------------------------------------- voice (#11)
 
@@ -157,9 +157,6 @@ public sealed record WalkGeometryDto(
     [property: JsonPropertyName("checkpoint_radius")] double CheckpointRadius,
     [property: JsonPropertyName("boxes")] List<WalkBoxDto> Boxes);
 
-public sealed record WalkPuppetDto(
-    [property: JsonPropertyName("connected")] bool Connected);
-
 /// <summary>GET /walk/state. Seed .. Scenario are the simulation features (docs/sim_features.md): null when no sim
 /// exists or the service predates them.</summary>
 public sealed record WalkStateDto(
@@ -181,7 +178,6 @@ public sealed record WalkStateDto(
     [property: JsonPropertyName("checkpoint")] WalkCheckpointDto? Checkpoint = null,
     [property: JsonPropertyName("lap")] WalkLapDto? Lap = null,
     [property: JsonPropertyName("geometry")] WalkGeometryDto? Geometry = null,
-    [property: JsonPropertyName("puppet")] WalkPuppetDto? Puppet = null,
     [property: JsonPropertyName("error")] string? Error = null,
     [property: JsonPropertyName("seed")] long? Seed = null,
     [property: JsonPropertyName("difficulty")] double? Difficulty = null,

@@ -1,7 +1,7 @@
 """Walk sandbox courses: checkpoints and static boxes, in the MuJoCo world frame (metres, z up, quat w x y z).
 
 Single source of truth for the course: the simulator adds these boxes to ``scene_ground.xml`` at load time, and
-``GET /walk/state`` sends the same geometry to the Blazor and Unreal clients, which only draw it.
+``GET /walk/state`` sends the same geometry to the Blazor client, which only draws it.
 The robot starts at the origin facing +x. A lap is the checkpoints in order; the last one is back at the start.
 
 ``procedural`` (docs/sim_features.md #3) is generated from a seed and a difficulty in [0, 1]: the same seed always gives

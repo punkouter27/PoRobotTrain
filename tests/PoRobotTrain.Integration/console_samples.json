@@ -14,14 +14,6 @@
    },
    {
     "section": "Services",
-    "name": "Unreal twin (URLab)",
-    "ok": false,
-    "optional": true,
-    "ms": 612.4,
-    "detail": "localhost:5555 TimeoutError"
-   },
-   {
-    "section": "Services",
     "name": "Robot SSH (192.168.123.164:22)",
     "ok": false,
     "optional": true,
@@ -130,7 +122,7 @@
     "ok": true,
     "optional": false,
     "ms": 0.0,
-    "detail": "validated (Level 0 gate report) \u00b7 sha e6e201a10e57"
+    "detail": "validated (Level 0 gate report) · sha e6e201a10e57"
    }
   ],
   "checked_at": 1795278898.1149683
@@ -1278,7 +1270,7 @@
    },
    "real_eligible": false,
    "real_reasons": [
-    "multi-joint playback on the real robot is not enabled (simulation and Unreal only)"
+    "multi-joint playback on the real robot is not enabled (simulation only)"
    ]
   }
  },
@@ -1456,14 +1448,6 @@
     "note": "headless MuJoCo"
    },
    {
-    "name": "urlab",
-    "target": "urlab",
-    "host": "127.0.0.1",
-    "port": 5555,
-    "interface": "",
-    "note": "Unreal twin"
-   },
-   {
     "name": "real",
     "target": "real",
     "host": "192.168.123.164",
@@ -1571,59 +1555,74 @@
   "ok": true,
   "docs": [
    {
-    "name": "behaviours",
-    "title": "Behaviours: preview in Unreal, run on the robot",
-    "bytes": 4932
+    "name": "agent_reference",
+    "title": "Agent guide — PoRobotTrain",
+    "bytes": 22440
+   },
+   {
+    "name": "cross_compatibility",
+    "title": "Cross-compatibility: the pinned contract, the guard, the registry",
+    "bytes": 10898
+   },
+   {
+    "name": "head_skills",
+    "title": "Trained head skills: train in simulation, play on the twin, run on the R1",
+    "bytes": 7139
    },
    {
     "name": "level2_walk",
     "title": "Level 2 walk sandbox (simulation only)",
-    "bytes": 7322
+    "bytes": 8395
+   },
+   {
+    "name": "plan",
+    "title": "PoRobotTrain — MVP implementation plan (stand stage)",
+    "bytes": 6917
+   },
+   {
+    "name": "prd",
+    "title": "PoRobotTrain — Product Requirements Document",
+    "bytes": 15222
    },
    {
     "name": "robot_connection_guide",
     "title": "Connecting the laptop to the R1 and running Level 0 on the stand",
-    "bytes": 8073
+    "bytes": 9920
    },
    {
     "name": "robustness",
     "title": "Robustness explorer",
-    "bytes": 3235
+    "bytes": 3152
    },
    {
     "name": "service_api",
     "title": "Behaviour service API: voice, robustness, walk sandbox, operator console",
-    "bytes": 30183
+    "bytes": 39816
    },
    {
-    "name": "showcase",
-    "title": "Diagnostics overlay, idle demo mode and editor-exposed reward config",
-    "bytes": 2396
+    "name": "sim_features",
+    "title": "Simulation features (contract)",
+    "bytes": 12662
    },
    {
     "name": "sim_to_real_level0",
     "title": "Level 0 on the real R1: head sweep and arm raise on the stand",
-    "bytes": 3368
+    "bytes": 3385
    },
    {
-    "name": "step5_runtime",
-    "title": "Step 5: Unreal finalization and runtime profile (Level 0, virtual only)",
-    "bytes": 4219
-   },
-   {
-    "name": "ue5_setup",
-    "title": "UE setup notes for the R1 digital twin (`UnrealProject/`)",
-    "bytes": 19761
+    "name": "unite_r1_robot_path",
+    "title": "From a portable UNITE brain to the physical R1",
+    "bytes": 3238
    },
    {
     "name": "voice",
     "title": "Voice commands and spoken replies",
-    "bytes": 1933
+    "bytes": 1779
    },
    {
     "name": "web_twin",
     "title": "Browser twin in the Blazor control UI",
-    "bytes": 4607
+    "bytes": 7015
    }
   ]
  },
@@ -1631,7 +1630,7 @@
   "ok": true,
   "name": "voice",
   "title": "Voice commands and spoken replies",
-  "markdown": "# Voice commands and spoken replies\n\nSay what you want; the panel fills in the selection and answers out loud. Same feature in both clients:\n\n| | Blazor control UI | Unreal twin |\n|---|---|---|\n| Listen | mic button in the \"Ask in plain words\" box: Web Speech API (Chrome/Edge), else Whisper tiny.en via Transformers.js, local | mic button / push-to-talk key on the panel: Windows SAPI in-process rec"
+  "markdown": "# Voice commands and spoken replies\n\nSay what you want; the web app fills in the selection and answers out loud.\n\n| | Web app (Blazor) |\n|---|---|\n| Listen | mic button in the \"Ask in plain words\" box: Web Speech API (Chrome/Edge), else Whisper tiny.en via Transformers.js, local |\n| Understand | MiniLM matcher in the browser (`assistant.js`); the service matcher `POST /assistant/interpret` (`robot"
  },
  "ChatResponseDto": {
   "kind": "answer",
@@ -1660,7 +1659,7 @@
    },
    "real_eligible": false,
    "real_reasons": [
-    "multi-joint playback on the real robot is not enabled (simulation and Unreal only)"
+    "multi-joint playback on the real robot is not enabled (simulation only)"
    ]
   }
  },

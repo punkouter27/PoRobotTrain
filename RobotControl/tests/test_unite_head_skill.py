@@ -70,7 +70,7 @@ def test_env_projected_gravity_matches_runtime():
 
 def test_layout_round_trips_through_deploy_table():
     u = hs.UniteLayout.from_contract()
-    v = hs.UniteLayout(u.table)  # what the robot / Unreal read from deploy.yaml / deploy.json
+    v = hs.UniteLayout(u.table)  # what the robot reads from deploy.yaml / deploy.json
     rng = np.random.default_rng(2)
     q, dq, a = rng.normal(size=(3, 4, u.n_action))
     np.testing.assert_array_equal(u.pack(q, dq, a), v.pack(q, dq, a))

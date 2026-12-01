@@ -214,8 +214,8 @@ public sealed class SimFeatureTests
         var missing = JsonSerializer.Deserialize("""{"ok": false, "reason": "no checkpoints: train with --checkpoint-every"}""", ctx.MontageDto)!;
         Assert.StartsWith("no checkpoints", missing.Reason, StringComparison.Ordinal);
 
-        var runs = JsonSerializer.Deserialize("""{"ok": true, "runs": [{"file": "look_at_urlab_20261122_191054.csv", "skill": "look_at", "target": "urlab", "stamp": "20261122_191054"}]}""", ctx.RunsDto)!;
-        Assert.Equal("urlab", runs.Runs![0].Target);
+        var runs = JsonSerializer.Deserialize("""{"ok": true, "runs": [{"file": "look_at_sim_20261122_191054.csv", "skill": "look_at", "target": "sim", "stamp": "20261122_191054"}]}""", ctx.RunsDto)!;
+        Assert.Equal("sim", runs.Runs![0].Target);
 
         var sc = JsonSerializer.Deserialize("""{"ok": true, "scenarios": [{"id": "lab_calm", "name": "Calm", "target": "lab", "description": "", "duration_s": 12}]}""", ctx.ScenariosDto)!;
         Assert.Equal(12, sc.Scenarios![0].DurationS);

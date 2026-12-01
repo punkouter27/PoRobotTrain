@@ -82,8 +82,8 @@ The v2 head skills are the right shape but the **wrong layout**. They were expor
 against the retired `GLOBAL/rl_training/standards/unite` contract (`526e01aa`: root velocity 0..2,
 gravity 6..8, joints from 9). The lock was re-pinned on 2026-11-28 to
 `PoPunkouterSoftware/docs/unite` (`94377eba`: joints from 0). The registry detects this by the
-`interface_sha256` in each `policy.unite.json`, not by shape. They keep running (robot, virtual robot,
-Unreal) through `behaviours/head_skills.pack_legacy_526e01aa_obs`, used only for a 131-wide brain whose
+`interface_sha256` in each `policy.unite.json`, not by shape. They keep running (robot and virtual
+robot) through `behaviours/head_skills.pack_legacy_526e01aa_obs`, used only for a 131-wide brain whose
 `deploy.yaml` has no `unite` table. Nothing new is ever exported with it.
 
 ### Head skills are trained as UNITE brains (2026-11-29)
@@ -96,8 +96,7 @@ Unreal) through `behaviours/head_skills.pack_legacy_526e01aa_obs`, used only for
 - the export ends in `policy_guard.check(strict=True, write_sidecar=True)`, so anything that is not the
   contract's 131/28 aborts, and `policy.json` (the R10 sidecar) is written beside `policy.onnx` (R11);
 - `deploy.yaml` / `deploy.json` carry the contract table (`unite`) and the head `role_indices`, so the Jetson
-  (no contract file) and Unreal's skill lab build the same 131 floats (Unreal through `R1Unite::BuildObs`,
-  refusing a brain whose `interface_sha256` differs from `UniteRuntime.json`, R14);
+  (no contract file) builds the same 131 floats;
 - the policy outputs all 28 roles; only the head roles drive motors, and the other 26 are trained toward 0
   (`w_idle_roles`), checked by validation, so an app that applies all 28 holds the body at its default pose.
 
@@ -128,8 +127,7 @@ and passes all 10 test corners (R35-R41). A head-only brain welded to the stand 
   (head joints powered, every other motor unpowered) runs it to the end. A failed run never replaces the active
   version.
 
-Where it runs: another app, or Unreal's full-body UNITE runner (the lab's Play button for a `body: full`
-skill), applies all 28 actions and the R1 stands on the floor. The physical R1's stand runner still powers only
+Where it runs: another app applies all 28 actions and the R1 stands on the floor. The physical R1's stand runner still powers only
 the head (AGENTS.md safety contract); the brain's head output is checked on that path by the gate.
 
 `train_head_skill --stand` keeps the old head-only stand trainer for quick dev brains (never portable).

@@ -74,19 +74,6 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<CommandResultDto> ShareSkillAsync(string skill, CancellationToken ct = default) =>
         PostCommandAsync("/api/robot/skills/share", new SkillRequest(skill), Ctx.SkillRequest, ct);
 
-    public async Task<LabPlayResultDto> LabPlayAsync(string skill, double size, CancellationToken ct = default)
-    {
-        using var resp = await http.PostAsJsonAsync("/api/robot/lab/play", new LabPlayRequest(skill, size), Ctx.LabPlayRequest, ct);
-        try
-        {
-            return await resp.Content.ReadFromJsonAsync(Ctx.LabPlayResultDto, ct) ?? new LabPlayResultDto(false, "empty reply");
-        }
-        catch (JsonException)
-        {
-            return new LabPlayResultDto(false, $"HTTP {(int)resp.StatusCode}");
-        }
-    }
-
     public async Task<SkillDetailDto?> GetSkillDetailAsync(string skill, int? version, CancellationToken ct = default)
     {
         var url = $"/api/robot/skills/detail?id={Uri.EscapeDataString(skill)}" + (version is int v ? $"&version={v}" : string.Empty);

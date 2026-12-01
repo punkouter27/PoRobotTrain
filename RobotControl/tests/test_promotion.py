@@ -76,7 +76,7 @@ def svc(tmp_path, monkeypatch):
         real = getattr(P, fn)
         monkeypatch.setattr(P, fn, lambda *a, _f=real, **k: _f(*a, **{**k, "path": tmp_path / "promotion.json"}))
     monkeypatch.setattr(S, "robot_copies", lambda: {"hold_centre": {"version": 5, "sha256": SHA}})
-    return S.Service(mirror_enabled=False)
+    return S.Service()
 
 
 def test_a_stand_run_records_the_physical_gate_for_the_copy_the_robot_ran(svc):

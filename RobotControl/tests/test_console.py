@@ -50,7 +50,7 @@ class FakeBackend:
 
 @pytest.fixture
 def svc(tmp_path, monkeypatch):
-    s = S.Service(mirror_enabled=False)
+    s = S.Service()
     s.console = Console(s, data_dir=tmp_path / "user_data")
     s.console.player.backend_factory = FakeBackend
     started = []
@@ -367,7 +367,7 @@ def test_zero_offsets_capture_and_save(svc, tmp_path):
 
 def test_connection_profiles_and_probe(tmp_path):
     pr = ops.ConnectionProfiles(tmp_path / "profiles.json")
-    assert {p["name"] for p in pr.load()["profiles"]} == {"sim", "urlab", "real"}
+    assert {p["name"] for p in pr.load()["profiles"]} == {"sim", "real"}
     pr.upsert({"name": "lab", "target": "real", "host": "10.0.0.5", "port": 22, "interface": "eth0"})
     assert pr.activate("lab")["active"] == "lab"
     with pytest.raises(ValueError):

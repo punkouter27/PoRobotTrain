@@ -129,7 +129,6 @@
     private static string TargetText(string? t) => t switch
     {
         "sim" => "virtual robot (built-in)",
-        "urlab" => "virtual robot (Unreal)",
         "real" => "real robot",
         _ => t ?? "?",
     };
@@ -162,7 +161,7 @@
     private void PickDefaults()
     {
         var runs = Filtered.ToList();
-        _a = runs.FirstOrDefault(r => r.Target is "sim" or "urlab")?.File ?? runs.FirstOrDefault()?.File;
+        _a = runs.FirstOrDefault(r => r.Target is "sim")?.File ?? runs.FirstOrDefault()?.File;
         _b = runs.FirstOrDefault(r => r.Target == "real" && r.File != _a)?.File ?? runs.FirstOrDefault(r => r.File != _a)?.File;
     }
 

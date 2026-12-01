@@ -14,7 +14,7 @@ public sealed record PreviewRequest(
     [property: JsonPropertyName("amplitude")] double Amplitude = 10.0,
     [property: JsonPropertyName("freq")] double Freq = 0.2,
     [property: JsonPropertyName("duration")] double Duration = 20.0,
-    [property: JsonPropertyName("target")] string Target = "urlab",
+    [property: JsonPropertyName("target")] string Target = "sim",
     [property: JsonPropertyName("version")] int? Version = null);
 
 public sealed record RunRequest(
@@ -150,27 +150,6 @@ public sealed record ActivateSkillRequest(
     // the owner confirmed replacing a stand-proven active version with one that is not (docs/prd.md 4.2)
     [property: JsonPropertyName("replace_proven")] bool ReplaceProven = false);
 
-public sealed record LabPlayRequest(
-    [property: JsonPropertyName("behaviour")] string Behaviour,
-    [property: JsonPropertyName("size")] double Size);
-
-public sealed record LabPlayResultDto(
-    [property: JsonPropertyName("ok")] bool Ok,
-    [property: JsonPropertyName("error")] string? Error = null,
-    [property: JsonPropertyName("seq")] int Seq = 0,
-    [property: JsonPropertyName("unreal_running")] bool UnrealRunning = false);
-
-public sealed record LabRequestDto(
-    [property: JsonPropertyName("seq")] int Seq,
-    [property: JsonPropertyName("behaviour")] string Behaviour,
-    [property: JsonPropertyName("size")] double Size);
-
-/// <summary>Web app -> Unreal scenario lab link: the latest play request, what the lab acknowledged, when it last polled.</summary>
-public sealed record LabStatusDto(
-    [property: JsonPropertyName("request")] LabRequestDto? Request,
-    [property: JsonPropertyName("ack_seq")] int AckSeq,
-    [property: JsonPropertyName("unreal_seen_s")] double? UnrealSeenS);
-
 public sealed record SkillCurveDto(
     [property: JsonPropertyName("iter")] List<int> Iter,
     [property: JsonPropertyName("track_err_deg")] List<double> TrackErrDeg,
@@ -288,8 +267,7 @@ public sealed record RobotStatusDto(
     [property: JsonPropertyName("real_connected")] bool RealConnected = false,
     [property: JsonPropertyName("progress")] JobProgressDto? Progress = null,
     [property: JsonPropertyName("console")] ConsoleStatusDto? Console = null,
-    [property: JsonPropertyName("skills")] List<SkillInfoDto>? Skills = null,
-    [property: JsonPropertyName("lab")] LabStatusDto? Lab = null);
+    [property: JsonPropertyName("skills")] List<SkillInfoDto>? Skills = null);
 
 // The API writes camelCase (ASP.NET web defaults) and RobotJsonContext reads with exact names, so the names are pinned
 // here; without them the Blazor /diag page deserialised every field to its default ("Upstream Reachable: No").

@@ -169,7 +169,7 @@ public sealed record DuelResponseDto(
     [property: JsonPropertyName("result")] DuelResultDto? Result = null,
     [property: JsonPropertyName("error")] string? Error = null);
 
-/// <summary>#4: a logged run (logs/*.csv). target: sim | urlab | real.</summary>
+/// <summary>#4: a logged run (logs/*.csv). target: sim | real.</summary>
 public sealed record RunInfoDto(
     [property: JsonPropertyName("file")] string File,
     [property: JsonPropertyName("skill")] string? Skill = null,

@@ -336,9 +336,10 @@ def validate_floor(skill_id: str, folder: Path) -> dict:
 
 
 def write_engine_json(skill_id: str, folder: Path) -> Path:
-    """deploy.json for the Unreal scenario lab (C++ reads JSON, not YAML): deploy.yaml incl. its validation block, plus
-    what the engine needs to run the policy exactly like the runtime does (effort and soft limits for the torque cap,
-    the joints to hold at their defaults). Unreal loads the skill only when validation.passed and the sha256 match."""
+    """deploy.json, a JSON copy of deploy.yaml for clients that read JSON rather than YAML: deploy.yaml incl. its
+    validation block, plus what a client needs to run the policy exactly like the runtime does (effort and soft limits
+    for the torque cap, the joints to hold at their defaults). A client loads the skill only when validation.passed
+    and the sha256 match."""
     from ..configs.joint_map import JointMap
 
     sk = hs.SKILLS[skill_id]
@@ -376,7 +377,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Validate a trained head skill (writes deploy.yaml validation)")
     ap.add_argument("skill", choices=sorted(hs.SKILLS))
     ap.add_argument("--dir", type=Path, default=None, help="policy folder (default: models/head_skills/<skill>)")
-    ap.add_argument("--engine-json-only", action="store_true", help="only (re)write deploy.json for Unreal")
+    ap.add_argument("--engine-json-only", action="store_true", help="only (re)write deploy.json")
     args = ap.parse_args(argv)
     from .train_head_skill import out_dir
 

@@ -4,8 +4,8 @@
     python web/build.py --check    # build into a temp dir and validate only (nothing written in the repo)
 
 Version: ONE stamp, computed here once and injected into index.html, diag.html and version.json: "v" + the UTC
-yyMMdd of the HEAD commit's committer date (falls back to today, UTC, outside a git checkout). Unreal's Build.cs
-uses the same rule, so the game's build stamp and the site's agree for the same commit.
+yyMMdd of the HEAD commit's committer date (falls back to today, UTC, outside a git checkout).
+The Blazor console (BuildInfo) uses the same rule, so both stamps agree for the same commit.
 """
 
 from __future__ import annotations

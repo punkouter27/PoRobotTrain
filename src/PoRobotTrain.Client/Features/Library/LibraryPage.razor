@@ -16,7 +16,7 @@
    selected), Train, Copy to robot, Share (portable world behaviours only, docs/prd.md rule 4b), and its training
    sessions folded underneath: when, accuracy, check, the three promotion gates (docs/prd.md E2), Play / Results /
    Make active / Mark stand-proven / Reject. Then the coded moves and the taught poses. Advanced adds the raw numbers,
-   View in Unreal and the simulation lab tools (Duel, Gap check, Training montage). Running on the real robot stays on
+   the simulation lab tools (Duel, Gap check, Training montage). Running on the real robot stays on
    the Robots page. *@
 <div class="lib-page lib-page--stack">
     <section class="po-card">
@@ -46,7 +46,7 @@
             }
             else if (Ui.Advanced)
             {
-                <span class="po-muted">Every brain trained here is a UNITE brain (131 → 28, with a <code>policy.json</code> sidecar), so the same <code>policy.onnx</code> runs on the virtual robot, in the Unreal app and on the R1.</span>
+                <span class="po-muted">Every brain trained here is a UNITE brain (131 → 28, with a <code>policy.json</code> sidecar), so the same <code>policy.onnx</code> runs on the virtual robot and on the R1.</span>
             }
         </div>
         @if (Training)
@@ -102,10 +102,6 @@
                     <RadzenButton class="po-plain po-btn" Click="() => _replace = null">Keep the proven one</RadzenButton>
                 </span>
             </div>
-        }
-        @if (Ui.Advanced)
-        {
-            <div class="lib-status"><span>Unreal lab: <b>@UnrealText</b></span></div>
         }
     </section>
 
@@ -178,10 +174,6 @@
                                   Click="() => ShareAsync(s.Id)">
                         @(IsJob("share") && _busySkill == s.Id ? "Sharing…" : s.Shared ? "In UNITE store ✓" : "Share to UNITE")
                     </RadzenButton>
-                }
-                @if (Ui.Advanced)
-                {
-                    <RadzenButton class="po-plain po-btn" Disabled="@(s.State != "ready")" Click="() => ViewUnrealAsync(s)">View in Unreal</RadzenButton>
                 }
                 @if (count > 0)
                 {
@@ -294,7 +286,6 @@
     private bool _modalOpen;
     private double _trainBaseline;
     private string? _trainError;
-    private int _labSeq;
     private string? _openSkill;
     private int _openVersion;
     private SkillDetailDto? _detail;
@@ -358,20 +349,6 @@
     private bool IsJob(string j) => string.Equals(Ui.Status?.Job, j, StringComparison.OrdinalIgnoreCase);
 
     private string PlayHref(string id, int version) => $"/?behaviour={Uri.EscapeDataString(id)}&version={version}&play=1";
-
-    private string UnrealText
-    {
-        get
-        {
-            var lab = Ui.Status?.Lab;
-            var running = lab?.UnrealSeenS is double age && age < 5;
-            if (_labSeq > 0 && lab is not null)
-            {
-                return lab.AckSeq >= _labSeq ? "playing your request" : running ? "sending…" : "not running: open the Unreal app and it will pick the request up";
-            }
-            return running ? "running" : "not running";
-        }
-    }
 
     private static string RobotText(SkillInfoDto s) => s.Robot is null ? "not copied"
         : s.Robot.Current ? $"v{s.Robot.Version} (up to date)" : $"v{s.Robot.Version} (older than active)";
@@ -501,15 +478,6 @@
         _openVersion = version;
         _detail = null;
         _detail = await Api.GetSkillDetailAsync(id, version);
-    }
-
-    private async Task ViewUnrealAsync(SkillInfoDto s)
-    {
-        var res = await Api.LabPlayAsync(s.Id, Math.Min(Ui.LastSize, s.MaxDeg));
-        _labSeq = res.Ok ? res.Seq : 0;
-        _toast = !res.Ok ? res.Error
-            : res.UnrealRunning ? $"Sent to the Unreal lab: it plays {s.Label} now."
-            : "Sent. The Unreal app is not running: open it (Play) and it will pick this up.";
     }
 
     private async Task PushAsync(string id)

@@ -11,8 +11,7 @@ scored like the verification gate.
 ```
 
 The run is available from the **Robustness** panel in the web app (service job `robustness`, see
-`docs/service_api.md` section 2). The Unreal app is the scenario lab and has no robustness tab
-(docs/scenario_lab.md: its Disturb section tests one trained brain live).
+`docs/service_api.md` section 2).
 
 ## What it varies
 

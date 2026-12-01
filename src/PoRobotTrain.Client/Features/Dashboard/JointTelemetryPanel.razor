@@ -280,9 +280,6 @@
     private bool _realWriteArmed;
     private bool _upperUnlocked;
     private bool _armConfirmOpen;
-    /// <summary>Where virtual slider moves go: the page's Engine choice ("sim" built-in or "urlab" Unreal). It used to be
-    /// a second, separate engine switch here that defaulted to Unreal while the page said Built-in.</summary>
-    [Parameter] public string VirtualTarget { get; set; } = "sim";
     private string _cam = "iso";
     private string? _draggingJoint;
     private double _draggingDeg;
@@ -372,7 +369,7 @@
         }
         if (OnMoveJoint.HasDelegate)
         {
-            var tgt = _wantReal ? (PracticeActive ? "practice" : "real") : VirtualTarget;
+            var tgt = _wantReal ? (PracticeActive ? "practice" : "real") : "sim";
             await OnMoveJoint.InvokeAsync(new MoveJointRequest(jointName, deg, tgt, Confirm: _wantReal && _realWriteArmed));
         }
     }

@@ -2,7 +2,7 @@
 
 Take the twin off the stand and drive it around a course with WASD, a gamepad, the on-screen pad or your voice.
 The walk runs the Level 2 velocity policy in headless MuJoCo inside the behaviour service. The Blazor **Walk
-sandbox** page and the Unreal scenario lab's **Walk (sim)** tab both drive and show the same run.
+sandbox** page drives and shows the run.
 
 **Never the real robot.** The sandbox has no robot backend, `robot_kit.py` excludes `RobotControl/walk/`, and a
 Level 2 policy is loaded only after the Level 2 gate passed.
@@ -22,7 +22,7 @@ python -m robotcontrol.training.validate_level2 --candidate logs/level2_training
 RobotControl/models/r1_level2_velocity/   (deploy.yaml validation.policy_sha256 = the ONNX's sha256)
         |
         v
-behaviour service /walk/*  ->  Blazor Walk page  +  Unreal Walk tab (URLab puppet mode)
+behaviour service /walk/*  ->  Blazor Walk page
 ```
 
 ```powershell
@@ -99,10 +99,9 @@ The gate's sim2sim scenarios exist because these differ:
 - Commands are clamped to the policy's ranges. A watchdog ramps the command to zero 0.5 s after the last one, so a
   client that disappears stops the robot.
 - **Hold mode** works without a policy: every joint holds its default pose and a soft virtual harness keeps the
-  pelvis up (the R1 cannot balance passively and would tip over in about 1 s). It tests the scene, the web view
-  and the Unreal puppet path; driving is disabled.
-- Unreal never simulates the robot: the service pushes the full pose (floating base + 26 joints) every 20 ms in
-  URLab puppet mode, the stand is hidden while walking, and the follow camera tracks the pelvis.
+  pelvis up (the R1 cannot balance passively and would tip over in about 1 s). It tests the scene and the web view;
+  driving is disabled.
+- The web view never simulates the robot: it draws the pose from `/walk/state`.
 
 API: `docs/service_api.md` section 3. Tests: `RobotControl/tests/test_walk_sandbox.py`.
 

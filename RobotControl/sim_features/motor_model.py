@@ -1,7 +1,7 @@
 """Motor heat + battery model, action filter and jitter score (docs/sim_features.md, features 5 and 15).
 
 Display only: the model never derates a motor. Parameters come from ``RobotControl/configs/motor_model.json``
-(the Unreal lab's C++ port ``R1MotorModel.h`` mirrors the same numbers; a pytest checks parity).
+(the single source of these numbers).
 
 Per joint i, every policy step dt::
 

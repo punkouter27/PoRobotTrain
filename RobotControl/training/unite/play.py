@@ -7,7 +7,7 @@
 The path is the deploy path, not the trainer: ``role_interface.for_policy`` checks the sidecar against the
 pinned contract and refuses on mismatch (R14), ``RoleInterface`` builds the 131 floats from
 ``MujocoInterface.get_low_state()``, and the 28 actions go out through ``send_low_cmd`` with the contract
-gains. Scene: ``UnrealProject/MJCF/scene_ground.xml`` (the walk sandbox's ground twin).
+gains. Scene: ``mjcf/scene_ground.xml`` (the walk sandbox's ground twin).
 
 Scenario: stand for ``--seconds`` with a lateral/forward base push every 5 s. A fall is the envelope rule
 (pelvis below 0.55 x home height, or tilt past |g_z| < 0.3).

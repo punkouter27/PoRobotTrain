@@ -1,4 +1,4 @@
-"""Single-joint smooth pose writer (read-write joint slider target) for sim, urlab, or stand-mounted real R1.
+"""Single-joint smooth pose writer (read-write joint slider target) for sim or stand-mounted real R1.
 
 Powers ONLY the requested joint (plus zero-torque mode 0 on all other slots on real hardware).
 On physical hardware, leg joints remain stand-locked read-only; upper-body and head joints move
@@ -230,11 +230,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Move one joint smoothly to target_deg")
     ap.add_argument("joint")
     ap.add_argument("target_deg", type=float)
-    ap.add_argument("--target", choices=["sim", "urlab", "real"], default="sim")
+    ap.add_argument("--target", choices=["sim", "real"], default="sim")
     ap.add_argument("--go", action="store_true")
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--speed", type=float, default=25.0, help="deg/s (default 25)")
-    ap.add_argument("--address", default="tcp://localhost")
     ap.add_argument("--start-q-deg", default=None)
     ap.add_argument("--max-other", type=float, default=5.0)
     ap.add_argument("--log-dir", default=str(LOGS_DIR))
@@ -255,10 +254,6 @@ def main(argv=None) -> int:
         from .backends import SimBackend
 
         backend = SimBackend(jm, beh.powered, start_q=start_q_map, settle_s=1.0)
-    elif args.target == "urlab":
-        from .backends import URLabBackend
-
-        backend = URLabBackend(jm, beh.powered, address=args.address, start_q=start_q_map)
     else:
         if args.go and not args.yes:
             if input("type 'yes' to move physical joint: ").strip().lower() != "yes":

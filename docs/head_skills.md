@@ -20,9 +20,7 @@ other motor stays off (real robot) or is held still (twins), and the runner abor
    armature, 0–20 ms action delay, sensor noise, random start pose). It takes about 2–5 min per skill on an RTX 5070 Ti
    Laptop. Then it exports `policy.onnx` and runs the validation gate.
 2. **Play on the twin**: in the web app, once the skill is validated (★ chips on Control, *Play on twin* on
-   `/skills`). It runs through the same runner as the scripted behaviours. **Test it in scenarios** in the Unreal
-   scenario lab (docs/scenario_lab.md): a moving look-at ball, a head camera, pushes, delay, noise, weak motors and
-   skill timelines. The brain runs inside Unreal (NNE) with the same contract and validation gate.
+   `/skills`). It runs through the same runner as the scripted behaviours.
 3. **Run on the robot**: the usual four steps (twin preview with these exact settings → read-only check → pre-flight
    checklist → confirm). The read-only check first copies the validated `policy.onnx` + `deploy.yaml` to
    `~/porobot/head_skills/<skill>/` on the Jetson (`behaviours/skill_push.py`). The robot kit also ships every
@@ -44,14 +42,13 @@ trained skill) and **5 Real robot** (the four safety steps). A step opens when t
 from what really happened (connection known, a clean virtual run, a trained skill). The **Library** lists every trained
 skill with all its training sessions: when, how much data (steps and hours of simulated practice), training time,
 ONNX size, accuracy, the check result, **▶ Play** (that exact session on the virtual robot), **Results** (training
-curve + benchmarks against the bars), **Make active** (rollback), **Copy to robot** (no motion) and **View in Unreal**
-(the scenario lab plays it, docs/scenario_lab.md).
+curve + benchmarks against the bars), **Make active** (rollback) and **Copy to robot** (no motion).
 
 ## Validation gate (nothing runs without it)
 
-`python -m robotcontrol.training.validate_head_skill <skill>` writes `validation.json`, `deploy.json` (for Unreal) and the `validation` block of
+`python -m robotcontrol.training.validate_head_skill <skill>` writes `validation.json`, `deploy.json` and the `validation` block of
 `deploy.yaml`. A skill loads only when `validation.passed` is true **and** `validation.policy_sha256` matches the ONNX
-file on disk. The PC, the Unreal path and the Jetson all re-check this before loading.
+file on disk. The PC and the Jetson both re-check this before loading.
 
 | Check | Bar (mean tracking error vs. the skill's reference motion) |
 |---|---|
@@ -93,7 +90,6 @@ and the head is released facing forward.
 | `RobotControl/behaviours/skill_push.py` | copies a validated skill to the robot before the read-only check |
 | `RobotControl/models/head_skills/<skill>/` | `policy.onnx`, `deploy.yaml`, `deploy.json`, `validation.json`, `model.pt`, `train_log.csv` |
 | `src/PoRobotTrain.Client/Features/Skills/SkillsPage.razor` | Blazor *Trained skills* page |
-| `UnrealProject/Source/R1Twin/Private/R1SkillBrain.cpp`, `R1SkillLibrary.cpp`, `R1PanelLab.cpp` | Unreal scenario lab: in-engine brain (NNE), `deploy.json` + SHA-256 gate, Lab tab |
 
 ## Next steps (not built yet)
 

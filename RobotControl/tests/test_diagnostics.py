@@ -74,7 +74,7 @@ def test_history_and_today(tmp_path):
 
 
 def test_console_runs_saves_and_gates_preflight(tmp_path):
-    svc = S.Service(mirror_enabled=False)
+    svc = S.Service()
     c = Console(svc, data_dir=tmp_path)
     rep = c.run_diagnostics()  # no robot readings in a test: fails, saved, nothing moves
     assert rep["ok"] and rep["passed"] is False and status(rep, "fresh") == "fail"
@@ -90,7 +90,7 @@ def test_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
     """Owner decision 2026-11-30: the 'policies' pre-flight row judges the behaviour about to run."""
     from robotcontrol.behaviours import head_skills as hs
 
-    svc = S.Service(mirror_enabled=False)
+    svc = S.Service()
     c = Console(svc, data_dir=tmp_path)
     assert c._selected_brain_check() == (False, "play the behaviour on the virtual robot first")
     svc.previewed = {"behaviour": "neck_turn", "amplitude": 10.0}

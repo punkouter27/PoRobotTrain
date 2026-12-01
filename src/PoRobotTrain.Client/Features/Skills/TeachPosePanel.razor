@@ -190,14 +190,14 @@
         }
     }
 
-    /// <summary>The service moves the virtual robot (practice twin or Unreal, never the robot) to the taught pose.</summary>
+    /// <summary>The service moves the virtual robot (the practice twin, never the robot) to the taught pose.</summary>
     private async Task PlayAsync(TaughtPoseDto p)
     {
         Show(p);
         _busy = true;
         try
         {
-            var (res, err) = await ConsoleApi.PreviewPoseAsync(p.SkillId, Ui.PlayTarget);
+            var (res, err) = await ConsoleApi.PreviewPoseAsync(p.SkillId, "practice");
             _toast = res is { Ok: true } ? $"Moving the virtual robot's head to \"{p.Name}\"." : err ?? res?.Error ?? "Not played.";
         }
         finally

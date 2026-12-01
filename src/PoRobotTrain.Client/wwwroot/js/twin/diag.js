@@ -184,7 +184,7 @@ export async function sandbox() {
       const c = await json(HF + "Xenova/all-MiniLM-L6-v2/resolve/main/config.json");
       return c.model_type ?? "config ok";
     }),
-    row("Voice intent endpoint (service matcher, used by Unreal)", async () => {
+    row("Voice intent endpoint (service matcher)", async () => {
       const r = await json("/api/robot/assistant/interpret", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

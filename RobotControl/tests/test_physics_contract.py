@@ -11,7 +11,7 @@ import numpy as np
 from robotcontrol.configs.joint_map import JointMap
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SCENE = ROOT / "UnrealProject/MJCF/scene_stand.xml"
+SCENE = ROOT / "mjcf/scene_stand.xml"
 
 
 def _model():

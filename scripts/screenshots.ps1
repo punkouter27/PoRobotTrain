@@ -8,13 +8,12 @@
 # It captures the control UI LOCALLY (never the live site): "after" = the Release publish of this working tree,
 # "before" = the Release publish of the -Before ref (a temporary git worktree), or, with -BeforeDir, PNGs named
 # *_<route>_<W>x<H>.png (<route> = the route with non-word characters removed, "root" for /). The published app runs
-# on 127.0.0.1:<Port> with the behaviour service in simulation (--no-mirror, as scripts\run-e2eui.ps1 does; it never
+# on 127.0.0.1:<Port> with the behaviour service in simulation (as scripts\run-e2eui.ps1 does; it never
 # moves a robot). Each route is shot at 1366x768 and 390x844 in Edge (headless, driven over CDP), then:
 #   SCREENSHOTS/<feature>_{before,after}_<route>_<W>x<H>.png   (scaled down to stay small)
 #   SCREENSHOTS/<feature>_report.html                           (before | after per screen, notes)
 #   SCREENSHOTS/<feature>_sidebyside.png                        (one side-by-side annotated image)
-# The Unreal window is not shot here: use the -ShowcaseCapture run (AGENTS.md part 3) and pass its PNGs via -BeforeDir /
-# -AfterDir. One headless browser at a time on this PC (AGENTS.md part 2).
+# One headless browser at a time on this PC (AGENTS.md part 2).
 
 [CmdletBinding()]
 param(
@@ -127,7 +126,7 @@ function Invoke-BuildAndCapture([string]$Tree, [string]$Dir, [string]$Prefix) {
     if ($LASTEXITCODE) { throw "dotnet publish failed in $Tree" }
     $service = $null
     if (-not (Test-Port 8765)) {
-        $service = Start-Process $Py -ArgumentList "-m", "robotcontrol.behaviours.service", "--no-mirror" -WorkingDirectory $Root -PassThru -WindowStyle Hidden `
+        $service = Start-Process $Py -ArgumentList "-m", "robotcontrol.behaviours.service" -WorkingDirectory $Root -PassThru -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $pub "service.log") -RedirectStandardError (Join-Path $pub "service.err.log")
     }
     $env:ASPNETCORE_URLS = "http://127.0.0.1:$Port"; $env:ASPNETCORE_ENVIRONMENT = "Production"

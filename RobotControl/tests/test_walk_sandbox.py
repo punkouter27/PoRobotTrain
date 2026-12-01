@@ -156,7 +156,7 @@ def test_gate_rejects_a_policy_that_cannot_walk(tmp_path, monkeypatch):
 
 
 def test_sandbox_hold_runs_in_real_time_and_watchdog(tmp_path):
-    sb = WalkSandbox(mirror_factory=None, log=lambda s: None, model_dir=tmp_path / "none")
+    sb = WalkSandbox(log=lambda s: None, model_dir=tmp_path / "none")
     st = sb.state()
     assert not st["running"] and not st["policy_available"] and st["geometry"]["checkpoints"]
     res = sb.start("loop", mode="policy")
@@ -174,7 +174,7 @@ def test_sandbox_hold_runs_in_real_time_and_watchdog(tmp_path):
 
 @pytest.fixture
 def svc():
-    s = S.Service(mirror_enabled=False)
+    s = S.Service()
     yield s
     if s.walk is not None:
         s.walk.stop()

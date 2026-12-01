@@ -204,7 +204,7 @@ def test_validated_policy_is_ready(skill_dir):
 # ----------------------------------------------------------------------------- service + kit
 @pytest.fixture
 def svc(monkeypatch):
-    s = S.Service(mirror_enabled=False)
+    s = S.Service()
     started = []
 
     def fake_start(job, cmd, p, pty=False):
@@ -264,8 +264,8 @@ def test_robot_kit_ships_only_validated_skills(monkeypatch, tmp_path):
         assert sorted(tar.getnames()) == ["head_skills/look_at/deploy.yaml", "head_skills/look_at/policy.onnx"]
 
 
-def test_engine_json_carries_the_unreal_contract(tmp_path):
-    """deploy.json is what the Unreal scenario lab reads (C++ has no YAML): same joints, limits and validation gate."""
+def test_engine_json_carries_the_runtime_contract(tmp_path):
+    """deploy.json is the JSON copy of deploy.yaml for JSON-only clients: same joints, limits and validation gate."""
     import json
 
     from robotcontrol.training.validate_head_skill import write_engine_json
@@ -290,7 +290,7 @@ def test_engine_json_carries_the_unreal_contract(tmp_path):
     assert out["glance_keys"] == [list(k) for k in hs.GLANCE_KEYS]
 
 
-# ----------------------------------------------------------------------------- versions, Library, Unreal link
+# ----------------------------------------------------------------------------- versions, Library
 def _fake_session(folder, passed=True, onnx=b"onnx-v"):
     folder.mkdir(parents=True)
     (folder / "policy.onnx").write_bytes(onnx)
@@ -365,18 +365,6 @@ def test_copy_to_robot_is_its_own_job_and_moves_nothing(svc, monkeypatch):
     assert not any("runner" in c for c in cmd)
 
 
-def test_web_asks_the_unreal_lab_to_play(svc, monkeypatch):
-    monkeypatch.setattr(hs, "skill_status", lambda sid, version=None: {"state": "ready", "reason": "", "dir": "x"})
-    res = svc.lab_play({"behaviour": "look_at", "size": 20})
-    assert res["ok"] and res["seq"] == 1 and res["unreal_running"] is False
-    polled = svc.lab_poll(0)
-    assert polled["request"]["behaviour"] == "look_at" and polled["request"]["size"] == 20.0
-    svc.lab_poll(1)
-    lab = svc.status()["lab"]
-    assert lab["ack_seq"] == 1 and lab["unreal_seen_s"] is not None and lab["unreal_seen_s"] < 5
-    assert svc.lab_play({"behaviour": "neck_turn"})["ok"] is False  # the lab runs trained skills only
-
-
 # ---------------------------------------------------------------- stand vs world behaviours (docs/prd.md, slice 2)
 def _brain(folder, deploy: dict, sidecar=None):
     folder.mkdir(parents=True, exist_ok=True)
@@ -422,7 +410,7 @@ def test_brain_kind_of_an_empty_folder(tmp_path):
 def test_share_refuses_all_but_portable_world_brains(tmp_path, monkeypatch, deploy, sidecar, why):
     folder = _brain(tmp_path / "hold_centre", deploy, sidecar)
     monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "ready", "reason": "", "dir": str(folder)})
-    res = S.Service(mirror_enabled=False).share_skill({"behaviour": "hold_centre"})
+    res = S.Service().share_skill({"behaviour": "hold_centre"})
     assert res["ok"] is False and res["_code"] == 400 and why in res["error"]
 
 

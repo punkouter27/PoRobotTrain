@@ -50,7 +50,7 @@ def test_duel_winner_and_why(monkeypatch):
 
 @pytest.mark.skipif(not (D.policy_dir("look_at", None) / "policy.onnx").exists(), reason="no trained look_at")
 def test_service_duel_current_vs_current():
-    svc = S.Service(mirror_enabled=False)
+    svc = S.Service()
     res = svc.skill_duel({"skill": "look_at", "a": None, "b": None, "scenario": "lab_calm"})
     assert res["ok"] and res["result"]["winner"] == "tie" and res["result"]["a"] == res["result"]["b"]
     assert svc.skill_duel({"skill": "dance"})["_code"] == 400

@@ -1,7 +1,6 @@
 # Voice commands and spoken replies
 
-Say what you want; the web app fills in the selection and answers out loud. (The Unreal app is the
-simulation-only scenario lab, docs/scenario_lab.md, and has no voice input.)
+Say what you want; the web app fills in the selection and answers out loud.
 
 | | Web app (Blazor) |
 |---|---|

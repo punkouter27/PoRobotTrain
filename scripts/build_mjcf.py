@@ -3,17 +3,17 @@
 Inputs : external/unitree_rl_mjlab/src/assets/robots/unitree_r1/xmls/r1.xml  (body tree, collision capsules)
          external/unitree_ros_r1/R1.urdf                                      (head joint origins/inertials, camera)
          RobotControl/configs/r1_joint_map.yaml                               (limits, gains, defaults)
-Outputs: UnrealProject/MJCF/r1_twin.xml         robot only, pelvis free, standing height
-         UnrealProject/MJCF/r1_twin_stand.xml   robot welded to a gantry stand (Level 0)
-         UnrealProject/MJCF/scene_ground.xml    floor + light + robot
-         UnrealProject/MJCF/scene_stand.xml     floor + light + stand + robot
+Outputs: mjcf/r1_twin.xml         robot only, pelvis free, standing height
+         mjcf/r1_twin_stand.xml   robot welded to a gantry stand (Level 0)
+         mjcf/scene_ground.xml    floor + light + robot
+         mjcf/scene_stand.xml     floor + light + stand + robot
 
 Changes vs. Unitree's MJCF:
   * head_pitch / head_yaw become real bodies+joints (URDF origins), head meshes & collision move onto them
   * <position> actuators with per-joint kp/kv/forcerange from the joint map (26, no dummy motors)
   * head camera + site matching the URDF camera_link, IMU quat sensor, subtree angmom
   * 'home' keyframe = Unitree default standing pose
-  * joint_pos / joint_vel / actuator force sensors for every joint (URLab streams sensors to Python)
+  * joint_pos / joint_vel / actuator force sensors for every joint
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE_XML = ROOT / "external/unitree_rl_mjlab/src/assets/robots/unitree_r1/xmls/r1.xml"
 JOINT_MAP = ROOT / "RobotControl/configs/r1_joint_map.yaml"
-OUT_DIR = ROOT / "UnrealProject/MJCF"
+OUT_DIR = ROOT / "mjcf"
 
 STAND_HEIGHT = 1.00  # pelvis z when hanging on the stand (feet ~0.3 m above floor)
 GROUND_HEIGHT = 0.7332  # pelvis z with foot capsules touching the floor (Unitree default 0.74 floats 7 mm)
@@ -158,8 +158,8 @@ def build_robot(jm: dict, pelvis_z: float, with_stand: bool) -> ET.Element:
 
     # Position servos: the MJCF twin of mjlab's BuiltinPositionActuator / the robot's PD loop.
     # On the stand the legs hang in passive damping (kp 0, kd 3), exactly as in Level 0 training and the
-    # real-robot procedure. Baking this into the stand MJCF makes engines that cannot change actuator gains at
-    # runtime (URLab raw mode) match training. Tools that set gains per command (training env, MujocoInterface)
+    # real-robot procedure. Baking this into the stand MJCF makes runtimes that cannot change actuator gains
+    # match training. Tools that set gains per command (training env, MujocoInterface)
     # override these values anyway.
     passive = set(jm["groups"]["left_leg"] + jm["groups"]["right_leg"]) if with_stand else set()
     act = ET.SubElement(mj, "actuator")

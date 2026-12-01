@@ -29,7 +29,7 @@ public sealed class ConnectionProfileValidator : AbstractValidator<ConnectionPro
         RuleFor(p => p.Name)
             .Matches("^[A-Za-z0-9_-]{1,32}$").WithMessage("Name: 1-32 letters, digits, - or _.");
         RuleFor(p => p.Target)
-            .Must(t => t is "real" or "urlab" or "sim").WithMessage("Target must be real, urlab or sim.");
+            .Must(t => t is "real" or "sim").WithMessage("Target must be real or sim.");
         RuleFor(p => p.Host)
             .Matches("^[A-Za-z0-9.:-]{1,253}$").WithMessage("Host: a hostname or IP address.");
         RuleFor(p => p.Port)

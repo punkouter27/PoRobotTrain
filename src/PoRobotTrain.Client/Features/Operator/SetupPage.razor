@@ -155,7 +155,7 @@
     private readonly Dictionary<string, NetworkTestDto> _tests = [];
     private string _pName = "lab", _pTarget = "real", _pHost = "192.168.123.164", _pIface = string.Empty;
     private int _pPort = 22;
-    private static readonly string[] Targets = ["real", "urlab", "sim"];
+    private static readonly string[] Targets = ["real", "sim"];
 
     private sealed record IfaceOption(string Value, string Text);
     private string? _netMsg;

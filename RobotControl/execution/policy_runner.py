@@ -326,7 +326,6 @@ def build_interface(
     target: str,
     joint_map: JointMap,
     scene: str = "stand",
-    address: str = "tcp://localhost",
     iface: Optional[str] = None,
     dry_run: bool = False,
     render: bool = False,
@@ -338,15 +337,11 @@ def build_interface(
         from ..interfaces.mujoco_interface import MujocoInterface
 
         return MujocoInterface(joint_map, scene=scene, policy_dt=policy_dt, render=render, **kw)
-    if target == "urlab":
-        from ..interfaces.urlab_interface import URLabInterface
-
-        return URLabInterface(joint_map, address=address, policy_dt=policy_dt, **kw)
     if target == "real":
         from ..interfaces.unitree_interface import UnitreeSDK2Interface
 
         return UnitreeSDK2Interface(joint_map, network_interface=iface, dry_run=dry_run, **kw)
-    raise ValueError(f"unknown target {target!r}; choose sim|urlab|real")
+    raise ValueError(f"unknown target {target!r}; choose sim|real")
 
 
 class PolicyRunner:

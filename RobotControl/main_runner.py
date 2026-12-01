@@ -1,4 +1,4 @@
-"""Run an ONNX policy on the MuJoCo twin, the UE5/URLab twin or the real robot.
+"""Run an ONNX policy on the MuJoCo twin or the real robot.
 
     python -m robotcontrol.main_runner --target sim --policy models/r1_level0_upperbody/policy.onnx \
         --scene stand --command-mode sweep
@@ -206,15 +206,13 @@ def resolve_policy_path(p: str | Path) -> Path:
 
 # ----------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description="Run an ONNX policy on sim | urlab | real")
-    ap.add_argument("--target", choices=["sim", "urlab", "real"], default="sim")
+    ap = argparse.ArgumentParser(description="Run an ONNX policy on sim | real")
+    ap.add_argument("--target", choices=["sim", "real"], default="sim")
     ap.add_argument("--policy", required=True, help="policy.onnx (deploy.yaml must sit next to it) or its directory")
     ap.add_argument("--deploy", default=None, help="explicit deploy.yaml")
     ap.add_argument("--joint-map", default=None)
     ap.add_argument("--scene", default="stand", help="sim: stand | ground | path/to/scene.xml")
     ap.add_argument("--render", action="store_true", help="sim: open the MuJoCo viewer")
-    ap.add_argument("--address", default="tcp://localhost", help="urlab: server address")
-    ap.add_argument("--step-mode", default="direct", help="urlab: direct | live | puppet")
     ap.add_argument("--iface", default=None, help="real: network interface (e.g. eth0)")
     ap.add_argument("--dry-run", action="store_true", help="real: log LowCmd instead of publishing")
     ap.add_argument(
@@ -279,12 +277,10 @@ def main(argv: Optional[list] = None) -> int:
         args.target,
         jm,
         scene=args.scene,
-        address=args.address,
         iface=args.iface,
         dry_run=args.dry_run,
         render=args.render,
         policy_dt=deploy.step_dt,
-        **({"step_mode": args.step_mode} if args.target == "urlab" else {}),
         **({"observe_only": True} if args.target == "real" and args.observe else {}),
     )
     stop_event = threading.Event()

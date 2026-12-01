@@ -106,7 +106,7 @@ public sealed class SandboxContractTests
          "base": {"pos": [0.02, -0.005, 0.726], "quat": [0.99996, 0.003, 0.004, 0.006], "lin_vel": [0, 0, 0], "yaw": 0.013},
          "q": [{{{q}}}], "joint_names": ["left_hip_pitch_joint"], "fallen": false, "falls": 0,
          "checkpoint": {"index": 0, "total": 6, "next": [3, 0, 0]},
-         "lap": {"current_s": 7.12, "last_s": null, "best_s": null, "laps": 0}, "puppet": {"connected": false}}
+         "lap": {"current_s": 7.12, "last_s": null, "best_s": null, "laps": 0}}
         """;
         var r = JsonSerializer.Deserialize(running, RobotJsonContext.Default.WalkStateDto);
         Assert.NotNull(r);
@@ -115,7 +115,6 @@ public sealed class SandboxContractTests
         Assert.Equal(0.726, r.Base!.Pos[2], 3);
         Assert.Equal(6, r.Checkpoint!.Total);
         Assert.Null(r.Lap!.BestS);
-        Assert.False(r.Puppet!.Connected);
     }
 
     [Fact]

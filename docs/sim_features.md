@@ -1,33 +1,29 @@
 # Simulation features (contract)
 
-Fifteen simulation-only features added on 2026-11-22. This file is the shared contract between the Python behaviour
-service (`RobotControl/`), the Unreal scenario lab (`UnrealProject/`) and the web app (`src/`). Nothing here reaches
-the physical robot: the walk sandbox has no robot backend, the scenario lab never connects to the robot, and the
-skill tools (duel, gap check, montage, synthetic camera data) run headless MuJoCo or read log files. Taught poses
+Simulation-only features added on 2026-11-22 (numbered as in the original list). This file is the shared contract
+between the Python behaviour service (`RobotControl/`) and the web app (`src/`). Nothing here reaches the physical
+robot: the walk sandbox has no robot backend, and the skill tools (duel, gap check, montage, synthetic camera data) run headless MuJoCo or read log files. Taught poses
 (#14) become ordinary head skills and go through the existing train + validation gate like every other skill.
 
 | # | Feature | Computed in | Shown in |
 |---|---|---|---|
-| 1 | Motor sound engine | Unreal (procedural synth) from joint speed + torque | Unreal (Lab + Walk) |
-| 2 | Physics debug overlay (contacts, forces, CoM, capture point, support polygon) | Python walk sim; Unreal lab (head torque) | Unreal Walk, web Walk |
-| 3 | Procedural terrain shared with training | `walk/course.py` (seeded generator, MJCF export) | Unreal Walk, web Walk |
+| 2 | Physics debug overlay (contacts, forces, CoM, capture point, support polygon) | Python walk sim | web Walk |
+| 3 | Procedural terrain shared with training | `walk/course.py` (seeded generator, MJCF export) | web Walk |
 | 4 | Sim-to-real gap check + ghost | `tools/gap_check.py` | web Library (ghost in the 3D view) |
-| 5 | Motor heat + battery model | `sim_features/motor_model.py` (Python), C++ port for the lab | Unreal (Lab + Walk), web Walk |
-| 7 | Synthetic head-camera data | `tools/synth_camera.py` (MuJoCo `head_rgbd`); Unreal "Record dataset" | files under `datasets/` |
-| 9 | Throwable objects | Python walk sim (MuJoCo free bodies) | Unreal Walk, web Walk |
+| 5 | Motor heat + battery model | `sim_features/motor_model.py` (Python) | web Walk |
+| 7 | Synthetic head-camera data | `tools/synth_camera.py` (MuJoCo `head_rgbd`) | files under `datasets/` |
+| 9 | Throwable objects | Python walk sim (MuJoCo free bodies) | web Walk |
 | 10 | Policy-vs-policy duel | `tools/skill_duel.py` (headless MuJoCo, same seeded lab scenario) | web Library |
 | 11 | Training montage | `train_head_skill.py --checkpoint-every`, `tools/training_montage.py` | web Library |
-| 12 | Slow-motion replay + free camera | Python walk sandbox ring buffer | Unreal Walk (free camera), web Walk |
+| 12 | Slow-motion replay | Python walk sandbox ring buffer | web Walk |
 | 14 | Teach a pose by demonstration (head only) | `behaviours/taught_poses.py` -> skill `pose_<id>` | web app (pose sliders -> save -> train) |
-| 15 | Action filter view (raw vs low-pass, jitter score) | Python walk sim; Unreal lab brain | Unreal (Lab + Walk), web Walk |
-| 17 | Torque alert tone | Unreal (same synth) when any torque fraction > 0.8 | Unreal |
-| 18 | Scenario scripts | `RobotControl/scenarios/*.json` (walk: Python; lab: Unreal + duel) | Unreal, web Walk |
-| 19 | Fall analysis | Python walk sim | Unreal Walk timeline, web Walk |
+| 15 | Action filter view (raw vs low-pass, jitter score) | Python walk sim | web Walk |
+| 18 | Scenario scripts | `RobotControl/scenarios/*.json` (walk: Python; lab: duel) | web Walk, web Library (duel) |
+| 19 | Fall analysis | Python walk sim | web Walk |
 
 ## Shared config: `RobotControl/configs/motor_model.json`
 
-Read by Python (`robotcontrol.sim_features.motor_model`) and by the Unreal lab (C++ port). A pytest checks the C++
-defaults match the file.
+Read by Python (`robotcontrol.sim_features.motor_model`).
 
 ```json
 {
@@ -132,7 +128,7 @@ drawing `geometry.boxes`, unchanged.
              {"t": 6.0, "do": "replay", "seconds": 3, "speed": 0.25} ] }
 ```
 Walk step kinds: `command`, `throw`, `reset`, `replay`, `filter`.
-Lab scenarios (`"target": "lab"`, played by the Unreal lab brain and by the duel tool):
+Lab scenarios (`"target": "lab"`, played by the duel tool):
 ```jsonc
 { "id": "lab_stress", "name": "Look-at under stress", "target": "lab", "skill": "look_at", "size_deg": 15,
   "duration_s": 12, "seed": 1,
@@ -141,8 +137,7 @@ Lab scenarios (`"target": "lab"`, played by the Unreal lab brain and by the duel
              {"t": 5, "do": "noise", "deg": 1.0}, {"t": 6, "do": "delay", "steps": 2},
              {"t": 8, "do": "strength", "pct": 70}, {"t": 9, "do": "target", "yaw_deg": -15, "pitch_deg": -5} ] }
 ```
-Lab step kinds: `target` (yaw_deg left +, pitch_deg down +), `push` (yaw/pitch direction, same shove as the panel's
-Push button: 0.25 s), `noise` (deg), `delay` (steps 0..4), `strength` (pct 30..100). Shipped scripts:
+Lab step kinds: `target` (yaw_deg left +, pitch_deg down +), `push` (yaw/pitch direction, a 0.25 s shove), `noise` (deg), `delay` (steps 0..4), `strength` (pct 30..100). Shipped scripts:
 `push_test`, `topple` (free_hold), `procedural_walk`, `lab_stress`, `lab_calm`.
 
 ## Skill tools (service)
@@ -152,8 +147,8 @@ Push button: 0.25 s), `noise` (deg), `delay` (steps 0..4), `strength` (pct 30..1
   "why": "..."}}`, Score = `{"version", "err_mean_deg", "err_max_deg", "torque_rms", "jitter", "energy_j",
   "would_stop": "" , "score"}` (lower score wins; weights in the tool). Headless MuJoCo stand scene, same seed for
   both, same disturbances.
-- `GET /runs` -> `{"ok": true, "runs": [{"file": "look_at_urlab_20261122_191054.csv", "skill", "target":
-  "sim|urlab|real", "stamp"}]}` (logs/*.csv, newest first, max 100).
+- `GET /runs` -> `{"ok": true, "runs": [{"file": "look_at_real_20261122_191054.csv", "skill", "target":
+  "sim|real", "stamp"}]}` (logs/*.csv, newest first, max 100).
 - `POST /gap` `{"a": file, "b": file, "tol_deg": 5}` -> `{"ok", "joints": [names], "t": [..<=400], "a_deg":
   [[per t per joint]], "b_deg": [...], "err_deg": [...], "max_deg": [per joint], "rms_deg": [per joint], "pass"}`.
   Files are names inside `logs/` only (no paths).
@@ -163,7 +158,7 @@ Push button: 0.25 s), `noise` (deg), `delay` (steps 0..4), `strength` (pct 30..1
   `POST /poses` `{"name", "yaw_deg", "pitch_deg"}` (name 1..32 chars `[A-Za-z0-9 _-]`, yaw -30..30, pitch -15..20)
   -> `{"ok", "pose"}`; `POST /poses/delete` `{"id"}`. Stored in `RobotControl/configs/taught_poses.json`. Each pose
   is a head skill `pose_<id>` (hold that head angle; head pitch + yaw only), listed by `/skills`, trained by
-  `/skills/train`, validated like the others, and loadable by the Unreal lab once its `deploy.json` passed.
+  `/skills/train`, validated like the others.
 - Synthetic camera data (CLI only): `python -m robotcontrol.tools.synth_camera --frames 200 --out datasets/head_cam`
   writes `rgb/00000.png`, `depth/00000.npy` (m), `seg/00000.png` (object id per pixel) and `labels.json`
   (per frame: head yaw/pitch, light, objects with class, colour, bbox [x0,y0,x1,y1]). `datasets/` is git-ignored.

@@ -10,7 +10,7 @@ import numpy as np
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-MODELS = ROOT / "UnrealProject/MJCF"
+MODELS = ROOT / "mjcf"
 jm = yaml.safe_load((ROOT / "RobotControl/configs/r1_joint_map.yaml").read_text())
 ok = True
 

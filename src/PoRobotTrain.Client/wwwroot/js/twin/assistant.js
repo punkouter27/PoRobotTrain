@@ -9,7 +9,7 @@ const SYNONYMS = {
   arm_raise: "raise the right arm forward, lift the right arm up, arm up, reach forward, right shoulder",
   hand_wave: "wave the right hand, wave hello, greet, say hi, wave goodbye",
 };
-// Spoken replies (`say`) and walk intents follow docs/service_api.md §1 so the Unreal twin (service matcher) and
+// Spoken replies (`say`) and walk intents follow docs/service_api.md §1 so the service matcher and
 // this page answer the same way. Walk intents apply only while the walk sandbox (simulation only) is active.
 const WALK_STEP = { vx: 0.5, vxFast: 1.0, vxSlow: 0.25, vy: 0.3, wz: 0.6 };
 const WALK_RULES = [

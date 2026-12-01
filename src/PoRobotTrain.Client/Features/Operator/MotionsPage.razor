@@ -22,12 +22,7 @@
         </div>
         <div class="motions-hero">
             <div class="motions-hero__ctrl">
-                <p class="po-muted">Pick a motion or quick pose and press ▶ to watch it live on the virtual robot here (or in Unreal). Motions move several joints at once, so they never run on the real robot.</p>
-                <div class="ctrl-row ops-row">
-                    <span class="ctrl-label">Virtual robot engine</span>
-                    <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "builtin" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("builtin")'>Built-in</RadzenButton>
-                    <RadzenButton class="@($"po-plain po-chip {(Ui.Engine == "unreal" ? "active" : string.Empty)}")" Click='() => Ui.SetEngineAsync("unreal")'>Unreal</RadzenButton>
-                </div>
+                <p class="po-muted">Pick a motion or quick pose and press ▶ to watch it live on the virtual robot here. Motions move several joints at once, so they never run on the real robot.</p>
                 <div class="player-bar" role="status">
                     @if (_player is { Running: true } pl)
                     {
@@ -281,7 +276,7 @@
     private static readonly IReadOnlyList<JointSpec> UpperBody = RobotJointCatalog.All.Where(j => j.Group is not (JointGroup.LeftLeg or JointGroup.RightLeg)).ToList();
     private static RobotJsonContext Ctx => RobotJsonContext.Default;
 
-    private string _target => Ui.PlayTarget;
+    private string _target => "practice";
     private List<PoseDto> _poses = [];
     private List<MotionSummaryDto> _motions = [];
     private PlayerStateDto? _player;

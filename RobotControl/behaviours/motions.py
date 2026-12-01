@@ -7,7 +7,7 @@ Joints a keyframe leaves out keep their previous keyframe's angle; joints no key
 Playback starts with a lead-in from the current pose to the first keyframe, so a clip never jumps.
 
 Playback, poses and modes run on the headless MuJoCo stand twin in this process (the same calibrated
-``SimBackend`` as the practice twin) and, for target ``urlab``, are mirrored onto the Unreal twin in puppet mode.
+``SimBackend`` as the practice twin); the web app's 3D viewer draws the published joint angles.
 There is no real-robot path here: a multi-joint clip on the stand-mounted R1 would power joints the operator did
 not ask for, so the service refuses target ``real``. Contract: docs/service_api.md section 5.
 """
@@ -181,7 +181,7 @@ def validate_clip(clip: dict, jm: JointMap, range_frac: float = SOFT_RANGE, spee
     real_why = []
     if any(jm.index_of(j) < LEG_JOINTS for j in joints):
         real_why.append("uses leg joints (stand-locked on the real robot)")
-    real_why.append("multi-joint playback on the real robot is not enabled (simulation and Unreal only)")
+    real_why.append("multi-joint playback on the real robot is not enabled (simulation only)")
     return {
         "ok": not issues,
         "issues": issues,
@@ -446,13 +446,11 @@ class SimPlayer:
         calibration,
         publish: Callable[[str, dict, str], None],
         log: Callable[[str], None],
-        mirror_factory: Optional[Callable[[], object]] = None,
     ):
         self.jm = jm
         self.calibration = calibration
         self.publish = publish
         self.log = log
-        self.mirror_factory = mirror_factory
         self.stop_ev = threading.Event()
         self.thread: Optional[threading.Thread] = None
         self.state: dict = {"running": False}
@@ -479,7 +477,6 @@ class SimPlayer:
         clip: Optional[dict] = None,
         mode: Optional[str] = None,
         joints: Sequence[str] = (),
-        mirror: bool = False,
         loop: bool = False,
         time_scale: float = 1.0,
         max_s: float = 600.0,
@@ -489,7 +486,7 @@ class SimPlayer:
             raise RuntimeError("the simulation player is busy")
         self.stop_ev.clear()
         args = dict(kind=kind, start=list(start_q_deg), who=who, job=job, clip=copy.deepcopy(clip), mode=mode,
-                    joints=list(joints), mirror=mirror, loop=loop, time_scale=time_scale, max_s=max_s, on_done=on_done)  # fmt: skip
+                    joints=list(joints), loop=loop, time_scale=time_scale, max_s=max_s, on_done=on_done)  # fmt: skip
         self.thread = threading.Thread(target=self._run, kwargs=args, daemon=True, name="sim-player")
         self.thread.start()
 
@@ -500,7 +497,7 @@ class SimPlayer:
         if self.thread is not None:
             self.thread.join(timeout)
 
-    def _run(self, kind, start, who, job, clip, mode, joints, mirror, loop, time_scale, max_s, on_done) -> None:
+    def _run(self, kind, start, who, job, clip, mode, joints, loop, time_scale, max_s, on_done) -> None:
         names = self.jm.names
         start_deg = dict(zip(names, start))
         if kind == "clip":
@@ -510,7 +507,7 @@ class SimPlayer:
         else:
             powered = [] if mode == "zero_torque" else list(joints)
             lead, total = 0.0, max_s
-        ok, reason, mir = True, "", None
+        ok, reason = True, ""
         self.state = {"running": True, "kind": kind, "job": job, "target_who": who,
                       "name": (clip or {}).get("name") or mode, "t": 0.0, "duration_s": None if kind == "mode" else round(total, 2),
                       "loop": loop, "mode": mode, "joints": powered}  # fmt: skip
@@ -519,11 +516,6 @@ class SimPlayer:
             backend = self._make_backend(powered, start)
             if kind == "mode" and mode == "damp":
                 backend.kp = backend.kp * 0.0  # velocity damping only: the joint is back-drivable
-            if mirror and self.mirror_factory is not None:
-                try:
-                    mir = self.mirror_factory()
-                except Exception as e:  # Unreal not running: keep simulating, say so
-                    self.log(f"{job}: Unreal twin not reachable, simulating headless ({e})")
             t0, step, k = time.monotonic(), 0.02, 0
             hold = {n: math.radians(start_deg[n]) for n in powered}
             while not self.stop_ev.is_set():
@@ -548,12 +540,6 @@ class SimPlayer:
                 backend.advance(t + step)
                 q, _, _ = backend.read()
                 q_deg = [round(math.degrees(float(v)), 1) for v in q]
-                if mir is not None:
-                    try:
-                        mir.push(q)
-                    except Exception as e:
-                        self.log(f"{job}: Unreal mirror stopped ({e})")
-                        mir = None
                 if k % 5 == 0:
                     pkt = {"t": round(t, 2), "q_deg": q_deg, "phase": kind, "behaviour": self.state["name"],
                            "temps_c": [34] * self.jm.num_joints, "max_temp_c": 34,
@@ -575,11 +561,6 @@ class SimPlayer:
             ok, reason = False, str(e)[:120]
             self.log(f"{job}: {e}")
         finally:
-            if mir is not None:
-                try:
-                    mir.close()
-                except Exception:
-                    pass
             if backend is not None:
                 try:
                     backend.close()

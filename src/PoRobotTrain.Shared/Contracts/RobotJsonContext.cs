@@ -41,8 +41,6 @@ namespace PoRobotTrain.Shared.Contracts;
 [JsonSerializable(typeof(ActivateSkillRequest))]
 [JsonSerializable(typeof(VerifySkillRequest))]
 [JsonSerializable(typeof(RejectSkillRequest))]
-[JsonSerializable(typeof(LabPlayRequest))]
-[JsonSerializable(typeof(LabPlayResultDto))]
 [JsonSerializable(typeof(SkillDetailDto))]
 // operator console (docs/service_api.md sections 4-7)
 [JsonSerializable(typeof(ConsoleStatusDto))]

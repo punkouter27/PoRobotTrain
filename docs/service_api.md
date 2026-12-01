@@ -3,9 +3,8 @@
 `python -m robotcontrol.behaviours.service` (127.0.0.1:8765) is the backend of the **Blazor control UI** (`src/`),
 through the .NET API proxy at `/api/robot/...`. The web app implements every endpoint below.
 
-The **Unreal app** is the simulation-only scenario lab (`docs/scenario_lab.md`). It runs the trained skills inside the
-engine and calls the service only for the walk sandbox (section 3). The service still drives the Unreal twin over
-URLab for a web app twin preview with the Unreal engine selected, and for the live mirror. The existing endpoints (`/status`,
+All physics is headless MuJoCo inside the service (5 ms step, 50 Hz policy); the web app's WebGPU 3D viewer only draws
+the poses the service reports. The existing endpoints (`/status`,
 `/preview`, `/check`, `/run`, `/stop`, `/monitor`, `/snapshot`, `/move_joint`, `/robot_view.png`) are unchanged.
 All bodies are JSON. Errors come back as `{"ok": false, "error": "..."}` (HTTP 400/404/409).
 
@@ -136,7 +135,7 @@ While it runs, `/status` shows `job: "robustness"` and `"progress": {"job": "rob
 
 ## 3. Level 2 walk sandbox (idea #20), simulation only
 
-The service runs a headless MuJoCo ground scene (`UnrealProject/MJCF/scene_ground.xml` plus the course boxes from
+The service runs a headless MuJoCo ground scene (`mjcf/scene_ground.xml` plus the course boxes from
 `robotcontrol/walk/course.py`, added at load; calibrated joint dynamics; 5 ms physics, 50 Hz policy) with the Level 2 velocity policy from `RobotControl/models/r1_level2_velocity/`. That folder holds a
 policy only after `RobotControl/training/validate_level2.py` passed. Walking never targets the real robot: the
 sandbox has no real backend, and the robot kit does not ship Level 2.
@@ -146,9 +145,7 @@ Policy contract (Unitree mjlab `r1_velocity`): obs 83 = `base_ang_vel(3)`, `proj
 Actions are 24, in joint-map `policy_index` 0–23 order (legs, waist, arms; the head is held at default).
 Exact term definitions and scales come from the policy's `deploy.yaml`.
 
-Unreal shows the sandbox in URLab **puppet mode** (the service pushes the full qpos, root pose included, every
-policy step, the same way as the live mirror, through `UnrealMirror.push_full(root7, q26)`; it retries every 3 s
-while Unreal is not reachable, and `puppet.connected` reports it). Unreal never simulates the robot. The Blazor twin polls `/walk/state`.
+The Blazor twin polls `/walk/state` and draws the robot from it; it never simulates the robot.
 
 ### `GET /walk/state`
 
@@ -177,7 +174,6 @@ while Unreal is not reachable, and `puppet.connected` reports it). Unreal never 
     "checkpoint_radius": 0.5,
     "boxes": [{"name": "ramp", "pos": [6, 0, 0.05], "size": [1.0, 0.6, 0.05], "quat": [0.999, 0, 0.035, 0], "rgba": [0.4, 0.45, 0.55, 1]}]
   },
-  "puppet": {"connected": true},  // whether the Unreal twin is receiving the poses
   // simulation-only extras, docs/sim_features.md (null before Start):
   "physics": {"com", "com_vel", "capture_point", "support", "cp_margin_m", "contacts"},
   "motors": {"names", "speed", "torque", "torque_frac"}, "thermal": {"temp_c", "hottest", "hottest_c", "warn", "limit"},
@@ -196,19 +192,18 @@ Before Start (`running: false`) the state still carries `policy_available`, `pol
 `geometry` and `mode: null`, so clients can draw the course; the live fields appear once it runs.
 
 MuJoCo world frame, metres, z up, quaternions `(w, x, y, z)`, box `size` = half extents (MuJoCo convention).
-Unreal converts with `MjUeConvert.h` (`pos_ue = (x, -y, z) * 100`).
 
 ### Commands
 
 | endpoint | body | effect |
 |---|---|---|
-| `POST /walk/start` | `{"course": "loop", "mode": "policy"}` | load the policy and scene, reset at the start, start stepping in real time; 409 if another job runs, 400 + `policy_reason` if no validated policy. `"mode": "hold"` always works: no policy, every joint is PD-held at its default pose and the pelvis hangs in a soft *virtual harness* (a weld, because the R1 cannot balance passively and would tip over in about 1 s). It tests the scene, rendering and puppet path; velocity commands are ignored and `cmd_limits` are all `[0, 0]`. `/walk/state` then reports `"mode": "hold"`, and clients must label it "Hold pose: no walking policy (held by a virtual harness)" |
+| `POST /walk/start` | `{"course": "loop", "mode": "policy"}` | load the policy and scene, reset at the start, start stepping in real time; 409 if another job runs, 400 + `policy_reason` if no validated policy. `"mode": "hold"` always works: no policy, every joint is PD-held at its default pose and the pelvis hangs in a soft *virtual harness* (a weld, because the R1 cannot balance passively and would tip over in about 1 s). It tests the scene and rendering; velocity commands are ignored and `cmd_limits` are all `[0, 0]`. `/walk/state` then reports `"mode": "hold"`, and clients must label it "Hold pose: no walking policy (held by a virtual harness)" |
 | `POST /walk/command` | `{"vx": 0.5, "vy": 0, "wz": 0}` | set the velocity command (clamped to `cmd_limits`). **Watchdog:** with no command for 0.5 s the command decays to zero, so a lost client stops the robot |
 | `POST /walk/reset` | `{}` | back to the start pose, lap timer reset |
-| `POST /walk/stop` | `{}` | stop stepping and release URLab puppet mode |
+| `POST /walk/stop` | `{}` | stop stepping |
 | `POST /walk/start` (extras) | `{"course": "procedural", "mode": "free_hold", "seed": 0, "difficulty": 0.5}` | `free_hold` = the PD hold WITHOUT the harness: the robot tips over in about a second (physics overlay, fall analysis, replay without a walking policy). `seed` / `difficulty` (0..1) only matter for `procedural` |
 | `POST /walk/throw` | `{"kind": "ball\|box", "speed": 4.0, "from_deg": 0.0}` | a prop 2 m from the pelvis at pelvis height, flying at it (speed 1..8 m/s; from_deg 0 = in front, 90 = robot's left). Ball r 0.10 m 0.45 kg, box 0.25 m 2 kg; at most 4 (oldest recycled). Not running -> ok false |
-| `POST /walk/replay` | `{"seconds": 3, "speed": 0.25}` \| `{"stop": true}` \| `{"auto_on_fall": true}` | replay the last 1..10 s at 0.1..1x; the simulation pauses meanwhile (the Unreal puppet gets the replayed frames). `auto_on_fall` replays 3 s at 0.25x one second after every fall |
+| `POST /walk/replay` | `{"seconds": 3, "speed": 0.25}` \| `{"stop": true}` \| `{"auto_on_fall": true}` | replay the last 1..10 s at 0.1..1x; the simulation pauses meanwhile. `auto_on_fall` replays 3 s at 0.25x one second after every fall |
 | `POST /walk/filter` | `{"alpha": 0.5, "apply": false}` | action low-pass (EMA); applied to the walk sim only when `apply` is on |
 | `POST /walk/scenario` | `{"id": "push_test"}` \| `{"stop": true}` | (re)start with the scenario's course / mode / seed and play its steps on sim time (`RobotControl/scenarios/`, target `walk`); 404 unknown id, 400 a lab scenario. A `"fallback_mode"` in the file is used when its mode is `policy` and no validated policy exists |
 | `GET /scenarios` | | `{"ok", "scenarios": [{"id", "name", "target", "description", "duration_s"}]}` |
@@ -228,8 +223,7 @@ Safety contract, which the client must keep:
 
 - Read-only features (health, events, history, power, IMU, camera, versions, network, docs, chat) never command a motor.
 - Motions, poses and modes power several joints at once, so they run **only** on the simulated stand twin: target
-  `practice` (practice twin), `sim` (headless, shown as the virtual robot) or `urlab` (the same, mirrored onto
-  Unreal in puppet mode). Target `real` is refused with HTTP 400 and a reason. Never offer it as a choice.
+  `practice` (practice twin) or `sim` (headless, shown as the virtual robot). Target `real` is refused with HTTP 400 and a reason. Never offer it as a choice.
 - The pre-flight checklist and the session limits only add restrictions to the robot gates; they never remove one.
 - `POST /estop` is the software STOP for the real robot only. The remote (L2+B for 5 s) stays the hardware emergency stop; clients say so next to the button.
 
@@ -286,11 +280,11 @@ Probes run in parallel, each with a short timeout (the whole call takes well und
 
 ```json
 {"ok": true, "overall": "ok", "failing": 0, "checked_at": 1795274707.2,
- "rows": [{"section": "Services", "name": "Unreal twin (URLab)", "ok": false, "optional": true, "ms": 2.1,
-           "detail": "127.0.0.1:5555 ConnectionRefusedError"}]}
+ "rows": [{"section": "Services", "name": "Robot SSH (192.168.123.164:22)", "ok": false, "optional": true, "ms": 501.3,
+           "detail": "192.168.123.164:22 TimeoutError"}]}
 ```
 
-Sections: `Services` (service, URLab, robot SSH, robot state stream), `Data` (joint map, poses, motions, robustness
+Sections: `Services` (service, robot SSH, robot state stream), `Data` (joint map, poses, motions, robustness
 report, Level 2 policy, docs, one row per policy with its validation gate), `Robot` (critical events in the last
 10 min, motor temperatures, battery), `Jobs`. `overall` is `degraded` if a non-optional row fails. Show optional
 failures as OFF, not FAIL.
@@ -377,7 +371,7 @@ have their own Stop. A powered run gets Ctrl-C through its pty and `pkill -INT` 
 its joints. Response: `{"ok": true, "stopped": ["run"], "robot": "confirmed", "note": "..."}`. `robot` is `confirmed`
 (the robot answered), `unconfirmed` (unreachable or timed out: `ok` is false and `error` tells the operator to use the
 remote), `read_only` (a no-power job ended) or `idle` (nothing ran on the robot). The web app shows the STOP at the top
-of the real-robot column on the Robots page only, also bound to `Esc`. (The Unreal lab's own STOP stops its in-engine brain and the walk sandbox.)
+of the real-robot column on the Robots page only, also bound to `Esc`.
 
 ### Session limits
 
@@ -395,7 +389,7 @@ Caps last for this service session only.
 
 ### `POST /mode`
 
-`{"mode": "damp" | "zero_torque" | "hold" | "off", "target": "practice" | "sim" | "urlab", "joints": ["right_elbow_joint"], "max_s": 120}`
+`{"mode": "damp" | "zero_torque" | "hold" | "off", "target": "practice" | "sim", "joints": ["right_elbow_joint"], "max_s": 120}`
 
 - `damp`: the named joints are velocity-damped only (kp 0), so they are back-drivable.
 - `hold`: the named joints are PD-held at their current angle.
@@ -438,7 +432,7 @@ HTTP 400 with `{"error": "motion failed validation", "validation": {...}}`.
 ```json
 "validation": {"ok": false, "duration_s": 5.0, "joints": ["right_elbow_joint"], "max_vel_deg_s": {"right_elbow_joint": 75.0},
                "issues": [{"level": "error", "message": "…", "keyframe": 2, "joint": "right_elbow_joint"}],
-               "real_eligible": false, "real_reasons": ["multi-joint playback on the real robot is not enabled (simulation and Unreal only)"]}
+               "real_eligible": false, "real_reasons": ["multi-joint playback on the real robot is not enabled (simulation only)"]}
 ```
 
 | endpoint | body / reply |
@@ -480,7 +474,7 @@ stores the offsets in `RobotControl/user_data/joint_zero_offsets.json` with `"ap
 ### Network
 
 `GET /network` returns `{"interfaces": [{"name": "Ethernet 2", "ipv4": ["192.168.123.99"]}], "profiles": [{"name", "target", "host", "port", "interface", "note"}], "active": "sim"}`.
-The defaults are `sim`, `urlab` and `real` (192.168.123.164:22). Saved profiles live in the git-ignored
+The defaults are `sim` and `real` (192.168.123.164:22). Saved profiles live in the git-ignored
 `RobotControl/user_data/connection_profiles.json`. `POST /network/test {"host", "port", "icmp": true}` returns
 `{"reachable", "tcp_ok", "tcp_ms", "ping_ok", "ping_ms", "detail"}`. `POST /network/profiles {"profile": {...}}`
 adds or replaces a profile. `/network/profiles/delete {"name"}` and `/network/active {"name"}` remove one or
@@ -544,7 +538,7 @@ returns a **superset of `/assistant/interpret`** plus `answer`, `pose`, `session
 
 - `kind: "answer"`: a status answer (battery, temperatures, faults, what is running, robot connection, pre-flight,
   limits, versions, poses, motions, IMU, walk). Show `answer` and speak `say`.
-- `kind: "pose"`: `pose` names a pose. Offer "Preview pose" (target practice or urlab); never start it unasked.
+- `kind: "pose"`: `pose` names a pose. Offer "Preview pose" (target practice or sim); never start it unasked.
 - `behaviour` / `joint` / `walk` / `unknown`: exactly as `/assistant/interpret`. Follow-ups use the session
   memory (40 turns): `again`, `bigger`, `smaller`, `what did I ask?`.
 
@@ -582,7 +576,7 @@ this PC (never the robot). It is refused with 409 while another job runs. While 
 `{"job": "train", "done": k, "total": n}` (PPO iterations). STOP cancels it, and the previous policy stays in place.
 The web app shows the progress bar and the per-skill state, and locks Play / Run for skills that are not `ready`.
 
-### Versions (training sessions), copy to robot, Unreal link
+### Versions (training sessions), copy to robot
 
 Every training run is stored as `models/head_skills/<skill>/versions/v<N>/`; the folder `<skill>/` holds the ACTIVE
 version that every runtime loads. A retrain activates its new version only when it passed, so a failed retrain never
@@ -598,15 +592,13 @@ replaces a working skill (`behaviours/skill_versions.py`).
 
 Each session in `GET /skills` carries `stage` (`trained` / `virtual_passed` / `physical_passed` / `stand_proven`), `physical` (the latest powered stand run of that exact sha256: `passed`, `mean_err_deg`, `max_err_deg`, `tol_deg` = 3, `samples`, `reason`), `verified` and `rejected` (`at`, `note`). The service records `physical` itself when a real `run` of a trained skill ends: it judges the primary joint's 5 Hz target/measured telemetry against the copy the robot ran (`robot_copies.json`). Records live in the git-ignored `logs/head_skills/promotion.json` (`RobotControl/behaviours/promotion.py`).
 | `POST /skills/push {"behaviour"}` | job `push`: copy the active version to the robot (`skill_push.py`); moves nothing. Its `@pushed <id> v<N> <sha>` line updates `robot` |
-| `POST /lab/play {"behaviour", "size"}` | ask the Unreal scenario lab to play a skill; `unreal_running` says whether the lab polled in the last 5 s |
-| `GET /lab/poll?seen=<seq>` | the Unreal lab's 1 s poll: the latest request; records the lab as running and `seen` as acknowledged (`/status.lab`) |
 
 ### Skill tools and taught poses (docs/sim_features.md #4, #10, #11, #14)
 
 | Endpoint | What it does |
 |---|---|
 | `POST /skills/duel {"skill", "a", "b", "scenario"}` | two versions (number, `null` = current) under the same seeded lab scenario in headless MuJoCo (`tools/skill_duel.py`) -> `{"ok", "result": {"skill", "scenario", "a", "b", "winner": "a\|b\|tie", "why"}}`; each side `{"version", "err_mean_deg", "err_max_deg", "torque_rms", "jitter", "energy_j", "would_stop", "score"}` (lower wins) |
-| `GET /runs` | run logs in `logs/` (`<skill>_<sim\|urlab\|real>_<stamp>.csv`), newest first, max 100 |
+| `GET /runs` | run logs in `logs/` (`<skill>_<sim\|real>_<stamp>.csv`), newest first, max 100 |
 | `POST /gap {"a", "b", "tol_deg"}` | joint-by-joint comparison of two run logs (plain names inside `logs/` only; 400 otherwise): `joints, t (<= 400), a_deg, b_deg, err_deg, max_deg, rms_deg, pass` (+ `overlap_s`, `worst`) |
 | `GET /skills/montage?skill=<id>` | training montage GIF (`tools/training_montage.py`, rebuilt when a checkpoint is newer): `{"ok", "frames", "checkpoints", "fps", "gif_base64"}`, or ok false with `error` / `reason` (no checkpoints: train with `--checkpoint-every`) |
 | `POST /skills/train` | also takes `"checkpoint_every": n` (0..3000) -> `--checkpoint-every n` |
@@ -617,5 +609,4 @@ Each session in `GET /skills` carries `stage` (`trained` / `virtual_passed` / `p
 
 `/preview` accepts `"version": n` for a trained skill to play a stored session on the virtual robot (the runner's
 `--skill-version`, refused for target `real`). `/check` and `/run` refuse a `version`: the real robot always runs the
-active version. The
-Unreal lab reads the same folder (`deploy.json`) and applies the same gate; its Reload button picks up a new skill.
+active version.

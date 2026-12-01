@@ -311,7 +311,7 @@ def build(compress: bool) -> dict:
 
     manifest = {
         "schema": 1,
-        "model": "UnrealProject/MJCF/scene_stand.xml",
+        "model": "mjcf/scene_stand.xml",
         "jointMap": "RobotControl/configs/r1_joint_map.yaml",
         "units": {"length": "m", "angle": "deg (joints), quaternions xyzw"},
         "up": "z",

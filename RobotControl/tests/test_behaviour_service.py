@@ -12,7 +12,7 @@ from robotcontrol.behaviours import service as S
 
 @pytest.fixture
 def svc(monkeypatch):
-    s = S.Service(mirror_enabled=False)
+    s = S.Service()
     started = []
 
     def fake_start(job, cmd, p, pty=False):
@@ -53,9 +53,9 @@ def test_run_refused_until_preview_and_check(svc):
     assert "busy" not in svc.status() and svc.status()["job"] == "run"
 
 
-def test_preview_targets_urlab_and_check_is_read_only(svc):
+def test_preview_targets_sim_and_check_is_read_only(svc):
     svc.preview(P)
-    assert svc.started[-1][1][-2:] == ["--target", "urlab"]
+    assert svc.started[-1][1][-2:] == ["--target", "sim"]
     svc.job = None
     svc.check(P)
     remote = svc.started[-1][1][-1]
@@ -124,11 +124,11 @@ def test_failed_preview_clears_step1_and_names_the_error(svc):
     lines = [
         "Traceback (most recent call last):\n",
         '  File "x.py", line 1\n',
-        "zmq.error.Again: Resource temporarily unavailable\n",
+        "RuntimeError: scene failed to load\n",
     ]
     svc._pump("preview", _FakeProc(lines, 1), P)
     assert svc.previewed is None
-    assert "Unreal twin" in svc.status()["results"]["preview"]["reason"]
+    assert "scene failed to load" in svc.status()["results"]["preview"]["reason"]
 
 
 def test_parse_head_lines():

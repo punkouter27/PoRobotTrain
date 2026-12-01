@@ -2,10 +2,9 @@
 
 * ``/walk/command`` sets the velocity command; a watchdog ramps it to zero when no command arrives for 0.5 s,
   so a client that disappears stops the robot.
-* Every policy step the full pose (floating base + 26 joints) is handed to a puppet thread that pushes it into
-  the Unreal twin (URLab puppet mode, the live-mirror path). Unreal never simulates the robot.
+* Clients (the Blazor web app's 3D viewer) read the pose from ``/walk/state``; they never simulate the robot.
 * Replay (docs/sim_features.md #12): the simulation pauses and the last 1..10 s of recorded frames are played back
-  (puppet + ``/walk/state``) at 0.1..1x; ``auto_on_fall`` replays 3 s at 0.25x one second after every fall.
+  (through ``/walk/state``) at 0.1..1x; ``auto_on_fall`` replays 3 s at 0.25x one second after every fall.
 * Scenario scripts (#18): ``RobotControl/scenarios/<id>.json`` steps run on sim time inside this loop.
 * Simulation only: there is no robot backend here.
 """
@@ -24,7 +23,6 @@ from .sim import MODES, POLICY_DT, WalkSim
 
 WATCHDOG_S = 0.5
 WATCHDOG_RAMP_S = 0.3
-PUPPET_RETRY_S = 3.0
 AUTO_REPLAY_DELAY_S = 1.0
 AUTO_REPLAY = {"seconds": 3.0, "speed": 0.25}
 
@@ -32,11 +30,9 @@ AUTO_REPLAY = {"seconds": 3.0, "speed": 0.25}
 class WalkSandbox:
     def __init__(
         self,
-        mirror_factory: Optional[Callable[[], object]] = None,
         log: Callable[[str], None] = print,
         model_dir=MODEL_DIR,
     ):
-        self.mirror_factory = mirror_factory  # () -> object with push_full(root7, q) and close(); None = no Unreal
         self.log = log
         self.model_dir = model_dir
         self.lock = threading.Lock()
@@ -49,10 +45,6 @@ class WalkSandbox:
         self.cmd_at = 0.0
         self.stop_evt = threading.Event()
         self.thread: Optional[threading.Thread] = None
-        self.puppet_thread: Optional[threading.Thread] = None
-        self.puppet_pose: Optional[tuple] = None
-        self.puppet_evt = threading.Event()
-        self.puppet_connected = False
         self.overruns = 0
         self.auto_on_fall = False
         self.replay: Optional[dict] = None  # {"frames", "speed", "pos", "duration_s"} while active
@@ -99,7 +91,6 @@ class WalkSandbox:
                 "running": self.running,
                 "courses": sorted(COURSES),
                 "modes": list(MODES),
-                "puppet": {"connected": self.puppet_connected},
             }
             if sim is None:
                 empty = ("physics", "motors", "thermal", "battery", "action_filter", "props", "fall_analysis",
@@ -166,9 +157,6 @@ class WalkSandbox:
         self.stop_evt.clear()
         self.thread = threading.Thread(target=self._loop, name="walk-sim", daemon=True)
         self.thread.start()
-        if self.mirror_factory is not None:
-            self.puppet_thread = threading.Thread(target=self._puppet_loop, name="walk-puppet", daemon=True)
-            self.puppet_thread.start()
         extra = f" seed={seed} difficulty={difficulty:g}" if course_name == "procedural" else ""
         self.log(f"walk: started course={course_name} mode={mode}{extra}")
         return {"ok": True}
@@ -328,11 +316,10 @@ class WalkSandbox:
 
     def stop(self) -> dict:
         self.stop_evt.set()
-        self.puppet_evt.set()
-        for t in (self.thread, self.puppet_thread):
-            if t is not None and t.is_alive() and t is not threading.current_thread():
-                t.join(timeout=2.0)
-        self.thread = self.puppet_thread = None
+        t = self.thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=2.0)
+        self.thread = None
         with self.lock:
             was = self.running
             self.running = False
@@ -343,7 +330,7 @@ class WalkSandbox:
 
     # ------------------------------------------------------------------ threads
     def _tick_locked(self):
-        """One 20 ms tick (lock held): advance the replay, or step the simulation. Returns the pose to push."""
+        """One 20 ms tick (lock held): advance the replay, or step the simulation. Returns the pose shown."""
         sim = self.sim
         if self.replay is not None:
             r = self.replay
@@ -380,9 +367,7 @@ class WalkSandbox:
         next_t = time.perf_counter()
         while not self.stop_evt.is_set():
             with self.lock:
-                root, q = self._tick_locked()
-            self.puppet_pose = (root, q)
-            self.puppet_evt.set()
+                self._tick_locked()
             next_t += POLICY_DT
             delay = next_t - time.perf_counter()
             if delay > 0:
@@ -390,47 +375,3 @@ class WalkSandbox:
             elif delay < -0.25:  # fell far behind (debugger, laptop sleep): resync instead of fast-forwarding
                 self.overruns += 1
                 next_t = time.perf_counter()
-
-    def _puppet_loop(self) -> None:
-        mirror = None
-        next_try = 0.0
-        warned = False
-        while not self.stop_evt.is_set():
-            self.puppet_evt.wait(timeout=0.2)
-            self.puppet_evt.clear()
-            if self.stop_evt.is_set():
-                break
-            if mirror is None:
-                if time.monotonic() < next_try:
-                    continue
-                try:
-                    mirror = self.mirror_factory()
-                    self.puppet_connected = True
-                    self.log("walk: Unreal twin connected (puppet mode)")
-                except Exception as e:
-                    next_try = time.monotonic() + PUPPET_RETRY_S
-                    if not warned:  # once per run; it keeps retrying quietly
-                        self.log(f"walk: Unreal twin not reachable ({str(e).splitlines()[0][:80]}); web view only")
-                        warned = True
-                    self.puppet_connected = False
-                    continue
-            pose = self.puppet_pose
-            if pose is None:
-                continue
-            try:
-                mirror.push_full(*pose)
-            except Exception as e:
-                self.log(f"walk: Unreal puppet lost ({str(e).splitlines()[0][:80]})")
-                try:
-                    mirror.close()
-                except Exception:
-                    pass
-                mirror = None
-                self.puppet_connected = False
-                next_try = time.monotonic() + PUPPET_RETRY_S
-        if mirror is not None:
-            try:
-                mirror.close()
-            except Exception:
-                pass
-        self.puppet_connected = False

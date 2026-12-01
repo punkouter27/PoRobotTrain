@@ -2,7 +2,7 @@
 
     python -m robotcontrol.tools.gap_check look_at_sim_20261122_185903.csv look_at_real_20261122_191054.csv
 
-Run logs are the runner's CSV files ``logs/<skill>_<sim|urlab|real>_<stamp>.csv`` (header ``t, phase,
+Run logs are the runner's CSV files ``logs/<skill>_<sim|real>_<stamp>.csv`` (header ``t, phase,
 target_<joint>..., <26 joint names>``). B is resampled onto A's time base after both start at t = 0
 (``sim_real_diff.compare``); the curves are downsampled to at most MAX_POINTS for the web app's ghost view.
 Only plain file names inside ``logs/`` are accepted (no paths).
@@ -26,7 +26,7 @@ from .sim_real_diff import compare
 
 MAX_POINTS = 400
 MAX_RUNS = 100
-RUN_RE = re.compile(r"^(?P<skill>[A-Za-z0-9_]+?)_(?P<target>sim|urlab|real)_(?P<stamp>\d{8}_\d{6})\.csv$")
+RUN_RE = re.compile(r"^(?P<skill>[A-Za-z0-9_]+?)_(?P<target>sim|real)_(?P<stamp>\d{8}_\d{6})\.csv$")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.csv$")
 
 

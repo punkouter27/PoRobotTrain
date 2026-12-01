@@ -1,7 +1,7 @@
 """Loader for ``r1_joint_map.yaml`` -- the single source of truth for joint order,
 motor slots, limits and gains.
 
-Everything downstream (MJCF twin, URLab bridge, Unitree SDK2 interface, ONNX
+Everything downstream (MJCF twin, Unitree SDK2 interface, ONNX
 validator, safety guard) indexes joints in *policy order* (``policy_index``)
 and uses this class to translate to motor slots / actuator names.
 """
@@ -20,7 +20,7 @@ SOFT_LIMIT_FRACTION = 0.9
 
 
 def actuator_name_for(joint_name: str) -> str:
-    """MJCF/URLab actuator name convention: joint name without the ``_joint`` suffix."""
+    """MJCF actuator name convention: joint name without the ``_joint`` suffix."""
     return joint_name[:-6] if joint_name.endswith("_joint") else joint_name
 
 

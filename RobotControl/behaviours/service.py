@@ -1,13 +1,13 @@
-"""Behaviour service: the Unreal panel's buttons call this local HTTP API (127.0.0.1 only).
+"""Behaviour service: the Blazor web app calls this local HTTP API (127.0.0.1 only).
 
-    python -m robotcontrol.behaviours.service            # then press Play in Unreal
+    python -m robotcontrol.behaviours.service            # then open the web app
 
 Endpoints (JSON):
   GET  /status                 state, last lines of output, which buttons are allowed and why not
-  POST /preview   {params}     run the behaviour on the Unreal twin (behaviours.runner --target urlab)
+  POST /preview   {params}     run the behaviour on the simulated stand twin (behaviours.runner --target sim)
   POST /check     {params}     READ-ONLY run on the robot (nothing published): robot reachable, head centred
   POST /run       {params, "confirm": true}
-                               powered run on the robot + live mirror of the measured angles in Unreal
+                               powered run on the robot + live stream of its measured angles
   POST /stop                   interrupt whatever is running (robot: Ctrl-C -> head released, then exit)
   POST /assistant/interpret    plain words -> suggestion (voice), never starts anything
   GET  /robustness             latest robustness sweep report (logs/robustness/latest.json)
@@ -25,8 +25,6 @@ Endpoints (JSON):
   POST /skills/reject {"behaviour", "version", "note"}    the owner rejects it at gate 3: back to "virtual passed"
   POST /skills/push {"behaviour"}  copy the active version to the robot (job "push"); moves nothing
   POST /skills/share {"behaviour"} publish the active UNITE version to the UNITE brain store (job "share", R44)
-  POST /lab/play {"behaviour", "size"}   ask the Unreal scenario lab to play a skill (simulation only)
-  GET  /lab/poll?seen=<seq>    the Unreal lab's poll: the latest play request (and proof that Unreal is running)
   Operator console (health, events, history, power, IMU, camera, versions, e-stop, limits, modes, poses, motions,
   store, calibration, network, pre-flight, docs, chat): behaviours/console.py
   Contract for the last four groups: docs/service_api.md
@@ -74,7 +72,7 @@ from .console import Console
 from .http_server import ServiceHTTPServer
 from .http_server import ThreadingHTTPServer as ThreadingHTTPServer
 from .http_server import make_handler as _make_http_handler
-from .mirror import ROBOT, ROBOT_DIR, UnrealMirror, robot_stream
+from .mirror import ROBOT, ROBOT_DIR, robot_stream
 from .move_joint import validate_move_request
 from .robot_view import StandRenderer
 from .stand_behaviours import BEHAVIOUR_SPECS
@@ -122,8 +120,6 @@ def failure_reason(line: str) -> str:
         return s.split(" - ")[0][:90]
     if s.startswith("NOT STARTED"):
         return s.split(":", 1)[-1].strip()[:90]
-    if "Resource temporarily unavailable" in s or "zmq.error.Again" in s:
-        return "lost the connection to the Unreal twin (is it still running?)"
     for key in ("REFUSE", "Error:", "error:", "Connection refused", "timed out", "No route to host"):
         if key in s:
             return s[:90]
@@ -305,7 +301,7 @@ def runner_args(p: dict) -> list:
 
 
 class Service:
-    def __init__(self, address: str = "tcp://localhost", mirror_enabled: bool = True):
+    def __init__(self):
         self.lock = threading.Lock()
         self.lines = collections.deque(maxlen=200)
         self.job: Optional[str] = None  # "preview" | "check" | "run" | "monitor" | "snapshot" | "robustness" | "walk"
@@ -324,8 +320,6 @@ class Service:
         self.telemetry: dict = {}
         self.last_real_q_deg: Optional[list] = None
         self.real_connected: bool = False
-        self.address = address
-        self.mirror_enabled = mirror_enabled
         self.mirror_stop = threading.Event()
         self.mirror_procs: list = []
         self.mirror_samples = 0
@@ -336,10 +330,6 @@ class Service:
         self.console = Console(self)
         self._skills: Optional[dict] = None
         self._skills_at = 0.0
-        # web app -> Unreal scenario lab: the latest play request, and when the lab last polled for it
-        self.lab_request: Optional[dict] = None
-        self.lab_seen_at = 0.0
-        self.lab_ack_seq = 0
 
     # ------------------------------------------------------------------ helpers
     def log(self, s: str) -> None:
@@ -368,19 +358,6 @@ class Service:
                 self.calibration.bus_voltage_v = float(cur["bus_v"])
         elif who == "practice" and isinstance(cur.get("q_deg"), list) and len(cur["q_deg"]) == self.jm.num_joints:
             self.practice_q_deg = [float(v) for v in cur["q_deg"]]
-
-    def _sync_unreal_to_real(self) -> None:
-        if not self.mirror_enabled or not self.last_real_q_deg:
-            return
-        try:
-            m = UnrealMirror(self.jm, self.address)
-            try:
-                m.push([math.radians(v) for v in self.last_real_q_deg])
-            finally:
-                m.close()
-            self.log("twin synced to physical robot pose")
-        except Exception as e:
-            self.log(f"twin pose sync skipped: {e}")
 
     def why_not_run(self, p: Optional[dict], practice: bool = False, cheap: bool = False) -> Optional[str]:
         """cheap: for /status (polled often, under the lock) the pre-flight part uses cached checks only."""
@@ -439,11 +416,6 @@ class Service:
                     for s in BEHAVIOUR_SPECS.values()
                 ],
                 "skills": list(skills.values()),
-                "lab": {
-                    "request": self.lab_request,
-                    "ack_seq": self.lab_ack_seq,
-                    "unreal_seen_s": round(now - self.lab_seen_at, 1) if self.lab_seen_at else None,
-                },
                 "joint_names": [n.replace("_joint", "") for n in self.jm.names],
                 "joint_limits_deg": [
                     [round(math.degrees(float(lo)), 1), round(math.degrees(float(hi)), 1)]
@@ -554,17 +526,15 @@ class Service:
         self.console.on_job_done(job, ok, "" if ok else (reason or f"exit code {code}"), bool(p.get("_practice")))
         if stand_run:
             self._record_stand_run(p["behaviour"], samples, ok, reason or ("" if ok else f"exit code {code}"))
-        if job in ("check", "move_real") and ok and not p.get("_practice"):
-            self._sync_unreal_to_real()
         if job == "run":
             self.checked = None  # a fresh check is required before the next robot run
             time.sleep(1.0)
             self.mirror_stop.set()
 
     # ------------------------------------------------------------------ actions
-    def preview(self, p: dict, target: str = "urlab") -> dict:
-        if target not in ("urlab", "sim"):
-            raise ValueError(f"preview target must be 'urlab' or 'sim', got {target!r}")
+    def preview(self, p: dict, target: str = "sim") -> dict:
+        if target != "sim":
+            raise ValueError(f"preview target must be 'sim' (the simulated stand twin), got {target!r}")
         if p.get("version"):
             st = head_skills.skill_status(p["behaviour"], p["version"])
             why = None if st["state"] == "ready" else f"v{p['version']}: {st['reason']}"
@@ -652,13 +622,11 @@ class Service:
                 + " --target real --go --yes"
             )
             self._start("run", ["ssh", "-tt", *SSH_OPTS, ROBOT, remote], p, pty=True)
-        if self.mirror_enabled:
-            threading.Thread(target=self._mirror, daemon=True).start()
         return {"ok": True}
 
     def move_joint(self, joint: str, target_deg: float, target: str = "real", confirm: bool = False) -> dict:
-        if target not in ("real", "urlab", "sim", "practice"):
-            raise ValueError(f"target must be 'real', 'practice', 'urlab', or 'sim', got {target!r}")
+        if target not in ("real", "practice", "sim"):
+            raise ValueError(f"target must be 'real', 'practice', or 'sim', got {target!r}")
         _, clamped_rad = validate_move_request(
             self.jm, joint, float(target_deg), "real" if target in ("real", "practice") else target
         )
@@ -739,17 +707,6 @@ class Service:
         self.mirror_samples = 0
         procs: list = []
         self.mirror_procs = procs
-        mirror: Optional[UnrealMirror] = None
-        if self.mirror_enabled and not max_samples:
-            try:
-                mirror = UnrealMirror(self.jm, self.address)
-            except Exception as e:
-                self.log(f"mirror unavailable: {e}")
-                if not stop_job_on_exit:
-                    return
-        if mirror is not None:
-            self.log("mirror: showing the robot's measured angles in Unreal")
-
         i_yaw, i_pitch = self.jm.index_of("head_yaw_joint"), self.jm.index_of("head_pitch_joint")
         reason = ""
         try:
@@ -766,8 +723,6 @@ class Service:
                 if self.mirror_samples == 0 and "max_temp_c" not in pkt:
                     why = _mirror_mod.last_telemetry_error or "robot sent joint angles only"
                     self.log(f"{source_name}: no temperatures/battery from the robot ({why})")
-                if mirror is not None:
-                    mirror.push(q)
                 self.mirror_samples += 1
                 self.update_head(
                     "real", {"yaw": math.degrees(q[i_yaw]), "pitch": math.degrees(q[i_pitch])}, source=source_name
@@ -778,8 +733,6 @@ class Service:
                 self.update_telemetry("real", tpkt, source=source_name)
                 if max_samples and self.mirror_samples >= max_samples:
                     break
-            if max_samples and self.mirror_samples > 0:
-                threading.Thread(target=self._sync_unreal_to_real, daemon=True).start()
             if stop_job_on_exit and self.mirror_samples == 0 and not self.mirror_stop.is_set():
                 reason = "physical robot 192.168.123.164 unreachable or no lowstate yet"
                 with self.lock:
@@ -794,8 +747,6 @@ class Service:
                 except Exception:
                     pass
             self.mirror_procs = []
-            if mirror is not None:
-                mirror.close()
             self.log(f"{source_name}: ended after {self.mirror_samples} samples")
             if stop_job_on_exit:
                 with self.lock:
@@ -809,9 +760,6 @@ class Service:
                     self.last_result = f"{source_name} OK" if ok else f"{source_name} FAILED ({reason})"
                     if self.job == source_name:
                         self.job = None
-
-    def _mirror(self) -> None:
-        self._consume_stream("run", stop_job_on_exit=False)
 
     def _practice_stream(self) -> None:
         self.mirror_stop.clear()
@@ -861,7 +809,7 @@ class Service:
                 self.log("practice monitor: read-only live stream on virtual stand twin")
                 threading.Thread(target=self._practice_stream, daemon=True).start()
                 return {"ok": True}
-            self.log("monitor: read-only live telemetry + Unreal twin mirror")
+            self.log("monitor: read-only live telemetry from the robot")
         threading.Thread(target=self._consume_stream, args=("monitor", True), daemon=True).start()
         return {"ok": True}
 
@@ -1119,31 +1067,12 @@ class Service:
             self._skills_at = 0.0
         return {"ok": True}
 
-    def lab_play(self, body: dict) -> dict:
-        sid = str(body.get("behaviour") or "")
-        why = trained_why_not(sid) if sid in head_skills.SKILLS else f"{sid!r} is not a trained skill"
-        if why:
-            return {"ok": False, "error": why, "_code": 400}
-        size = float(body.get("size", 10.0))
-        with self.lock:
-            seq = (self.lab_request or {}).get("seq", 0) + 1
-            self.lab_request = {"seq": seq, "behaviour": sid, "size": size, "at": time.time()}
-        alive = self.lab_seen_at and time.time() - self.lab_seen_at < 5.0
-        return {"ok": True, "seq": seq, "unreal_running": bool(alive)}
-
-    def lab_poll(self, seen: int) -> dict:
-        with self.lock:
-            self.lab_seen_at = time.time()
-            self.lab_ack_seq = max(self.lab_ack_seq, seen)
-            return {"ok": True, "request": self.lab_request}
-
     # ------------------------------------------------------------------ Level 2 walk sandbox (simulation only)
     def _walk(self):
         if self.walk is None:
             from ..walk.sandbox import WalkSandbox
 
-            factory = (lambda: UnrealMirror(self.jm, self.address)) if self.mirror_enabled else None
-            self.walk = WalkSandbox(mirror_factory=factory, log=self.log)
+            self.walk = WalkSandbox(log=self.log)
         return self.walk
 
     def walk_state(self) -> dict:
@@ -1163,7 +1092,7 @@ class Service:
             with self.lock:
                 if self.job and self.job != "walk":
                     return {"ok": False, "error": f"{self.job} is running", "_code": 409}
-                self.job = "walk"  # reserve URLab + the job slot while the scene loads
+                self.job = "walk"  # reserve the job slot while the scene loads
             try:
                 seed, difficulty = int(body.get("seed", 0)), float(body.get("difficulty", 0.5))
             except (TypeError, ValueError):
@@ -1359,12 +1288,10 @@ def make_handler(svc: Service):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Local behaviour service for the Unreal panel")
+    ap = argparse.ArgumentParser(description="Local behaviour service for the Blazor web app")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--address", default="tcp://localhost", help="URLab server")
-    ap.add_argument("--no-mirror", action="store_true")
     args = ap.parse_args(argv)
-    svc = Service(args.address, mirror_enabled=not args.no_mirror)
+    svc = Service()
     svc.console.events.path = LOGS_DIR / "events" / "events.jsonl"
     srv = ServiceHTTPServer(("127.0.0.1", args.port), make_handler(svc))
     print(f"behaviour service on http://127.0.0.1:{args.port}  (Ctrl-C to quit)", flush=True)

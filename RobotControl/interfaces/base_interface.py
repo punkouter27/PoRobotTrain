@@ -1,5 +1,4 @@
-"""Hardware abstraction shared by the MuJoCo twin, the URLab (UE5) bridge and the
-real Unitree SDK2 robot.
+"""Hardware abstraction shared by the MuJoCo twin and the real Unitree SDK2 robot.
 
 All vectors are in *policy order* (see ``configs/r1_joint_map.yaml``), length
 ``joint_map.num_joints`` (26 for the R1 A5).
@@ -19,7 +18,7 @@ from ..configs.joint_map import JointMap
 
 
 # ----------------------------------------------------------------------------
-# quaternion helpers (wxyz convention everywhere: MuJoCo, Unitree IMU, URLab root_quat_w)
+# quaternion helpers (wxyz convention everywhere: MuJoCo, Unitree IMU)
 def quat_to_rpy(q_wxyz: np.ndarray) -> np.ndarray:
     """Quaternion (w, x, y, z) -> roll, pitch, yaw [rad] (ZYX convention)."""
     w, x, y, z = (float(v) for v in q_wxyz)

@@ -2,7 +2,7 @@
 
 Each skill is trained in MuJoCo (``robotcontrol.training.train_head_skill``), exported to ONNX, and must pass
 ``robotcontrol.training.validate_head_skill`` before it can run anywhere. They plug into the same runner,
-service, Unreal panel and Blazor client as the scripted behaviours, so a trained skill follows the same path
+service and Blazor client as the scripted behaviours, so a trained skill follows the same path
 (twin preview -> read-only check -> pre-flight -> confirm -> real robot) and the same safety envelope
 (``JointSafetyChannel``: stale state, tracking timeout, torque cap, joint limits, plus the runner's other-joint check).
 
@@ -49,7 +49,7 @@ SKILLS_SUBDIR = "head_skills"
 # Every head skill trained here is a UNITE brain (PoPunkouterSoftware/docs/unite/RULES.md R6-R9): obs[131] -> action[28],
 # role-ordered, exactly the pinned contract's slot table. Nothing is hand-copied: UniteLayout.from_contract() reads
 # RobotControl/configs/contract.py at training time, and the same table is written into deploy.yaml ("unite") so the
-# robot (no contract file on the Jetson) and Unreal pack the observation from the policy's own folder.
+# robot (no contract file on the Jetson) packs the observation from the policy's own folder.
 #
 # Head skills run on the stand, so the skill takes no command: velocity_commands = 0 and gait_phase = 0 (the contract's
 # rule for |command| < 0.1). That is why only command-free skills (Hold Centre, taught poses) are UNITE-trainable: the
@@ -476,7 +476,7 @@ class OnnxPolicy:
 
 # ----------------------------------------------------------------------------- runtime behaviour
 class TrainedHeadBehaviour:
-    """Runs a validated head-skill ONNX policy through the runner (sim | urlab | real).
+    """Runs a validated head-skill ONNX policy through the runner (sim | real).
 
     ``params.amplitude_deg`` is the size: the Look At reach, or the nod / shake / glance size (capped at the skill's
     max). ``params.duration_s`` is how long the skill runs (periodic skills round up to whole cycles so the head ends

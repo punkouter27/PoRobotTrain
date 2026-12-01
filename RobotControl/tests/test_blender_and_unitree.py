@@ -81,13 +81,3 @@ def test_unitree_real_mode_without_sdk_gives_clear_error():
     itf = UnitreeSDK2Interface(JointMap.load(), dry_run=False)
     with pytest.raises(ImportError, match="unitree_sdk2py is not installed"):
         itf.connect()
-
-
-def test_urlab_import_error_message():
-    from robotcontrol.interfaces import urlab_interface
-
-    try:
-        urlab_interface._import_urlab()
-    except ImportError as exc:
-        assert "urlab" in str(exc).lower()
-    # if it imports (deps present) that is fine too

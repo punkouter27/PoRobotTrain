@@ -1,7 +1,7 @@
 """Scenario scripts (docs/sim_features.md #18): ``RobotControl/scenarios/<id>.json``, loaded and validated here.
 
 Walk scenarios (``"target": "walk"``) are played by the walk sandbox on sim time; lab scenarios (``"target": "lab"``)
-by the Unreal lab brain and by ``tools/skill_duel.py``.
+by ``tools/skill_duel.py``.
 """
 
 from __future__ import annotations
