@@ -5,10 +5,10 @@ namespace PoRobotTrain.Shared.Ai;
 /// </summary>
 public struct ThermalFilterState
 {
-    public float FilteredTempC;
-    public bool IsHotTripped;
-    public float DeratingScale;
-    public bool Initialized;
+    public float FilteredTempC { get; set; }
+    public bool IsHotTripped { get; set; }
+    public float DeratingScale { get; set; }
+    public bool Initialized { get; set; }
 }
 
 /// <summary>

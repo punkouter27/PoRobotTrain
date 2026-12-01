@@ -23,13 +23,13 @@ public enum BlackboardKey
 /// </summary>
 public struct BlackboardEntry
 {
-    public Vector3 VectorValue;
-    public float ScalarValue;
-    public int IntValue;
-    public float Confidence;
-    public float HalfLifeSeconds;
-    public long UpdatedAtTicks;
-    public bool HasValue;
+    public Vector3 VectorValue { get; set; }
+    public float ScalarValue { get; set; }
+    public int IntValue { get; set; }
+    public float Confidence { get; set; }
+    public float HalfLifeSeconds { get; set; }
+    public long UpdatedAtTicks { get; set; }
+    public bool HasValue { get; set; }
 }
 
 /// <summary>

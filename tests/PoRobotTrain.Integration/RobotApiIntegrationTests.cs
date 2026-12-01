@@ -10,6 +10,7 @@ using Xunit;
 
 namespace PoRobotTrain.Integration;
 
+[Collection("ApiHost")]
 public sealed class RobotApiIntegrationTests
 {
     private sealed class FakeRobotControlClient : IRobotControlClient
