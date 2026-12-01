@@ -1,5 +1,7 @@
 # Agent Guide — PoRobotTrain
 
+For UNITE model and brain work, follow the shared guidance in `../PoPunkouterSoftware/docs/unite/docs/AGENTS-SECTION.md`.
+
 PoRobotTrain is an RL-trained Unitree R1 digital twin and sim-to-real pipeline. Full procedures, deviations, and Unreal/game standards live in `docs/agent_reference.md` and `README.md`.
 
 ## Core Contracts & UNITE
