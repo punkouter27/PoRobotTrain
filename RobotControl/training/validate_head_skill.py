@@ -27,6 +27,7 @@ import yaml
 
 from .. import LOGS_DIR, PROJECT_ROOT
 from ..behaviours import head_skills as hs
+from ..utils import load_yaml
 
 # mean tracking error bars (deg): nominal, randomised, runtime path
 BARS = {
@@ -157,7 +158,7 @@ def _runtime_rollout(skill_id: str, onnx_path: Path, seed: int = 0) -> dict:
 
 def _load_policy(folder: Path, sk: hs.HeadSkill) -> hs.OnnxPolicy:
     """The folder's ONNX, as a UNITE brain when deploy.yaml carries the contract table (every new export does)."""
-    dep = yaml.safe_load((folder / "deploy.yaml").read_text(encoding="utf-8")) or {}
+    dep = load_yaml(folder / "deploy.yaml")
     unite = hs.UniteLayout(dep["unite"]) if dep.get("unite") else None
     return hs.OnnxPolicy(folder / "policy.onnx", hs.obs_size(sk), unite=unite)
 
@@ -198,7 +199,7 @@ def _idle_roles_check(pol: hs.OnnxPolicy) -> float:
 
 def validate(skill_id: str, folder: Path) -> dict:
     dep_file = folder / "deploy.yaml"
-    if dep_file.exists() and (yaml.safe_load(dep_file.read_text(encoding="utf-8")) or {}).get("body") == "full":
+    if dep_file.exists() and load_yaml(dep_file).get("body") == "full":
         return validate_floor(skill_id, folder)  # trained full-body on the floor: the UNITE evidence is the gate
     sk = hs.SKILLS[skill_id]
     onnx_path = folder / "policy.onnx"
@@ -253,7 +254,7 @@ def validate(skill_id: str, folder: Path) -> dict:
     }
     (folder / "validation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     dep_path = folder / "deploy.yaml"
-    dep = yaml.safe_load(dep_path.read_text(encoding="utf-8")) or {}
+    dep = load_yaml(dep_path)
     dep["validation"] = {k: report[k] for k in ("passed", "failures", "policy_sha256", "validated_at", "metrics")}
     dep_path.write_text(yaml.safe_dump(dep, sort_keys=False), encoding="utf-8")
     write_engine_json(skill_id, folder)
@@ -328,7 +329,7 @@ def validate_floor(skill_id: str, folder: Path) -> dict:
     }
     (folder / "validation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     dep_path = folder / "deploy.yaml"
-    dep = yaml.safe_load(dep_path.read_text(encoding="utf-8")) or {}
+    dep = load_yaml(dep_path)
     dep["validation"] = {k: report[k] for k in ("passed", "failures", "policy_sha256", "validated_at", "metrics")}
     dep_path.write_text(yaml.safe_dump(dep, sort_keys=False), encoding="utf-8")
     write_engine_json(skill_id, folder)
@@ -344,7 +345,7 @@ def write_engine_json(skill_id: str, folder: Path) -> Path:
 
     sk = hs.SKILLS[skill_id]
     jm = JointMap.load()
-    dep = yaml.safe_load((folder / "deploy.yaml").read_text(encoding="utf-8")) or {}
+    dep = load_yaml(folder / "deploy.yaml")
     idx = [jm.index_of(j) for j in sk.powered]
     mid = 0.5 * (jm.limits_lo + jm.limits_hi)
     half = 0.5 * (jm.limits_hi - jm.limits_lo) * hs.SOFT_LIMIT_FACTOR

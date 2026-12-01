@@ -15,6 +15,8 @@ from robotcontrol.configs.joint_map import JointMap
 from robotcontrol.execution.role_interface import RoleObs
 from robotcontrol.interfaces.base_interface import LowStateData
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 if not C.load().has_full:
     pytest.skip("needs the full UNITE contract (PoPunkouterSoftware/docs/unite)", allow_module_level=True)
 
@@ -24,7 +26,7 @@ def _quat(rng):
     return q / np.linalg.norm(q)
 
 
-def test_layout_comes_from_the_contract():
+def check_layout_comes_from_the_contract():
     c = C.load()
     u = hs.UniteLayout.from_contract()
     assert (u.n_obs, u.n_action) == (c.n_obs, c.n_action)
@@ -34,7 +36,7 @@ def test_layout_comes_from_the_contract():
     assert u.role_of(hs.HEAD_YAW) == u.roles.index("head_yaw")
 
 
-def test_pack_matches_role_interface_reference():
+def check_pack_matches_role_interface_reference():
     jm = JointMap.load()
     c = C.load()
     u = hs.UniteLayout.from_contract()
@@ -55,7 +57,7 @@ def test_pack_matches_role_interface_reference():
         np.testing.assert_allclose(got, want, atol=1e-6)
 
 
-def test_env_projected_gravity_matches_runtime():
+def check_env_projected_gravity_matches_runtime():
     from robotcontrol.interfaces.base_interface import projected_gravity_from_quat
 
     pytest.importorskip("mujoco")
@@ -68,7 +70,7 @@ def test_env_projected_gravity_matches_runtime():
     )
 
 
-def test_layout_round_trips_through_deploy_table():
+def check_layout_round_trips_through_deploy_table():
     u = hs.UniteLayout.from_contract()
     v = hs.UniteLayout(u.table)  # what the robot reads from deploy.yaml / deploy.json
     rng = np.random.default_rng(2)
@@ -76,7 +78,21 @@ def test_layout_round_trips_through_deploy_table():
     np.testing.assert_array_equal(u.pack(q, dq, a), v.pack(q, dq, a))
 
 
-def test_only_command_free_skills_train_as_unite():
+def check_only_command_free_skills_train_as_unite():
     assert hs.unite_why_not("hold_centre") == ""
     for sid in ("look_at", "nod_yes", "shake_no", "glance_around"):
         assert hs.unite_why_not(sid)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_unite_head_skill(checks):
+    """UNITE head-skill layout, packing, gravity parity and which skills train as UNITE."""
+    checks(
+        check_layout_comes_from_the_contract,
+        check_pack_matches_role_interface_reference,
+        check_env_projected_gravity_matches_runtime,
+        check_layout_round_trips_through_deploy_table,
+        check_only_command_free_skills_train_as_unite,
+    )

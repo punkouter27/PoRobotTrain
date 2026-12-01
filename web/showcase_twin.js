@@ -1,11 +1,12 @@
 // Interactive 3D Unitree R1 digital twin for the public Azure Static Web App showcase (web/index.html).
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js";
-import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/loaders/GLTFLoader.js";
-import { DRACOLoader } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/DRACOLoader.js";
-import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js";
-import { RoomEnvironment } from "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/environments/RoomEnvironment.js";
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-const DRACO_PATH = "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/";
+// Self-hosted (web/build.py copies lib/ from the Blazor client's wwwroot/lib; the importmap is in index.html).
+const DRACO_PATH = new URL("lib/three@0.187.0/examples/jsm/libs/draco/gltf/", document.baseURI).href;
 const DEG = Math.PI / 180;
 
 async function boot() {

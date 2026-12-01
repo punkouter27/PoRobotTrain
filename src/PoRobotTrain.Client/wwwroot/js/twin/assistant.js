@@ -2,6 +2,8 @@
 // after a one-time ~23 MB model download from Hugging Face). It only *suggests* a selection: a behaviour + sweep
 // size, or "use this joint's slider". It never starts a run; Steps 1 + 2 and the confirm dialog still apply.
 // A request about one joint is answered with that joint's slider, never with a multi-joint behaviour.
+import { loadTransformers } from "./transformers.js";
+
 const MODEL = "Xenova/all-MiniLM-L6-v2";
 const SYNONYMS = {
   neck_turn: "turn the head left and right, look left, look right, pan the head, shake head no, neck yaw",
@@ -99,8 +101,7 @@ export function isLoaded() {
 
 export async function load(onProgress) {
   loading ??= (async () => {
-    const tf = await import("@huggingface/transformers");
-    tf.env.allowLocalModels = false;
+    const tf = await loadTransformers();
     extractor = await tf.pipeline("feature-extraction", MODEL, {
       dtype: "q8",
       progress_callback: (p) => onProgress?.(p),

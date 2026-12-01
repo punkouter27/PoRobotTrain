@@ -36,7 +36,7 @@ public sealed class ServiceHealthReport(TimeProvider time) : IDisposable
             ServiceProbe probe;
             try
             {
-                var status = await client.GetStatusAsync(ct);
+                var status = await client.GetStatusAsync(ct: ct);
                 probe = new ServiceProbe(true, status.Job, time.GetUtcNow(), time.GetElapsedTime(start).TotalMilliseconds);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)

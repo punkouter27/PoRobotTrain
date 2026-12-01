@@ -29,20 +29,20 @@ CONTRACT = {
 }
 
 
-def test_config_file_has_the_contract_values():
+def check_config_file_has_the_contract_values():
     assert json.loads(CONFIG_PATH.read_text(encoding="utf-8")) == CONTRACT
     cfg = MotorModelConfig.load()
     assert cfg.heat_rate_c_per_s_at_full_torque == 0.8333 and cfg.battery_wh == 500.0
 
 
-def test_unknown_config_key_is_rejected(tmp_path):
+def check_unknown_config_key_is_rejected(tmp_path):
     p = tmp_path / "m.json"
     p.write_text(json.dumps(dict(CONTRACT, derate=True)), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown keys"):
         MotorModelConfig.load(p)
 
 
-def test_one_step_matches_the_formulas():
+def check_one_step_matches_the_formulas():
     cfg = MotorModelConfig()
     mm = MotorModel(["a", "b"], [10.0, 2.0], cfg)
     tau, dq, dt = np.array([5.0, -2.0]), np.array([2.0, 1.0]), 0.02
@@ -56,7 +56,7 @@ def test_one_step_matches_the_formulas():
     assert mm.minutes_left() == pytest.approx(mm.soc * cfg.battery_wh / p * 60)
 
 
-def test_full_torque_heats_towards_equilibrium_and_cools_back():
+def check_full_torque_heats_towards_equilibrium_and_cools_back():
     cfg = MotorModelConfig()
     mm = MotorModel(["j"], [1.0], cfg)
     for _ in range(int(600 / 0.02)):  # 10 min at full torque
@@ -73,7 +73,7 @@ def test_full_torque_heats_towards_equilibrium_and_cools_back():
     assert mm.torque_alert() == ["j"]
 
 
-def test_blocks_are_json_ready():
+def check_blocks_are_json_ready():
     mm = MotorModel(["x", "y"], [1.0, 1.0])
     mm.step(np.array([0.1, 0.2]), np.array([1.0, -1.0]), 0.02)
     out = {"motors": mm.motors_block(), "thermal": mm.thermal_block(), "battery": mm.battery_block()}
@@ -81,7 +81,7 @@ def test_blocks_are_json_ready():
     assert 0 < out["battery"]["soc_pct"] <= 100
 
 
-def test_action_filter_ema_and_jitter():
+def check_action_filter_ema_and_jitter():
     af = ActionFilter(2, alpha=0.5, window_s=0.1, dt=0.02)
     assert af.window == 5
     np.testing.assert_allclose(af.step(np.array([1.0, 0.0])), [1.0, 0.0])  # first sample passes through
@@ -98,3 +98,18 @@ def test_action_filter_ema_and_jitter():
     smooth = np.linspace(0, 1, 50)[:, None]
     assert jitter_score(smooth) == pytest.approx(0.0, abs=1e-12)
     assert jitter_score(np.array([0.0, 1.0, 0.0, 1.0])) == pytest.approx(2.0)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_motor_model(checks):
+    """Motor model config, formulas, thermal behaviour and the action filter."""
+    checks(
+        check_config_file_has_the_contract_values,
+        check_unknown_config_key_is_rejected,
+        check_one_step_matches_the_formulas,
+        check_full_torque_heats_towards_equilibrium_and_cools_back,
+        check_blocks_are_json_ready,
+        check_action_filter_ema_and_jitter,
+    )

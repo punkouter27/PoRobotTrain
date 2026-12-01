@@ -28,7 +28,7 @@ def _default_q(jm: JointMap) -> dict:
     return dict(zip(jm.names, jm.defaults.tolist()))
 
 
-def test_behaviour_specs_cover_all_stand_behaviours():
+def check_behaviour_specs_cover_all_stand_behaviours():
     assert {k for k, s in BEHAVIOUR_SPECS.items() if s.kind == "scripted"} == {
         "neck_turn",
         "neck_nod",
@@ -37,7 +37,7 @@ def test_behaviour_specs_cover_all_stand_behaviours():
     }
 
 
-def test_neck_nod_caps_amplitude_and_returns_to_zero():
+def check_neck_nod_caps_amplitude_and_returns_to_zero():
     jm = JointMap.load()
     beh = NeckNod(jm, SweepParams(amplitude_deg=30.0, duration_s=10.0))
     assert beh.eff_amp_deg == 20.0
@@ -48,7 +48,7 @@ def test_neck_nod_caps_amplitude_and_returns_to_zero():
     assert abs(vals[-1]) < 1e-5
 
 
-def test_arm_raise_starts_and_ends_at_initial_pose():
+def check_arm_raise_starts_and_ends_at_initial_pose():
     jm = JointMap.load()
     beh = ArmRaise(jm, SweepParams(amplitude_deg=20.0, duration_s=6.0))
     q0 = _default_q(jm)
@@ -63,7 +63,7 @@ def test_arm_raise_starts_and_ends_at_initial_pose():
     assert end[R_ELBOW] == pytest.approx(0.1)
 
 
-def test_hand_wave_powers_only_right_arm_joints():
+def check_hand_wave_powers_only_right_arm_joints():
     jm = JointMap.load()
     beh = HandWave(jm, SweepParams(amplitude_deg=30.0, duration_s=6.0))
     assert beh.eff_amp_deg == 20.0
@@ -75,7 +75,7 @@ def test_hand_wave_powers_only_right_arm_joints():
         assert abs(end[jn] - q0[jn]) < 1e-5
 
 
-def test_hand_wave_real_lowcmd_enables_only_three_arm_slots():
+def check_hand_wave_real_lowcmd_enables_only_three_arm_slots():
     jm = JointMap.load()
     sent = []
 
@@ -99,7 +99,7 @@ def test_hand_wave_real_lowcmd_enables_only_three_arm_slots():
     assert set(on) == {22, 23, 25}
 
 
-def test_extract_lowstate_telemetry():
+def check_extract_lowstate_telemetry():
     jm = JointMap.load()
     motors = [types.SimpleNamespace(temperature=[32, 34], vol=48.2, mode=0) for _ in range(35)]
     motors[30].temperature = [44, 47]
@@ -120,7 +120,7 @@ def test_extract_lowstate_telemetry():
 
 
 @pytest.mark.parametrize("behaviour", ["neck_nod", "arm_raise", "hand_wave"])
-def test_sim_stand_behaviours_complete_cleanly(behaviour):
+def check_sim_stand_behaviours_complete_cleanly(behaviour):
     with tempfile.TemporaryDirectory() as d:
         assert (
             runner_main(
@@ -130,7 +130,7 @@ def test_sim_stand_behaviours_complete_cleanly(behaviour):
         )
 
 
-def test_move_joint_smooth_ramp_and_sim_execution(capsys):
+def check_move_joint_smooth_ramp_and_sim_execution(capsys):
     jm = JointMap.load()
     with pytest.raises(ValueError):
         validate_move_request(jm, "left_hip_pitch_joint", 10.0, "real")
@@ -150,3 +150,23 @@ def test_move_joint_smooth_ramp_and_sim_execution(capsys):
     assert code == 0
     out = capsys.readouterr().out
     assert "@telemetry " in out and "head_yaw_joint" in out
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_stand_behaviour_specs(checks):
+    """Specs, amplitude caps, start/end poses, powered joints and telemetry extraction."""
+    checks(
+        check_behaviour_specs_cover_all_stand_behaviours,
+        check_neck_nod_caps_amplitude_and_returns_to_zero,
+        check_arm_raise_starts_and_ends_at_initial_pose,
+        check_hand_wave_powers_only_right_arm_joints,
+        check_hand_wave_real_lowcmd_enables_only_three_arm_slots,
+        check_extract_lowstate_telemetry,
+    )
+
+
+def test_stand_behaviours_in_sim(checks):
+    """Stand behaviours and the smooth joint ramp complete in simulation."""
+    checks(check_sim_stand_behaviours_complete_cleanly, check_move_joint_smooth_ramp_and_sim_execution)

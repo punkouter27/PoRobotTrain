@@ -24,7 +24,7 @@ def _p_controller(gain):
     return pol
 
 
-def test_run_one_scores_and_disturbances_matter():
+def check_run_one_scores_and_disturbances_matter():
     calm = dict(SHORT, steps=SHORT["steps"][:1])
     good = D.run_one("look_at", None, calm, policy=_p_controller(1.0))
     assert set(good) == {"version", "err_mean_deg", "err_max_deg", "torque_rms", "jitter", "energy_j", "would_stop",
@@ -37,7 +37,7 @@ def test_run_one_scores_and_disturbances_matter():
     assert again == pushed  # seeded: identical noise, identical result
 
 
-def test_duel_winner_and_why(monkeypatch):
+def check_duel_winner_and_why(monkeypatch):
     scores = iter([{"score": 1.0}, {"score": 2.0}])
     base = {"version": 1, "err_mean_deg": 1.0, "err_max_deg": 2.0, "torque_rms": 0.1, "jitter": 0.1, "energy_j": 1.0,
             "would_stop": ""}  # fmt: skip
@@ -49,9 +49,19 @@ def test_duel_winner_and_why(monkeypatch):
 
 
 @pytest.mark.skipif(not (D.policy_dir("look_at", None) / "policy.onnx").exists(), reason="no trained look_at")
-def test_service_duel_current_vs_current():
+def check_service_duel_current_vs_current():
     svc = S.Service()
     res = svc.skill_duel({"skill": "look_at", "a": None, "b": None, "scenario": "lab_calm"})
     assert res["ok"] and res["result"]["winner"] == "tie" and res["result"]["a"] == res["result"]["b"]
     assert svc.skill_duel({"skill": "dance"})["_code"] == 400
     assert svc.skill_duel({"skill": "look_at", "a": 999})["_code"] == 400  # no such version
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_skill_duel(checks):
+    """Duel scoring, winner explanation and the service route."""
+    checks(
+        check_run_one_scores_and_disturbances_matter, check_duel_winner_and_why, check_service_duel_current_vs_current
+    )

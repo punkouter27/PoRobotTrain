@@ -17,6 +17,8 @@ from robotcontrol.walk.course import COURSES, course
 from robotcontrol.walk.sandbox import WalkSandbox
 from robotcontrol.walk.sim import WalkSim
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 TERMS = [
     {"name": "base_ang_vel", "dim": 3, "scale": 1.0},
     {"name": "projected_gravity", "dim": 3, "scale": 1.0},
@@ -80,7 +82,7 @@ def make_candidate(path, jm):
     return path
 
 
-def test_courses_geometry():
+def check_courses_geometry():
     for name in COURSES:
         c = course(name)
         assert c["checkpoints"][-1][:2] == [0.0, 0.0]  # a lap ends back at the start
@@ -92,7 +94,7 @@ def test_courses_geometry():
         course("moon")
 
 
-def test_observation_terms():
+def check_observation_terms():
     jm = JointMap.load()
     dep = P.Level2Deploy(
         joint_names=jm.names[:24], default=np.asarray(jm.defaults[:24]), kp=jm.kp[:24], kd=jm.kd[:24],
@@ -112,7 +114,7 @@ def test_observation_terms():
     np.testing.assert_allclose(np.abs(g), [0, 1, 0], atol=1e-9)
 
 
-def test_hold_mode_stands_in_its_harness():
+def check_hold_mode_stands_in_its_harness():
     sim = WalkSim("loop", mode="hold")
     for _ in range(150):
         sim.step()
@@ -123,7 +125,7 @@ def test_hold_mode_stands_in_its_harness():
     assert root.shape == (7,) and q.shape == (26,)
 
 
-def test_policy_status_requires_matching_validation(tmp_path):
+def check_policy_status_requires_matching_validation(tmp_path):
     jm = JointMap.load()
     ok, reason = P.policy_status(tmp_path / "missing")
     assert not ok and "no validated" in reason
@@ -140,7 +142,7 @@ def test_policy_status_requires_matching_validation(tmp_path):
     assert P.policy_status(cand) == (True, None)
 
 
-def test_gate_rejects_a_policy_that_cannot_walk(tmp_path, monkeypatch):
+def check_gate_rejects_a_policy_that_cannot_walk(tmp_path, monkeypatch):
     jm = JointMap.load()
     cand = make_candidate(tmp_path / "cand", jm)
     models = tmp_path / "models"
@@ -155,7 +157,7 @@ def test_gate_rejects_a_policy_that_cannot_walk(tmp_path, monkeypatch):
     assert "| FAIL | stand still" in report  # a zero policy cannot balance
 
 
-def test_sandbox_hold_runs_in_real_time_and_watchdog(tmp_path):
+def check_sandbox_hold_runs_in_real_time_and_watchdog(tmp_path):
     sb = WalkSandbox(log=lambda s: None, model_dir=tmp_path / "none")
     st = sb.state()
     assert not st["running"] and not st["policy_available"] and st["geometry"]["checkpoints"]
@@ -172,7 +174,6 @@ def test_sandbox_hold_runs_in_real_time_and_watchdog(tmp_path):
     assert not sb.state()["running"]
 
 
-@pytest.fixture
 def svc():
     s = S.Service()
     yield s
@@ -180,7 +181,7 @@ def svc():
         s.walk.stop()
 
 
-def test_service_walk_and_robustness_endpoints(svc, monkeypatch, tmp_path):
+def check_service_walk_and_robustness_endpoints(svc, monkeypatch, tmp_path):
     monkeypatch.setattr(S, "ROBUSTNESS_REPORT", tmp_path / "none.json")
     assert svc.robustness_report() == {"available": False}
     assert svc.interpret({"text": "nod twenty degrees"})["id"] == "neck_nod"
@@ -196,7 +197,7 @@ def test_service_walk_and_robustness_endpoints(svc, monkeypatch, tmp_path):
     assert svc.walk_post("dance", {})["_code"] == 404
 
 
-def test_service_reads_chunked_post_bodies(svc):
+def check_service_reads_chunked_post_bodies(svc):
     """.NET PostAsJsonAsync streams JSON without Content-Length; the parameters must still arrive."""
     import http.client
     import threading
@@ -220,7 +221,7 @@ def test_service_reads_chunked_post_bodies(svc):
         srv.shutdown()
 
 
-def test_deploy_accepts_mjlab_export_names(tmp_path):
+def check_deploy_accepts_mjlab_export_names(tmp_path):
     """scripts/level2/export_level2.py writes mjlab's term names and commands.standing_threshold."""
     jm = JointMap.load()
     cand = make_candidate(tmp_path / "cand", jm)
@@ -241,3 +242,27 @@ def test_deploy_accepts_mjlab_export_names(tmp_path):
     np.testing.assert_allclose(P.build_obs(dep, s)[9:11], 0.0)  # standing: phase zeroed
     s.command = np.array([0.5, 0, 0])
     np.testing.assert_allclose(P.build_obs(dep, s)[9:11], [1.0, 0.0], atol=1e-6)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_walk_sandbox_sim(checks):
+    """Courses, observation terms, hold harness, policy gate and real-time watchdog."""
+    checks(
+        check_courses_geometry,
+        check_observation_terms,
+        check_hold_mode_stands_in_its_harness,
+        check_gate_rejects_a_policy_that_cannot_walk,
+        check_sandbox_hold_runs_in_real_time_and_watchdog,
+    )
+
+
+def test_walk_sandbox_service(checks):
+    """Policy status, service endpoints, chunked POST bodies and mjlab export names."""
+    checks(
+        check_policy_status_requires_matching_validation,
+        check_service_walk_and_robustness_endpoints,
+        check_service_reads_chunked_post_bodies,
+        check_deploy_accepts_mjlab_export_names,
+    )

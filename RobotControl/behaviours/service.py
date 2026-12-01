@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import base64
 import collections
+import hashlib
 import json
 import math
 import os
@@ -60,12 +61,10 @@ import time
 from pathlib import Path
 from typing import Optional
 
-import yaml
-
 from .. import LOGS_DIR, PROJECT_ROOT
 from ..configs.joint_map import JointMap
 from ..configs.sim_calibration import SimCalibration
-from ..utils import SSH_OPTS
+from ..utils import SSH_OPTS, load_yaml
 from . import head_skills, promotion, skill_versions
 from . import mirror as _mirror_mod
 from .console import Console
@@ -284,7 +283,7 @@ def skill_detail(skill_id: str, version: Optional[int]) -> dict:
         validation = json.loads((folder / "validation.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         validation = {}
-    meta = (yaml.safe_load((folder / "deploy.yaml").read_text(encoding="utf-8")) or {}).get("metadata") or {}
+    meta = load_yaml(folder / "deploy.yaml").get("metadata") or {}
     return {"ok": True, "skill": skill_id, "version": v, "curve": curve, "validation": validation, "training": meta}
 
 
@@ -331,6 +330,7 @@ class Service:
         self._skills: Optional[dict] = None
         self._skills_at = 0.0
         self._skills_lock = threading.Lock()  # one refresh at a time; parallel polls reuse it
+        self._skills_version = ""
 
     # ------------------------------------------------------------------ helpers
     def log(self, s: str) -> None:
@@ -384,10 +384,15 @@ class Service:
             if self._skills is None or now - self._skills_at > 1.0:
                 self._skills = {s["id"]: s for s in skills_report()}
                 self._skills_at = now
+                blob = json.dumps(self._skills, sort_keys=True, default=str).encode()
+                self._skills_version = hashlib.sha256(blob).hexdigest()[:12]
             return self._skills
 
-    def status(self) -> dict:
+    def status(self, skills_since: str = "") -> dict:
+        """``skills_since``: the skills_version the caller already holds; when it is current, ``skills`` is null (the
+        ~8 KB block rides on every ~3 Hz poll otherwise)."""
         skills = self._skills_cached()
+        same = bool(skills_since) and skills_since == self._skills_version
         with self.lock:
             now = time.time()
             return {
@@ -417,7 +422,8 @@ class Service:
                     }
                     for s in BEHAVIOUR_SPECS.values()
                 ],
-                "skills": list(skills.values()),
+                "skills": None if same else list(skills.values()),
+                "skills_version": self._skills_version,
                 "joint_names": [n.replace("_joint", "") for n in self.jm.names],
                 "joint_limits_deg": [
                     [round(math.degrees(float(lo)), 1), round(math.degrees(float(hi)), 1)]
@@ -1054,7 +1060,7 @@ class Service:
             }  # fmt: skip
         if not UNITE_BRAINS_TOOL.is_file():
             return {"ok": False, "error": f"UNITE is not on this PC ({UNITE_BRAINS_TOOL} is missing)", "_code": 400}
-        dep = head_skills._load_yaml(folder / "deploy.yaml")
+        dep = load_yaml(folder / "deploy.yaml")
         version = dep.get("version") or skill_versions.active_version(sid) or 1
         err = ((dep.get("validation") or {}).get("metrics") or {}).get("track_err_deg")
         note = f"PoRobotTrain head skill {sid} v{version}: stand only, head roles powered; validated" + (

@@ -7,9 +7,10 @@ namespace PoRobotTrain.Api.Features.RobotControl;
 
 public sealed class RobotControlHttpClient(HttpClient http) : IRobotControlClient
 {
-    public async Task<RobotStatusDto> GetStatusAsync(CancellationToken ct = default)
+    public async Task<RobotStatusDto> GetStatusAsync(string? skillsSince = null, CancellationToken ct = default)
     {
-        var dto = await http.GetFromJsonAsync<RobotStatusDto>("/status", ct);
+        var path = string.IsNullOrEmpty(skillsSince) ? "/status" : "/status?skills=" + Uri.EscapeDataString(skillsSince);
+        var dto = await http.GetFromJsonAsync<RobotStatusDto>(path, ct);
         return dto ?? throw new InvalidOperationException("Python behaviour service returned an empty status payload.");
     }
 

@@ -20,7 +20,7 @@ def _write_log(path, n, offset_deg=0.0, dt=0.005, t0=0.0):
     path.write_text("\n".join(",".join(r) for r in [head] + rows) + "\n", encoding="utf-8")
 
 
-def test_gap_between_two_logs(tmp_path):
+def check_gap_between_two_logs(tmp_path):
     _write_log(tmp_path / "look_at_sim_20261122_100000.csv", 2000)
     _write_log(tmp_path / "look_at_real_20261122_110000.csv", 1500, offset_deg=2.0, t0=5.0)
     (tmp_path / "notes.csv").write_text("x\n", encoding="utf-8")
@@ -38,13 +38,21 @@ def test_gap_between_two_logs(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["../secret.csv", "a/b.csv", "..\\x.csv", "C:\\x.csv", "x.txt", ""])
-def test_paths_are_refused(name, tmp_path):
+def check_paths_are_refused(name, tmp_path):
     with pytest.raises(ValueError):
         G.safe_log_path(name, tmp_path)
 
 
-def test_service_gap_and_runs():
+def check_service_gap_and_runs():
     svc = S.Service()
     assert svc.runs()["ok"]
     res = svc.gap({"a": "../pyproject.toml", "b": "x.csv"})
     assert not res["ok"] and res["_code"] == 400
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_gap_check(checks):
+    """Sim-to-real gap between two logs, path refusal and the service route."""
+    checks(check_gap_between_two_logs, check_paths_are_refused, check_service_gap_and_runs)

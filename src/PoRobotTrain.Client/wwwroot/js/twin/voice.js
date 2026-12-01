@@ -3,6 +3,8 @@
 // recorded locally at 16 kHz (one-time ~40 MB model download). Text to speech: speechSynthesis.
 // This module only turns speech into text and text into speech. What the text may do is decided by the caller,
 // and a robot behaviour is only ever *selected* by voice, never started.
+import { loadTransformers } from "./transformers.js";
+
 const WHISPER_MODEL = "Xenova/whisper-tiny.en";
 const MAX_RECORD_MS = 6000;
 
@@ -89,8 +91,7 @@ function startWebSpeech(call) {
 
 async function loadWhisper(onProgress) {
   whisperLoading ??= (async () => {
-    const tf = await import("@huggingface/transformers");
-    tf.env.allowLocalModels = false;
+    const tf = await loadTransformers();
     whisper = await tf.pipeline("automatic-speech-recognition", WHISPER_MODEL, {
       dtype: "q8",
       progress_callback: (p) => onProgress?.(p),

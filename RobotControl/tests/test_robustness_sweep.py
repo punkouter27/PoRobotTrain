@@ -7,8 +7,10 @@ import pytest
 
 from robotcontrol.tools import robustness_sweep as R
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
-def test_cases_layout():
+
+def check_cases_layout():
     for quick, levels in ((True, 5), (False, 7)):
         cases, sens, grid = R.build_cases(quick)
         assert cases[0] == R.NOMINAL
@@ -19,7 +21,7 @@ def test_cases_layout():
             assert sum(c[k] != v for k, v in R.NOMINAL.items()) <= 1
 
 
-def test_sweep_command_matches_validation_sweep():
+def check_sweep_command_matches_validation_sweep():
     t = np.linspace(0, 8, 33)
     c = R.sweep_command(t, 0.35)
     np.testing.assert_allclose(c[:, 0], np.deg2rad(30) * np.sin(2 * np.pi * 0.25 * t))
@@ -38,11 +40,11 @@ def test_sweep_command_matches_validation_sweep():
         ({"finite": False, "trips": 0, "mean_err_deg": 0.0, "max_acc": 0.0}, "fail"),
     ],
 )
-def test_verdict(cell, v):
+def check_verdict(cell, v):
     assert R.verdict(cell) == v
 
 
-def test_short_sweep_writes_contract_report(tmp_path):
+def check_short_sweep_writes_contract_report(tmp_path):
     rep = R.run_sweep(quick=True, rollout_s=1.5, nthread=4)
     R.write_report(rep, tmp_path)
     data = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
@@ -64,3 +66,16 @@ def test_short_sweep_writes_contract_report(tmp_path):
         assert not (tmp_path / "heatmap.png").exists()
     else:
         assert (tmp_path / "heatmap.png").exists()
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_robustness_sweep(checks):
+    """Sweep case layout, command parity with validation, verdicts and the report."""
+    checks(
+        check_cases_layout,
+        check_sweep_command_matches_validation_sweep,
+        check_verdict,
+        check_short_sweep_writes_contract_report,
+    )

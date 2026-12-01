@@ -8,8 +8,10 @@ import pytest
 
 from robotcontrol.behaviours.http_server import ServiceHTTPServer
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
-def test_second_server_on_the_same_port_fails():
+
+def check_second_server_on_the_same_port_fails():
     first = ServiceHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
     try:
         port = first.server_address[1]
@@ -20,5 +22,13 @@ def test_second_server_on_the_same_port_fails():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="SO_REUSEADDR only shares a listening port on Windows")
-def test_windows_binds_exclusively():
+def check_windows_binds_exclusively():
     assert ServiceHTTPServer.allow_reuse_address is False
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_service_port_is_exclusive(checks):
+    """One service per port (no SO_REUSEADDR sharing on Windows)."""
+    checks(check_second_server_on_the_same_port_fails, check_windows_binds_exclusively)

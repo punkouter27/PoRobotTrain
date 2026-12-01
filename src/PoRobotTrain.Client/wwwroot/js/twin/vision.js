@@ -2,6 +2,8 @@
 // Uses browser FaceDetector when available or lightweight optical/centroid tracking + optional
 // Transformers.js DETR object detection (WebGPU/WASM) to suggest head yaw/pitch targets for TeachPosePanel
 // or Level 3 walk-follow velocity commands. Never bypasses real-robot safety gates.
+import { loadTransformers } from "./transformers.js";
+
 let stream = null;
 let video = null;
 let canvas = null;
@@ -27,8 +29,7 @@ export async function startWebcamFollow(dotnet, { intervalMs = 180, useDetr = fa
 
   if (useDetr) {
     try {
-      const tf = await import("@huggingface/transformers");
-      tf.env.allowLocalModels = false;
+      const tf = await loadTransformers();
       detector = await tf.pipeline("object-detection", "Xenova/detr-resnet-50", {
         dtype: "q8",
         device: navigator.gpu ? "webgpu" : "wasm",

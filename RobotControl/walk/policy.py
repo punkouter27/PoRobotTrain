@@ -21,6 +21,7 @@ import numpy as np
 import yaml
 
 from .. import PROJECT_ROOT
+from ..utils import load_yaml
 
 MODEL_DIR = PROJECT_ROOT / "RobotControl/models/r1_level2_velocity"
 NUM_POLICY_JOINTS = 24
@@ -88,7 +89,7 @@ class Level2Deploy:
 
     @classmethod
     def load(cls, path: pathlib.Path) -> Level2Deploy:
-        d = yaml.safe_load(path.read_text(encoding="utf-8"))
+        d = load_yaml(path)
         terms = [dict(t, name=TERM_ALIASES.get(t["name"], t["name"])) for t in d["obs_terms"]]
         for t in terms:
             if t["name"] not in TERM_DIMS:
@@ -173,7 +174,7 @@ def policy_status(model_dir: pathlib.Path = MODEL_DIR) -> tuple[bool, Optional[s
     if not onnx_p.exists() or not dep_p.exists():
         return False, f"no validated Level 2 policy in {rel} (train it, then run validate_level2.py --promote)"
     try:
-        d = yaml.safe_load(dep_p.read_text(encoding="utf-8")) or {}
+        d = load_yaml(dep_p)
     except (OSError, yaml.YAMLError) as e:
         return False, f"unreadable {rel}/deploy.yaml: {e}"
     v = d.get("validation") or {}

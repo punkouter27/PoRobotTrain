@@ -1,13 +1,13 @@
 // Live browser-side probes for /diag: every module, model file and GPU capability the twin really uses.
 // Nothing is hard-coded as ready; each row is fetched or exercised now, with its latency.
-const CDN = "https://cdn.jsdelivr.net/npm/";
+const LIB = new URL("../../lib/", import.meta.url).href; // self-hosted libraries (no CDN)
 const FILES = [
   ["Twin manifest", "twin/twin_manifest.json"],
   ["R1 stand glTF (Draco)", "twin/r1_stand.glb"],
   ["Level 0 policy (ONNX)", "twin/policy.onnx"],
   ["Policy golden vectors", "twin/policy_golden.json"],
-  ["Draco decoder (WASM)", CDN + "three@0.187.0/examples/jsm/libs/draco/gltf/draco_decoder.wasm"],
-  ["ONNX Runtime WASM", CDN + "onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.wasm"],
+  ["Draco decoder (WASM)", LIB + "three@0.187.0/examples/jsm/libs/draco/gltf/draco_decoder.wasm"],
+  ["ONNX Runtime WASM", LIB + "onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm"],
 ];
 const MODULES = [
   ["three.js WebGPU build", "three/webgpu"],

@@ -80,7 +80,7 @@ def _install_fake_sdk(monkeypatch):
     monkeypatch.setattr(ui, "ensure_channel_factory", lambda *a, **k: None)
 
 
-def test_observe_only_never_publishes(monkeypatch):
+def check_observe_only_never_publishes(monkeypatch):
     CALLS.clear()
     _install_fake_sdk(monkeypatch)
     jm = JointMap.load()
@@ -97,3 +97,11 @@ def test_observe_only_never_publishes(monkeypatch):
     assert "WRITE" not in kinds, CALLS
     assert "MOTION_SWITCHER" not in kinds, CALLS
     assert itf.last_shadow_cmd is not None
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_observe_only(checks):
+    """Observe-only mode never publishes a command."""
+    checks(check_observe_only_never_publishes)

@@ -7,8 +7,11 @@ import pathlib
 
 import mujoco
 import numpy as np
+import pytest
 
 from robotcontrol.configs.joint_map import JointMap
+
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCENE = ROOT / "mjcf/scene_stand.xml"
@@ -22,7 +25,7 @@ def _hinges(m):
     return [i for i in range(m.njnt) if m.jnt_type[i] == mujoco.mjtJoint.mjJNT_HINGE]
 
 
-def test_gravity_pulls_down():
+def check_gravity_pulls_down():
     m = _model()
     np.testing.assert_allclose(m.opt.gravity, [0.0, 0.0, -9.81])
     # gravity shows up as a joint-space bias force on the hanging robot
@@ -31,7 +34,7 @@ def test_gravity_pulls_down():
     assert d.qfrc_bias.any()  # gravity loads the joints
 
 
-def test_every_hinge_is_limited_to_the_joint_map():
+def check_every_hinge_is_limited_to_the_joint_map():
     m = _model()
     jm = JointMap.load()
     h = _hinges(m)
@@ -43,7 +46,7 @@ def test_every_hinge_is_limited_to_the_joint_map():
     np.testing.assert_allclose(rng[:, 1], jm.limits_hi, atol=1e-4)
 
 
-def test_actuators_are_pd_position_servos():
+def check_actuators_are_pd_position_servos():
     m = _model()
     assert m.nu == 26
     assert {int(g) for g in m.actuator_gaintype} == {int(mujoco.mjtGain.mjGAIN_FIXED)}
@@ -53,7 +56,7 @@ def test_actuators_are_pd_position_servos():
     assert np.all(m.actuator_gainprm[:, 0] == -m.actuator_biasprm[:, 1])  # same kp in gain and bias
 
 
-def test_no_adjacent_body_collision_at_the_default_pose():
+def check_no_adjacent_body_collision_at_the_default_pose():
     m = _model()
     assert not m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_FILTERPARENT  # parent/child contacts filtered
     d = mujoco.MjData(m)
@@ -63,8 +66,22 @@ def test_no_adjacent_body_collision_at_the_default_pose():
         assert m.body_parentid[b1] != b2 and m.body_parentid[b2] != b1, "adjacent links collide"
 
 
-def test_feet_have_friction():
+def check_feet_have_friction():
     m = _model()
     feet = [i for i in range(m.ngeom) if "foot" in (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, i) or "")]
     assert len(feet) == 14
     assert np.all(m.geom_friction[feet, 0] >= 0.5)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_physics_contract(checks):
+    """Gravity, joint limits, PD servos, self-collision and foot friction of the MJCF."""
+    checks(
+        check_gravity_pulls_down,
+        check_every_hinge_is_limited_to_the_joint_map,
+        check_actuators_are_pd_position_servos,
+        check_no_adjacent_body_collision_at_the_default_pose,
+        check_feet_have_friction,
+    )

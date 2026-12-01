@@ -1,7 +1,8 @@
 // Rapier (WASM) Web Worker: runs static pose checks, continuous swept-timeline collision checks,
 // and visual-only umbilical cable / stand tether chain physics off the main UI thread.
 // MuJoCo still owns robot physics; everything here is display/warning-only.
-import RAPIER from "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/+esm";
+// Module workers do not see the page importmap: import the self-hosted build by path.
+import RAPIER from "../../lib/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs";
 import { buildModel, compose, forward, qMul } from "./fk.js";
 
 const Y_TO_Z = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];

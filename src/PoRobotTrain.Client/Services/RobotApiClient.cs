@@ -10,8 +10,9 @@ public sealed class RobotApiClient(HttpClient http)
 {
     private static RobotJsonContext Ctx => RobotJsonContext.Default;
 
-    public Task<RobotStatusDto?> GetStatusAsync(CancellationToken ct = default) =>
-        http.GetFromJsonAsync("/api/robot/status", Ctx.RobotStatusDto, ct);
+    public Task<RobotStatusDto?> GetStatusAsync(string? skillsSince = null, CancellationToken ct = default) =>
+        http.GetFromJsonAsync(string.IsNullOrEmpty(skillsSince) ? "/api/robot/status" : "/api/robot/status?skills=" + Uri.EscapeDataString(skillsSince),
+            Ctx.RobotStatusDto, ct);
 
     public Task<DiagSnapshotDto?> GetDiagAsync(CancellationToken ct = default) =>
         http.GetFromJsonAsync("/api/diag", Ctx.DiagSnapshotDto, ct);

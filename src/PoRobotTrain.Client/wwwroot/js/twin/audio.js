@@ -17,7 +17,7 @@ let lastStep = 0;
 const lastCue = new Map();
 
 async function load() {
-  Tone ??= await import("tone");
+  Tone ??= (await import("tone")).default; // lib/tone@15.1.22/tone.mjs wraps the UMD build
   return Tone;
 }
 

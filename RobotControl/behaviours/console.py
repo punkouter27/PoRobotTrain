@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .. import CONFIGS_DIR, LOGS_DIR, MODELS_DIR, PACKAGE_DIR
 from ..configs.joint_map import joint_map_digest, joint_map_matches
+from ..utils import load_yaml
 from . import diagnostics, head_skills, ops
 from .chat import ChatAssistant
 from .mirror import ROBOT
@@ -68,6 +69,8 @@ class Console:
         self.diag_dir = data / "diagnostics"  # saved diagnostics runs (docs/prd.md C1)
         self.preflight = ops.Preflight(self._preflight_auto)
         self._auto_cache: tuple[float, list] = (0.0, [])
+        self._health_cache: tuple = (0.0, None)  # /health probes the robot over SSH (~0.5 s): reuse for 3 s
+        self._health_lock = threading.Lock()
         self._auto_refreshing = False
         self.chat = ChatAssistant(self._chat_ctx, lambda text, body: svc.interpret(dict(body, text=text)),
                                   self.library.poses)  # fmt: skip
@@ -148,6 +151,15 @@ class Console:
 
     # ------------------------------------------------------------------ health (#1), versions (#6)
     def health(self) -> dict:
+        """Cached for 3 s like the pre-flight probes: the System page, /diag and the API's health check all poll it."""
+        with self._health_lock:
+            at, rep = self._health_cache
+            if rep is None or time.time() - at >= 3.0:
+                rep = self._health_uncached()
+                self._health_cache = (time.time(), rep)
+            return rep
+
+    def _health_uncached(self) -> dict:
         svc = self.svc
         robot_host = ROBOT.split("@", 1)[-1]
         _, real = self._latest("real")
@@ -215,6 +227,7 @@ class Console:
         )
         diagnostics.save(rep, self.diag_dir)
         self._auto_cache = (0.0, [])  # the pre-flight row "Diagnostics passed today" changes now
+        self._health_cache = (0.0, None)
         self.events.record("info" if rep["passed"] else "warn", "diagnostics",
                            f"diagnostics {rep['overall']}: " + ", ".join(
                                f"{r['label']} {r['status']}" for r in rep["rows"] if r["status"] != "pass") or "all pass")  # fmt: skip
@@ -242,7 +255,7 @@ class Console:
         st = head_skills.skill_status(sid)
         if st["state"] != "ready":
             return False, f"{sk.label}: {st['reason']}"
-        meta = head_skills._load_yaml(Path(st["dir"]) / "deploy.yaml").get("metadata") or {}
+        meta = load_yaml(Path(st["dir"]) / "deploy.yaml").get("metadata") or {}
         trained = str(meta.get("joint_map_sha256") or "")
         current = joint_map_digest()
         if not trained:

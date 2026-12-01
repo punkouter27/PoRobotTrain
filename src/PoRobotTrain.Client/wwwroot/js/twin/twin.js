@@ -14,7 +14,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as fk from "./fk.js";
 
-const DRACO_PATH = "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/";
+const DRACO_PATH = new URL("../../lib/three@0.187.0/examples/jsm/libs/draco/gltf/", import.meta.url).href;
 const LOOKAT_MJ = [-0.08, 0.0, 0.78];
 // same presets as the server PNG renderer (RobotControl/behaviours/robot_view.py): azimuth, elevation, distance
 const CAMERA_PRESETS = { iso: [136, -14, 2.35], front: [180, -10, 2.25], side: [90, -10, 2.3], back: [25, -14, 2.35], chase: [-30, -24, 5.2] };

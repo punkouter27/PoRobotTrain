@@ -11,7 +11,9 @@ The Blazor console (BuildInfo) uses the same rule, so both stamps agree for the 
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
+import hashlib
 import html
 import json
 import shutil
@@ -25,6 +27,38 @@ ROOT = WEB.parent
 STATIC = ["style.css", "favicon.svg", "diag.js", "showcase_twin.js", "staticwebapp.config.json"]
 TWIN_SRC = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "twin"
 TWIN_FILES = ("r1_stand.glb", "twin_manifest.json")
+# Self-hosted three.js for the showcase twin: the subset it imports, copied from the Blazor client's wwwroot/lib (one
+# source, nothing from a CDN). The importmap goes inline into index.html and its sha256 into the CSP.
+LIB_SRC = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "lib"
+THREE = "three@0.187.0"
+LIB_FILES = [
+    f"{THREE}/{f}"
+    for f in (
+        "LICENSE",
+        "build/three.core.js",
+        "build/three.webgpu.js",
+        "build/three.tsl.js",
+        "examples/jsm/loaders/GLTFLoader.js",
+        "examples/jsm/loaders/DRACOLoader.js",
+        "examples/jsm/utils/SkeletonUtils.js",
+        "examples/jsm/utils/BufferGeometryUtils.js",
+        "examples/jsm/controls/OrbitControls.js",
+        "examples/jsm/environments/RoomEnvironment.js",
+        "examples/jsm/libs/draco/gltf/draco_decoder.js",
+        "examples/jsm/libs/draco/gltf/draco_decoder.wasm",
+        "examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js",
+    )
+]
+IMPORTMAP = json.dumps(
+    {
+        "imports": {
+            "three": f"./lib/{THREE}/build/three.webgpu.js",
+            "three/webgpu": f"./lib/{THREE}/build/three.webgpu.js",
+            "three/tsl": f"./lib/{THREE}/build/three.tsl.js",
+            "three/addons/": f"./lib/{THREE}/examples/jsm/",
+        }
+    }
+)
 GROUPS = ("api", "data", "service")
 KINDS = ("files", "version", "none")
 
@@ -134,9 +168,15 @@ def build(dist: Path) -> str:
             src_f = TWIN_SRC / tf
             if src_f.is_file():
                 shutil.copyfile(src_f, dist / "twin" / tf)
+    for rel in LIB_FILES:
+        (dist / "lib" / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(LIB_SRC / rel, dist / "lib" / rel)
+    importmap_hash = "'sha256-" + base64.b64encode(hashlib.sha256(IMPORTMAP.encode()).digest()).decode() + "'"
     # X-Commit on every response, so the workflow (and anyone) can confirm which commit is live
     swa = json.loads((dist / "staticwebapp.config.json").read_text(encoding="utf-8"))
     swa.setdefault("globalHeaders", {})["x-commit"] = commit or "unknown"
+    for k, v in swa["globalHeaders"].items():
+        swa["globalHeaders"][k] = v.replace("%%IMPORTMAP_HASH%%", importmap_hash)
     (dist / "staticwebapp.config.json").write_text(json.dumps(swa, indent=2) + "\n", encoding="utf-8", newline="\n")
     for name in site.get("extra_files", []):
         shutil.copyfile(ROOT / name, dist / Path(name).name)
@@ -146,6 +186,7 @@ def build(dist: Path) -> str:
         "%%REPO%%": html.escape(site["repo"]),
         "%%VERSION%%": version,
         "%%CONTENT%%": render_content(site, shots),
+        "%%IMPORTMAP%%": IMPORTMAP,
     }
     for page in ("index.html", "diag.html"):
         text = (WEB / page).read_text(encoding="utf-8")

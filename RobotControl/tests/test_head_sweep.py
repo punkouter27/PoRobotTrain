@@ -16,17 +16,17 @@ def _ctl(**kw):
     return HeadSweepController(SweepParams(**kw), jm.kp[i], jm.kd[i], jm.effort[i], jm.limits_lo[i], jm.limits_hi[i])
 
 
-def test_refuses_to_start_off_centre():
+def check_refuses_to_start_off_centre():
     with pytest.raises(RuntimeError, match="straight ahead"):
         _ctl().start(math.radians(115.0))
 
 
-def test_amplitude_capped():
+def check_amplitude_capped():
     with pytest.raises(ValueError):
         _ctl(amplitude_deg=45.0)
 
 
-def test_trajectory_bounded_and_ends_centred():
+def check_trajectory_bounded_and_ends_centred():
     c = _ctl(amplitude_deg=10.0)
     c.start(math.radians(5.0))
     ts = [k * 0.01 for k in range(int(c.p.total_s * 100) + 1)]
@@ -37,14 +37,14 @@ def test_trajectory_bounded_and_ends_centred():
     assert max(abs(a - b) for a, b in zip(tg, tg[1:])) < 0.01  # smooth, no jumps
 
 
-def test_torque_band_respected():
+def check_torque_band_respected():
     c = _ctl()
     c.start(0.0)
     tgt = c.command(5.0, q=math.radians(-20.0), dq=0.0, state_age_s=0.0)
     assert abs(c.kp * (tgt - math.radians(-20.0))) <= c.effort + 1e-9
 
 
-def test_aborts_when_head_does_not_follow():
+def check_aborts_when_head_does_not_follow():
     c = _ctl(amplitude_deg=30.0)
     c.start(0.0)
     out = None
@@ -55,7 +55,7 @@ def test_aborts_when_head_does_not_follow():
     assert out is None and "tracking error" in c.abort_reason
 
 
-def test_aborts_on_stale_state():
+def check_aborts_on_stale_state():
     c = _ctl()
     c.start(0.0)
     assert c.command(1.0, 0.0, 0.0, state_age_s=0.5) is None
@@ -70,7 +70,7 @@ class _Cmd:
         self.motor_cmd = [types.SimpleNamespace(mode=0, q=0.0, dq=0.0, tau=0.0, kp=0.0, kd=0.0) for _ in range(35)]
 
 
-def test_real_lowcmd_enables_only_head_yaw_slot():
+def check_real_lowcmd_enables_only_head_yaw_slot():
     jm = JointMap.load()
     sent = []
     b = RealBackend.__new__(RealBackend)
@@ -86,7 +86,7 @@ def test_real_lowcmd_enables_only_head_yaw_slot():
     assert cmd.motor_cmd[30].kp == 10.0 and cmd.motor_cmd[30].q == 0.1 and cmd.mode_machine == 3
 
 
-def test_sim_neck_turn_moves_only_the_head():
+def check_sim_neck_turn_moves_only_the_head():
     import tempfile
 
     from robotcontrol.behaviours.runner import main
@@ -95,10 +95,34 @@ def test_sim_neck_turn_moves_only_the_head():
         assert main(["neck_turn", "--target", "sim", "--duration", "5", "--log-dir", d]) == 0
 
 
-def test_sim_refuses_off_centre_start():
+def check_sim_refuses_off_centre_start():
     import tempfile
 
     from robotcontrol.behaviours.runner import main
 
     with tempfile.TemporaryDirectory() as d:
         assert main(["neck_turn", "--target", "sim", "--duration", "2", "--sim-start-deg", "40", "--log-dir", d]) == 1
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_head_sweep_trajectory_and_safety(checks):
+    """Start refusal, amplitude cap, bounded trajectory, torque band, aborts."""
+    checks(
+        check_refuses_to_start_off_centre,
+        check_amplitude_capped,
+        check_trajectory_bounded_and_ends_centred,
+        check_torque_band_respected,
+        check_aborts_when_head_does_not_follow,
+        check_aborts_on_stale_state,
+    )
+
+
+def test_head_sweep_real_and_sim(checks):
+    """Real lowcmd enables only head yaw; the sim moves only the head."""
+    checks(
+        check_real_lowcmd_enables_only_head_yaw_slot,
+        check_sim_neck_turn_moves_only_the_head,
+        check_sim_refuses_off_centre_start,
+    )

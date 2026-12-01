@@ -10,6 +10,8 @@ from robotcontrol.tools import deploy_pack, onnx_inspect, onnx_replay, onnx_vali
 
 from .fixtures import build_fake_onnx, fake_policy_forward, make_level0_bundle
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 pytest.importorskip("onnx")
 pytest.importorskip("onnxruntime")
 
@@ -25,7 +27,7 @@ def bundle(tmp_path_factory, jm):
     return make_level0_bundle(out, jm, seed=1)
 
 
-def test_onnx_policy_infer_matches_reference(bundle):
+def check_onnx_policy_infer_matches_reference(bundle):
     onnx_path, _, cfg = bundle
     pol = OnnxPolicy(onnx_path)
     assert pol.input_name == "obs" and pol.output_name == "actions"
@@ -42,7 +44,7 @@ def test_onnx_policy_infer_matches_reference(bundle):
     assert a is b
 
 
-def test_onnx_inspect_detects_normalization(bundle):
+def check_onnx_inspect_detects_normalization(bundle):
     onnx_path, _, _ = bundle
     info = onnx_inspect.inspect_onnx(onnx_path)
     assert info["inputs"][0]["name"] == "obs" and info["inputs"][0]["shape"] == [1, 23]
@@ -54,7 +56,7 @@ def test_onnx_inspect_detects_normalization(bundle):
     assert onnx_inspect.main([str(onnx_path)]) == 0
 
 
-def test_onnx_validate_pass_and_fail(bundle, tmp_path, jm):
+def check_onnx_validate_pass_and_fail(bundle, tmp_path, jm):
     onnx_path, yaml_path, cfg = bundle
     errors, warnings = onnx_validate.validate(onnx_path, yaml_path)
     assert errors == [], errors
@@ -87,7 +89,7 @@ def test_onnx_validate_pass_and_fail(bundle, tmp_path, jm):
     assert any("num_actions" in e for e in errors)
 
 
-def test_onnx_replay(bundle, tmp_path):
+def check_onnx_replay(bundle, tmp_path):
     onnx_path, _, _ = bundle
     rng = np.random.default_rng(3)
     obs = rng.standard_normal((50, 23)).astype(np.float32)
@@ -101,7 +103,7 @@ def test_onnx_replay(bundle, tmp_path):
     assert onnx_replay.main([str(onnx_path), str(npz)]) == 1
 
 
-def test_deploy_pack(bundle, tmp_path):
+def check_deploy_pack(bundle, tmp_path):
     onnx_path, yaml_path, cfg = bundle
     out = deploy_pack.pack(onnx_path, yaml_path, out_dir=tmp_path / "dist")
     assert out.name.startswith("r1_level0_upperbody_")
@@ -113,7 +115,7 @@ def test_deploy_pack(bundle, tmp_path):
     assert deploy_pack.verify_bundle(out) == ["sha256 mismatch deploy.yaml"]
 
 
-def test_policy_runner_in_sim_logs_trajectory(bundle, tmp_path, jm):
+def check_policy_runner_in_sim_logs_trajectory(bundle, tmp_path, jm):
     pytest.importorskip("mujoco")
     from robotcontrol.interfaces.mujoco_interface import MujocoInterface
 
@@ -157,3 +159,21 @@ def test_policy_runner_in_sim_logs_trajectory(bundle, tmp_path, jm):
     res = sim_real_diff.compare(t, q, t, q + np.radians(1.0))
     assert np.allclose(res["max_deg"], 1.0, atol=1e-6)
     assert sim_real_diff.main([str(npz), str(csv_path), "--tol-deg", "0.5"]) == 0
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_onnx_policy_inspect_validate_replay(checks):
+    """ONNX inference parity, normalisation detection, validation and replay."""
+    checks(
+        check_onnx_policy_infer_matches_reference,
+        check_onnx_inspect_detects_normalization,
+        check_onnx_validate_pass_and_fail,
+        check_onnx_replay,
+    )
+
+
+def test_deploy_pack_and_sim_runner(checks):
+    """Deploy pack contents and the policy runner in simulation."""
+    checks(check_deploy_pack, check_policy_runner_in_sim_logs_trajectory)

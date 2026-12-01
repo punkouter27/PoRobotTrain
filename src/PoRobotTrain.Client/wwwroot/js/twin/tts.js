@@ -1,6 +1,7 @@
 // Upgrade #12: Local Neural TTS via Transformers.js (ONNX SpeechT5 / Kokoro quantized)
 // with automatic fallback to browser speechSynthesis and Tone.js bus ducking (Upgrade #4).
 import * as audio from "./audio.js";
+import { loadTransformers } from "./transformers.js";
 
 const TTS_MODEL = "Xenova/speecht5_tts";
 const SPEAKER_URL = "https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/speaker_embeddings.bin";
@@ -23,8 +24,7 @@ export function setNeuralEnabled(on) {
 export async function loadNeural(onProgress) {
   if (synthPipeline) return synthPipeline;
   loading ??= (async () => {
-    const tf = await import("@huggingface/transformers");
-    tf.env.allowLocalModels = false;
+    const tf = await loadTransformers();
     const pipe = await tf.pipeline("text-to-speech", TTS_MODEL, {
       dtype: "q8",
       progress_callback: (p) => onProgress?.(p),

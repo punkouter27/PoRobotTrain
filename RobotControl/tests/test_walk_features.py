@@ -10,6 +10,8 @@ from robotcontrol.behaviours import service as S
 from robotcontrol.walk.sandbox import WalkSandbox
 from robotcontrol.walk.sim import MAX_CONTACTS, MAX_PROPS, WalkSim
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 STATE_KEYS = ("seed", "difficulty", "physics", "motors", "thermal", "battery", "action_filter", "props",
               "fall_analysis", "falls_log", "replay", "scenario")  # fmt: skip
 
@@ -26,7 +28,7 @@ def toppled():
     return sim
 
 
-def test_free_hold_topples_and_the_fall_is_analysed(toppled):
+def check_free_hold_topples_and_the_fall_is_analysed(toppled):
     sim = toppled
     assert sim.falls == 1 and sim.fall_analysis is not None
     fa = sim.fall_analysis
@@ -37,7 +39,7 @@ def test_free_hold_topples_and_the_fall_is_analysed(toppled):
     assert list(sim.falls_log)[-1]["cause"] == fa["cause"]
 
 
-def test_physics_motor_and_prop_blocks(toppled):
+def check_physics_motor_and_prop_blocks(toppled):
     snap = toppled.snapshot()
     ph = snap["physics"]
     assert len(ph["com"]) == 3 and len(ph["com_vel"]) == 3 and len(ph["capture_point"]) == 2
@@ -51,7 +53,7 @@ def test_physics_motor_and_prop_blocks(toppled):
     json.dumps(snap)  # JSON-ready
 
 
-def test_standing_support_polygon_contains_the_capture_point():
+def check_standing_support_polygon_contains_the_capture_point():
     sim = WalkSim("flat", mode="hold")
     sim.step()
     ph = sim.physics()
@@ -62,7 +64,7 @@ def test_standing_support_polygon_contains_the_capture_point():
     assert abs(fz) == pytest.approx(9.81 * float(sim.m.body_subtreemass[sim.pelvis_id]), rel=0.35)
 
 
-def test_props_are_capped_and_recycled():
+def check_props_are_capped_and_recycled():
     sim = WalkSim("flat", mode="hold")
     ids = [sim.throw("box" if k % 2 else "ball", 3.0, 45.0 * k)["id"] for k in range(MAX_PROPS + 2)]
     props = sim.props()
@@ -76,7 +78,7 @@ def test_props_are_capped_and_recycled():
         sim.throw("ball", speed=20)
 
 
-def test_replay_pauses_the_sim_and_serves_replayed_frames():
+def check_replay_pauses_the_sim_and_serves_replayed_frames():
     sb = WalkSandbox(log=lambda s: None)
     sb.sim, sb.running = WalkSim("flat", mode="free_hold"), True
     assert sb.state()["replay"]["active"] is False
@@ -98,7 +100,7 @@ def test_replay_pauses_the_sim_and_serves_replayed_frames():
     assert not sb.start_replay(20, 0.5)["ok"] and not sb.start_replay(2, 3.0)["ok"]
 
 
-def test_auto_replay_on_fall_and_scenario_steps():
+def check_auto_replay_on_fall_and_scenario_steps():
     sb = WalkSandbox(log=lambda s: None)
     sb.sim, sb.running = WalkSim("flat", mode="free_hold"), True
     assert sb.replay_post({"auto_on_fall": True}) == {"ok": True, "auto_on_fall": True}
@@ -118,7 +120,6 @@ def test_auto_replay_on_fall_and_scenario_steps():
     assert st["action_filter"]["alpha"] == 0.3
 
 
-@pytest.fixture
 def svc():
     s = S.Service()
     yield s
@@ -126,7 +127,7 @@ def svc():
         s.walk.stop()
 
 
-def test_service_walk_extras(svc):
+def check_service_walk_extras(svc):
     st = svc.walk_state()
     assert all(st[k] is None for k in STATE_KEYS) and "procedural" in st["courses"] and "free_hold" in st["modes"]
     assert not svc.walk_post("throw", {"kind": "ball"})["ok"]  # not running
@@ -148,3 +149,25 @@ def test_service_walk_extras(svc):
     assert svc.walk_state()["scenario"]["done"]
     assert svc.walk_post("start", {"course": "flat", "mode": "fly"})["ok"] is False and svc.job == "walk"  # still on
     assert svc.stop()["ok"] and svc.job is None
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_walk_physics_features(checks):
+    """Falls, motor/prop blocks, support polygon and prop recycling."""
+    checks(
+        check_free_hold_topples_and_the_fall_is_analysed,
+        check_physics_motor_and_prop_blocks,
+        check_standing_support_polygon_contains_the_capture_point,
+        check_props_are_capped_and_recycled,
+    )
+
+
+def test_walk_replay_and_service(checks):
+    """Replay, auto-replay on fall, scenario steps and the service extras."""
+    checks(
+        check_replay_pauses_the_sim_and_serves_replayed_frames,
+        check_auto_replay_on_fall_and_scenario_steps,
+        check_service_walk_extras,
+    )

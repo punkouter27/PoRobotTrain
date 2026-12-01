@@ -10,7 +10,7 @@ from robotcontrol.sim_features import scenarios as S
 SHIPPED = {"push_test": "walk", "topple": "walk", "procedural_walk": "walk", "lab_stress": "lab", "lab_calm": "lab"}
 
 
-def test_shipped_scenarios_load():
+def check_shipped_scenarios_load():
     listed = {s["id"]: s for s in S.list_scenarios()}
     assert set(SHIPPED) <= set(listed)
     for sid, target in SHIPPED.items():
@@ -27,7 +27,7 @@ def _bad(sc, **change):
     return out
 
 
-def test_validator_refuses_bad_scripts(tmp_path):
+def check_validator_refuses_bad_scripts(tmp_path):
     good = S.load("push_test")
     cases = [
         _bad(good, target="moon"),
@@ -59,3 +59,11 @@ def test_validator_refuses_bad_scripts(tmp_path):
         S.load("../push_test")
     with pytest.raises(ValueError):
         S.load("missing", tmp_path)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_scenarios(checks):
+    """Shipped scenarios load; bad scripts are refused."""
+    checks(check_shipped_scenarios_load, check_validator_refuses_bad_scripts)

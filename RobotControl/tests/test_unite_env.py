@@ -26,6 +26,8 @@ from robotcontrol.interfaces.base_interface import LowStateData  # noqa: E402
 from robotcontrol.training.unite import scene as S  # noqa: E402
 from robotcontrol.training.unite.env import EnvConfig, Randomisation, UniteEnv  # noqa: E402
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 N = 64
 
 
@@ -54,13 +56,13 @@ def _state(e, i):
     return LowStateData(q=q, dq=dq, tau=np.zeros_like(q), imu_quat=quat, gyro=gyro, accel=np.zeros(3), timestamp=0.0)
 
 
-def test_shape_comes_from_the_lock(env):
+def check_shape_comes_from_the_lock(env):
     c = C.load()
     assert (env.n_obs, env.n_act) == (c.n_obs, c.n_action)
     assert abs(env.control_dt - c.control_dt) < 1e-12 and env.decimation == c.decimation
 
 
-def test_observation_matches_runtime_builder(env):
+def check_observation_matches_runtime_builder(env):
     c = C.load()
     ref = RoleObs(c.full, {n: k for k, n in enumerate(env.joint_names)})
     cmd = torch.tensor([[0.6, -0.2, 0.3]], device="cuda").repeat(N, 1)
@@ -76,7 +78,7 @@ def test_observation_matches_runtime_builder(env):
     assert worst < 1e-5, f"trainer obs differs from the runtime builder by {worst}"
 
 
-def test_action_map_matches_runtime(env):
+def check_action_map_matches_runtime(env):
     c = C.load()
     jm = JointMap.load()
     ref = RoleActionMap(c.full, jm)
@@ -92,7 +94,7 @@ def test_action_map_matches_runtime(env):
     assert worst < 1e-5, f"trainer targets differ from RoleActionMap by {worst}"
 
 
-def test_randomisation_covers_the_envelope():
+def check_randomisation_covers_the_envelope():
     env = S.load_envelope()
     have = Randomisation().as_card()
     for k, need in env["randomisation_min"].items():
@@ -101,12 +103,12 @@ def test_randomisation_covers_the_envelope():
         assert have[k][0] <= need[0] and have[k][1] >= need[1], f"{k}: {have[k]} does not cover {need}"
 
 
-def test_latency_and_pushes_are_live(env):
+def check_latency_and_pushes_are_live(env):
     assert int(env.delay_sub.max()) >= 4  # 20-25 ms reached at 5 ms substeps
     assert not math.isnan(float(env.obs.sum()))
 
 
-def test_terrain_plane_matches_the_simulated_floor(env):
+def check_terrain_plane_matches_the_simulated_floor(env):
     """Per-world terrain (plane + bump field on mocap bodies): the normal the env uses for the ground height and the
     fall rule is the plane MuJoCo collides with, slopes stay inside the envelope, and a slope corner is exact."""
     q = env.mocap_quat[:, env.plane_mocap]
@@ -121,3 +123,18 @@ def test_terrain_plane_matches_the_simulated_floor(env):
     slope_env = UniteEnv(EnvConfig(num_envs=8, seed=1, terrain=slope, scene_dir=env.cfg.scene_dir))
     tilt = torch.rad2deg(torch.acos(slope_env.normal[:, 2]))
     assert torch.allclose(tilt, torch.full_like(tilt, 8.0), atol=1e-3)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_unite_env(checks):
+    """Batched UNITE env: shapes, observation/action parity, randomisation, latency, terrain."""
+    checks(
+        check_shape_comes_from_the_lock,
+        check_observation_matches_runtime_builder,
+        check_action_map_matches_runtime,
+        check_randomisation_covers_the_envelope,
+        check_latency_and_pushes_are_live,
+        check_terrain_plane_matches_the_simulated_floor,
+    )

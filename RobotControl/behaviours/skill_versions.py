@@ -19,7 +19,8 @@ from typing import List, Optional
 import yaml
 
 from .. import MODELS_DIR
-from .head_skills import SKILLS, SKILLS_SUBDIR, _load_yaml, brain_kind, sha256_file
+from ..utils import load_yaml
+from .head_skills import SKILLS, SKILLS_SUBDIR, brain_kind, sha256_file
 
 # what makes a version: the policy, its contract + gate, and the training record
 # policy.json is the UNITE sidecar (RULES.md R10): it travels with the onnx everywhere the onnx goes
@@ -46,10 +47,7 @@ def versions_dir(skill_id: str) -> Path:
 
 
 def _read_yaml(path: Path) -> dict:
-    try:
-        return _load_yaml(path)  # cached by mtime: /status lists every version each second
-    except (OSError, yaml.YAMLError):
-        return {}
+    return load_yaml(path, default={})  # cached by mtime: /status lists every version each second
 
 
 def set_version(folder: Path, version: int) -> None:
@@ -102,7 +100,7 @@ def _summary(folder: Path, version: int, active: Optional[int]) -> dict:
     dep = _read_yaml(folder / "deploy.yaml")
     val = dep.get("validation") or {}
     onnx = folder / "policy.onnx"
-    sha = sha256_file(onnx) if onnx.exists() else None
+    sha = sha256_file(onnx, cache=True) if onnx.exists() else None
     passed = bool(val.get("passed")) and sha is not None and val.get("policy_sha256") == sha
     meta = dep.get("metadata") or {}
     iters, envs, horizon = meta.get("iters"), meta.get("num_envs"), meta.get("horizon")

@@ -7,7 +7,11 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from robotcontrol.training import level0_env
+
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "reward_config.json"
 
@@ -16,7 +20,7 @@ def _raw():
     return json.loads(CONFIG.read_text(encoding="utf-8"))
 
 
-def test_file_is_valid():
+def check_file_is_valid():
     raw = _raw()
     pen = raw["penalties"]
     assert set(pen) == {"torque_sq", "joint_ang_vel_sq", "action_rate_sq", "foot_slip"}
@@ -25,7 +29,7 @@ def test_file_is_valid():
     assert stages == ["L0_start", "L0_advance", "L0_full"]
 
 
-def test_level0_config_reads_the_file():
+def check_level0_config_reads_the_file():
     pen = _raw()["penalties"]
     cur = {s["stage"]: s for s in _raw()["curriculum"]}
     c = level0_env.Level0Config()
@@ -41,7 +45,7 @@ def test_level0_config_reads_the_file():
     assert c.curriculum_full == cur["L0_full"]["threshold"]
 
 
-def test_curriculum_follows_the_thresholds():
+def check_curriculum_follows_the_thresholds():
     c = level0_env.Level0Config()
     env = SimpleNamespace(cfg=c, curriculum=c.curriculum_start)
     level0_env.Level0StandEnv.update_curriculum(env, c.curriculum_advance_err_deg + 0.5)
@@ -51,7 +55,7 @@ def test_curriculum_follows_the_thresholds():
     assert env.curriculum == c.curriculum_full
 
 
-def test_each_penalty_term_is_computed_and_weighted_separately():
+def check_each_penalty_term_is_computed_and_weighted_separately():
     import numpy as np
 
     c = level0_env.Level0Config()
@@ -70,7 +74,7 @@ def test_each_penalty_term_is_computed_and_weighted_separately():
     assert all(k in line for k in level0_env.PENALTY_KEYS)
 
 
-def test_level0_step_logs_every_penalty_term():
+def check_level0_step_logs_every_penalty_term():
     import numpy as np
 
     env = level0_env.Level0StandEnv(level0_env.Level0Config(num_envs=2, nthread=1, episode_length_s=0.4))
@@ -83,3 +87,17 @@ def test_level0_step_logs_every_penalty_term():
         assert info["pen_torque_sq"] == info["r_tau"]  # the logged term is the one added to the reward
     finally:
         env.close()
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_reward_config(checks):
+    """Reward config file, curriculum and per-term penalties."""
+    checks(
+        check_file_is_valid,
+        check_level0_config_reads_the_file,
+        check_curriculum_follows_the_thresholds,
+        check_each_penalty_term_is_computed_and_weighted_separately,
+        check_level0_step_logs_every_penalty_term,
+    )

@@ -10,12 +10,11 @@ GOOD = [(10.0, 9.0)] * P.PHYSICAL_MIN_SAMPLES  # 1 deg mean error
 BAD = [(10.0, 0.0)] * P.PHYSICAL_MIN_SAMPLES  # 10 deg mean error
 
 
-@pytest.fixture
 def store(tmp_path):
     return tmp_path / "promotion.json"
 
 
-def test_physical_result_rules():
+def check_physical_result_rules():
     assert P.physical_result(GOOD, True)["passed"]
     assert P.physical_result(GOOD, True)["mean_err_deg"] == 1.0
     assert "over" in P.physical_result(BAD, True)["reason"]
@@ -25,7 +24,7 @@ def test_physical_result_rules():
     assert P.physical_result(GOOD + [(None, 5.0), (float("nan"), 1.0)], True)["samples"] == len(GOOD)
 
 
-def test_gates_pass_only_in_order(store):
+def check_gates_pass_only_in_order(store):
     rec = P.record_of("hold_centre", SHA, store)
     assert P.stage(False, rec) == "trained" and P.stage(True, rec) == "virtual_passed"
     with pytest.raises(ValueError, match="real robot"):
@@ -41,20 +40,20 @@ def test_gates_pass_only_in_order(store):
         P.verify("hold_centre", SHA, True, path=store)
 
 
-def test_a_new_brain_starts_from_gate_one(store):
+def check_a_new_brain_starts_from_gate_one(store):
     P.record_physical("hold_centre", 5, SHA, P.physical_result(GOOD, True), store)
     P.verify("hold_centre", SHA, True, path=store)
     assert P.record_of("hold_centre", "b" * 64, store) == {}  # retrained file: no inherited gates
 
 
-def test_failing_run_clears_verification(store):
+def check_failing_run_clears_verification(store):
     P.record_physical("hold_centre", 5, SHA, P.physical_result(GOOD, True), store)
     P.verify("hold_centre", SHA, True, path=store)
     P.record_physical("hold_centre", 5, SHA, P.physical_result(BAD, True), store)
     assert P.stage(True, P.record_of("hold_centre", SHA, store)) == "virtual_passed"
 
 
-def test_reject_needs_a_reason_and_sends_back(store):
+def check_reject_needs_a_reason_and_sends_back(store):
     with pytest.raises(ValueError, match="only a brain"):
         P.reject("hold_centre", SHA, True, "jittery", store)
     P.record_physical("hold_centre", 5, SHA, P.physical_result(GOOD, True), store)
@@ -69,7 +68,6 @@ def test_reject_needs_a_reason_and_sends_back(store):
     assert summary["stage"] == "virtual_passed" and summary["physical"] is None
 
 
-@pytest.fixture
 def svc(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "PROMOTION_FILE", tmp_path / "promotion.json")
     for fn in ("record_of", "record_physical", "verify", "reject"):  # default path was bound at import
@@ -79,14 +77,14 @@ def svc(tmp_path, monkeypatch):
     return S.Service()
 
 
-def test_a_stand_run_records_the_physical_gate_for_the_copy_the_robot_ran(svc):
+def check_a_stand_run_records_the_physical_gate_for_the_copy_the_robot_ran(svc):
     svc._record_stand_run("hold_centre", GOOD, True, "")
     assert P.record_of("hold_centre", SHA)["physical"]["passed"]
     svc._record_stand_run("look_at", GOOD, True, "")  # no copy record for it: nothing stored, nothing raised
     assert P.record_of("look_at", SHA) == {}
 
 
-def test_verify_and_reject_endpoints_refuse_bad_input(svc):
+def check_verify_and_reject_endpoints_refuse_bad_input(svc):
     assert svc.verify_skill({"behaviour": "nope", "version": 1})["_code"] == 400
     assert svc.verify_skill({"behaviour": "hold_centre", "version": "x"})["_code"] == 400
     assert svc.verify_skill({"behaviour": "hold_centre", "version": 999})["_code"] == 400
@@ -95,14 +93,14 @@ def test_verify_and_reject_endpoints_refuse_bad_input(svc):
     assert res["ok"] is False and "real robot" in res["error"]
 
 
-def test_skills_report_shows_a_stage_for_every_session():
+def check_skills_report_shows_a_stage_for_every_session():
     for row in S.skills_report():
         for v in row["versions"]:
             assert v["stage"] in P.STAGES
             assert v["stage"] != "trained" or not v["passed"]
 
 
-def test_replacing_a_stand_proven_active_version_needs_a_confirm(monkeypatch):
+def check_replacing_a_stand_proven_active_version_needs_a_confirm(monkeypatch):
     versions = [
         {"version": 6, "active": False, "passed": True, "sha256": "b" * 64},
         {"version": 5, "active": True, "passed": True, "sha256": SHA},
@@ -122,3 +120,27 @@ def test_replacing_a_stand_proven_active_version_needs_a_confirm(monkeypatch):
     assert why("hold_centre", {"version": 6}) == ""  # proven -> proven needs no confirm
     proven.clear()
     assert why("hold_centre", {"version": 6}) == ""  # nothing proven to protect
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_promotion_gate_rules(checks):
+    """Physical-result rules and the gate order for a brain."""
+    checks(
+        check_physical_result_rules,
+        check_gates_pass_only_in_order,
+        check_a_new_brain_starts_from_gate_one,
+        check_failing_run_clears_verification,
+        check_reject_needs_a_reason_and_sends_back,
+    )
+
+
+def test_promotion_in_the_service(checks):
+    """Stand runs record gate 3; endpoints refuse bad input; stages; replacement confirm."""
+    checks(
+        check_a_stand_run_records_the_physical_gate_for_the_copy_the_robot_ran,
+        check_verify_and_reject_endpoints_refuse_bad_input,
+        check_skills_report_shows_a_stage_for_every_session,
+        check_replacing_a_stand_proven_active_version_needs_a_confirm,
+    )

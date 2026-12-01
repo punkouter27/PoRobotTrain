@@ -43,7 +43,7 @@ def _beh(skill_id, amp=10.0, dur=4.0, a=0.0, check_tracking=True):
     return jm, beh, pol
 
 
-def test_five_trained_skills_are_registered_and_head_only():
+def check_five_trained_skills_are_registered_and_head_only():
     trained = {k for k, s in BEHAVIOUR_SPECS.items() if s.kind == "trained"}
     assert trained == {"hold_centre", "look_at", "nod_yes", "shake_no", "glance_around"}
     for sid in trained:
@@ -61,7 +61,7 @@ def test_five_trained_skills_are_registered_and_head_only():
 
 
 @pytest.mark.parametrize("sid", ["nod_yes", "shake_no", "glance_around"])
-def test_periodic_reference_starts_and_ends_at_centre_within_size(sid):
+def check_periodic_reference_starts_and_ends_at_centre_within_size(sid):
     sk = hs.SKILLS[sid]
     t = np.linspace(0.0, sk.period_s, 601)
     for size in (0.3, 1.0):
@@ -71,14 +71,14 @@ def test_periodic_reference_starts_and_ends_at_centre_within_size(sid):
         assert np.abs(np.diff(ref, axis=0)).max() < math.radians(2.0)  # smooth: no jumps between samples
 
 
-def test_reference_recovers_phase_from_command():
+def check_reference_recovers_phase_from_command():
     sk = hs.SKILLS["glance_around"]
     t = np.array([1.0, 3.7, 8.2])
     cmd = hs.phase_command(sk, t, np.ones(3))
     np.testing.assert_allclose(hs.reference(sk, cmd), hs.reference(sk, cmd, (t / sk.period_s) % 1.0), atol=1e-9)
 
 
-def test_look_at_reference_and_demo_targets():
+def check_look_at_reference_and_demo_targets():
     sk = hs.SKILLS["look_at"]
     ref = hs.reference(sk, np.array([[0.3, -0.1, 0.0]]))
     assert ref.tolist() == [[-0.1, 0.3]]  # powered order (pitch, yaw)
@@ -87,7 +87,7 @@ def test_look_at_reference_and_demo_targets():
     assert max(yaws) == pytest.approx(math.radians(20.0))
 
 
-def test_observation_layout_matches_training():
+def check_observation_layout_matches_training():
     jm, beh, pol = _beh("look_at", amp=20.0)
     q = _q0(jm)
     q[hs.HEAD_YAW] = 0.05
@@ -98,7 +98,7 @@ def test_observation_layout_matches_training():
     assert pol.last_obs[6:].tolist() == [0.0, 0.0, 0.0]  # first look_at target is straight ahead
 
 
-def test_policy_runs_at_50hz_and_only_powered_joints_are_commanded():
+def check_policy_runs_at_50hz_and_only_powered_joints_are_commanded():
     jm, beh, pol = _beh("nod_yes", dur=2.0)
     q, dq = _q0(jm), {n: 0.0 for n in jm.names}
     beh.start(q)
@@ -109,7 +109,7 @@ def test_policy_runs_at_50hz_and_only_powered_joints_are_commanded():
     assert pol.calls == 50
 
 
-def test_torque_cap_and_limits_apply_to_policy_targets():
+def check_torque_cap_and_limits_apply_to_policy_targets():
     jm, beh, _ = _beh("shake_no", a=5.0)  # saturating action
     q, dq = _q0(jm), {n: 0.0 for n in jm.names}
     beh.start(q)
@@ -118,7 +118,7 @@ def test_torque_cap_and_limits_apply_to_policy_targets():
     assert abs(out[hs.HEAD_YAW] - q[hs.HEAD_YAW]) <= jm.effort[i] / jm.kp[i] + 1e-9
 
 
-def test_aborts_when_head_does_not_follow_the_skill():
+def check_aborts_when_head_does_not_follow_the_skill():
     jm, beh, _ = _beh("shake_no", amp=20.0, dur=6.0)
     q, dq = _q0(jm), {n: 0.0 for n in jm.names}
     beh.start(q)
@@ -126,7 +126,7 @@ def test_aborts_when_head_does_not_follow_the_skill():
     assert None in res and "tracking error" in beh.abort_reason
 
 
-def test_refuses_to_start_off_centre_and_on_stale_state():
+def check_refuses_to_start_off_centre_and_on_stale_state():
     jm, beh, _ = _beh("nod_yes")
     q = _q0(jm)
     q[hs.HEAD_YAW] = math.radians(25.0)  # the unpowered head joint must be centred too (camera faces forward)
@@ -137,7 +137,7 @@ def test_refuses_to_start_off_centre_and_on_stale_state():
     assert beh.targets(0.0, q, {n: 0.0 for n in jm.names}, 0.5) is None and "stale" in beh.abort_reason
 
 
-def test_periodic_duration_rounds_to_whole_cycles_plus_settle():
+def check_periodic_duration_rounds_to_whole_cycles_plus_settle():
     _, beh, _ = _beh("glance_around", dur=5.0)
     assert beh.run_s == 12.0 and beh.duration_s == 13.0
     assert beh.command_at(12.5).tolist() == [0.0, 0.0, 0.0]  # settle = Hold Centre
@@ -162,7 +162,6 @@ def _fake_skill(tmp_path, passed=True, tamper=False):
     return d
 
 
-@pytest.fixture
 def skill_dir(monkeypatch, tmp_path):
     def use(**kw):
         d = _fake_skill(tmp_path, **kw)
@@ -172,37 +171,36 @@ def skill_dir(monkeypatch, tmp_path):
     return use
 
 
-def test_skill_status_states(skill_dir, monkeypatch, tmp_path):
+def check_skill_status_states(skill_dir, monkeypatch, tmp_path):
     monkeypatch.setattr(hs, "skill_dirs", lambda sid: [tmp_path / "missing"])
     assert hs.skill_status("look_at")["state"] == "untrained"
     with pytest.raises(RuntimeError, match="train it first"):
         hs.load_validated("look_at")
 
 
-def test_unvalidated_failed_and_tampered_policies_are_refused(skill_dir):
+def check_unvalidated_failed_and_tampered_policies_are_refused(skill_dir):
     skill_dir(passed=None)
     assert hs.skill_status("look_at")["state"] == "unvalidated"
 
 
-def test_failed_validation_refused(skill_dir):
+def check_failed_validation_refused(skill_dir):
     skill_dir(passed=False)
     st = hs.skill_status("look_at")
     assert st["state"] == "failed" and "nominal mean error" in st["reason"]
 
 
-def test_tampered_onnx_refused(skill_dir):
+def check_tampered_onnx_refused(skill_dir):
     skill_dir(passed=True, tamper=True)
     assert "sha256" in hs.skill_status("look_at")["reason"]
 
 
-def test_validated_policy_is_ready(skill_dir):
+def check_validated_policy_is_ready(skill_dir):
     skill_dir(passed=True)
     st = hs.skill_status("look_at")
     assert st["state"] == "ready" and st["metrics"]["track_err_deg"] == 0.8
 
 
 # ----------------------------------------------------------------------------- service + kit
-@pytest.fixture
 def svc(monkeypatch):
     s = S.Service()
     started = []
@@ -220,7 +218,7 @@ def svc(monkeypatch):
 P = {"behaviour": "look_at", "amplitude": 20.0, "freq": 0.2, "duration": 20.0}
 
 
-def test_service_refuses_untrained_skill_everywhere(svc, monkeypatch):
+def check_service_refuses_untrained_skill_everywhere(svc, monkeypatch):
     monkeypatch.setattr(hs, "skill_status", lambda sid: {"state": "untrained", "reason": "not trained yet"})
     for res in (svc.preview(P), svc.check(P), svc.run(P, confirm=True)):
         assert not res["ok"] and "train it first" in res["error"]
@@ -230,7 +228,7 @@ def test_service_refuses_untrained_skill_everywhere(svc, monkeypatch):
     assert beh["neck_turn"]["ready"] is True
 
 
-def test_service_check_pushes_validated_skill_before_read_only_check(svc, monkeypatch):
+def check_service_check_pushes_validated_skill_before_read_only_check(svc, monkeypatch):
     monkeypatch.setattr(hs, "skill_status", lambda sid: {"state": "ready", "reason": "", "dir": "x", "metrics": {}})
     assert svc.check(P) == {"ok": True}
     job, cmd, _ = svc.started[-1]
@@ -238,7 +236,7 @@ def test_service_check_pushes_validated_skill_before_read_only_check(svc, monkey
     assert "--target real" in cmd[-1] and "--go" not in cmd[-1]  # still read-only
 
 
-def test_train_job_runs_on_this_pc_only(svc):
+def check_train_job_runs_on_this_pc_only(svc):
     assert svc.train_skill({"behaviour": "dance"})["ok"] is False
     # UNITE only: a skill that needs a command cannot be a UNITE brain, so Train refuses it instead of making a legacy one
     refused = svc.train_skill({"behaviour": "nod_yes", "iters": 5})
@@ -250,7 +248,7 @@ def test_train_job_runs_on_this_pc_only(svc):
     assert svc.train_skill({"behaviour": "all"})["_code"] == 409  # busy
 
 
-def test_robot_kit_ships_only_validated_skills(monkeypatch, tmp_path):
+def check_robot_kit_ships_only_validated_skills(monkeypatch, tmp_path):
     from robotcontrol.tools import robot_kit
 
     d = _fake_skill(tmp_path, passed=True)
@@ -264,7 +262,7 @@ def test_robot_kit_ships_only_validated_skills(monkeypatch, tmp_path):
         assert sorted(tar.getnames()) == ["head_skills/look_at/deploy.yaml", "head_skills/look_at/policy.onnx"]
 
 
-def test_engine_json_carries_the_runtime_contract(tmp_path):
+def check_engine_json_carries_the_runtime_contract(tmp_path):
     """deploy.json is the JSON copy of deploy.yaml for JSON-only clients: same joints, limits and validation gate."""
     import json
 
@@ -306,7 +304,6 @@ def _fake_session(folder, passed=True, onnx=b"onnx-v"):
     (folder / "deploy.yaml").write_text(yaml.safe_dump(dep))
 
 
-@pytest.fixture
 def models(monkeypatch, tmp_path):
     from robotcontrol.behaviours import skill_versions as sv
 
@@ -316,7 +313,7 @@ def models(monkeypatch, tmp_path):
     return sv, tmp_path / hs.SKILLS_SUBDIR / "nod_yes"
 
 
-def test_sessions_are_kept_and_only_a_passed_one_can_be_active(models):
+def check_sessions_are_kept_and_only_a_passed_one_can_be_active(models):
     sv, act = models
     _fake_session(act, onnx=b"first")  # a skill trained before history existed
     assert sv.next_version("nod_yes") == 2 and sv.active_version("nod_yes") == 1  # migrated to v1
@@ -331,7 +328,7 @@ def test_sessions_are_kept_and_only_a_passed_one_can_be_active(models):
     assert vs[1]["steps"] == 10 * 4 * 24 and vs[1]["onnx_bytes"] == len(b"first")
 
 
-def test_rollback_and_playing_a_stored_session(models):
+def check_rollback_and_playing_a_stored_session(models):
     sv, act = models
     _fake_session(act, onnx=b"first")
     sv.migrate("nod_yes")
@@ -345,7 +342,7 @@ def test_rollback_and_playing_a_stored_session(models):
     assert hs.skill_status("nod_yes", 2)["state"] == "ready"  # a stored session plays on the virtual robot
 
 
-def test_stored_session_is_virtual_only(svc, monkeypatch):
+def check_stored_session_is_virtual_only(svc, monkeypatch):
     from robotcontrol.behaviours import runner
 
     p = S.parse_params({"behaviour": "nod_yes", "version": 2})
@@ -357,7 +354,7 @@ def test_stored_session_is_virtual_only(svc, monkeypatch):
         S.parse_params({"behaviour": "neck_turn", "version": 1})  # coded moves have no sessions
 
 
-def test_copy_to_robot_is_its_own_job_and_moves_nothing(svc, monkeypatch):
+def check_copy_to_robot_is_its_own_job_and_moves_nothing(svc, monkeypatch):
     monkeypatch.setattr(hs, "skill_status", lambda sid, version=None: {"state": "ready", "reason": "", "dir": "x"})
     assert svc.push_skill({"behaviour": "nod_yes"}) == {"ok": True}
     job, cmd, _ = svc.started[-1]
@@ -391,11 +388,11 @@ def _brain(folder, deploy: dict, sidecar=None):
         ({"unite": {"n_obs": 131}, "body": "full"}, None, "world", False),  # no sidecar: not portable
     ],
 )
-def test_brain_kind_reads_the_export(tmp_path, deploy, sidecar, kind, portable):
+def check_brain_kind_reads_the_export(tmp_path, deploy, sidecar, kind, portable):
     assert hs.brain_kind(_brain(tmp_path / "b", deploy, sidecar)) == {"kind": kind, "portable": portable}
 
 
-def test_brain_kind_of_an_empty_folder(tmp_path):
+def check_brain_kind_of_an_empty_folder(tmp_path):
     assert hs.brain_kind(tmp_path) == {"kind": None, "portable": False}
     assert hs.brain_kind(None) == {"kind": None, "portable": False}
 
@@ -407,14 +404,14 @@ def test_brain_kind_of_an_empty_folder(tmp_path):
         ({"unite": {"n_obs": 131}, "body": "full"}, {"portable": False}, "not portable"),
     ],
 )
-def test_share_refuses_all_but_portable_world_brains(tmp_path, monkeypatch, deploy, sidecar, why):
+def check_share_refuses_all_but_portable_world_brains(tmp_path, monkeypatch, deploy, sidecar, why):
     folder = _brain(tmp_path / "hold_centre", deploy, sidecar)
     monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "ready", "reason": "", "dir": str(folder)})
     res = S.Service().share_skill({"behaviour": "hold_centre"})
     assert res["ok"] is False and res["_code"] == 400 and why in res["error"]
 
 
-def test_skills_report_labels_every_skill_and_version():
+def check_skills_report_labels_every_skill_and_version():
     for row in S.skills_report():
         assert row["kind"] in hs.BRAIN_KINDS + (None,)
         assert isinstance(row["portable"], bool)
@@ -423,7 +420,7 @@ def test_skills_report_labels_every_skill_and_version():
             assert v["kind"] in hs.BRAIN_KINDS + (None,) and isinstance(v["portable"], bool)
 
 
-def test_skill_detail_reads_both_training_log_formats(tmp_path, monkeypatch):
+def check_skill_detail_reads_both_training_log_formats(tmp_path, monkeypatch):
     """The stand trainer and the UNITE floor trainer write different train_log.csv columns (review 2026-11-30)."""
     from robotcontrol.behaviours import skill_versions
 
@@ -439,3 +436,65 @@ def test_skill_detail_reads_both_training_log_formats(tmp_path, monkeypatch):
     f = S.skill_detail("hold_centre", 2)
     assert f["ok"] and f["curve"]["iter"] == [1, 2] and f["curve"]["track_err_deg"] == []
     assert f["curve"]["time_s"] == [31.0, 59.6] and f["curve"]["reward"] == [0.0, -69.2]
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_skill_registry_and_references(checks):
+    """Registered skills, their reference trajectories and observation layout."""
+    checks(
+        check_five_trained_skills_are_registered_and_head_only,
+        check_periodic_reference_starts_and_ends_at_centre_within_size,
+        check_reference_recovers_phase_from_command,
+        check_look_at_reference_and_demo_targets,
+        check_observation_layout_matches_training,
+        check_periodic_duration_rounds_to_whole_cycles_plus_settle,
+    )
+
+
+def test_skill_runtime_safety(checks):
+    """50 Hz policy, torque cap and limits, aborts and start refusals."""
+    checks(
+        check_policy_runs_at_50hz_and_only_powered_joints_are_commanded,
+        check_torque_cap_and_limits_apply_to_policy_targets,
+        check_aborts_when_head_does_not_follow_the_skill,
+        check_refuses_to_start_off_centre_and_on_stale_state,
+    )
+
+
+def test_skill_validation_gate(checks):
+    """Only a validated, untampered brain is ready; the service refuses the rest."""
+    checks(
+        check_skill_status_states,
+        check_unvalidated_failed_and_tampered_policies_are_refused,
+        check_failed_validation_refused,
+        check_tampered_onnx_refused,
+        check_validated_policy_is_ready,
+        check_service_refuses_untrained_skill_everywhere,
+        check_service_check_pushes_validated_skill_before_read_only_check,
+    )
+
+
+def test_skill_sessions_and_robot_copy(checks):
+    """Training jobs, robot kit contents, stored sessions, rollback, copy-to-robot."""
+    checks(
+        check_train_job_runs_on_this_pc_only,
+        check_robot_kit_ships_only_validated_skills,
+        check_engine_json_carries_the_runtime_contract,
+        check_sessions_are_kept_and_only_a_passed_one_can_be_active,
+        check_rollback_and_playing_a_stored_session,
+        check_stored_session_is_virtual_only,
+        check_copy_to_robot_is_its_own_job_and_moves_nothing,
+    )
+
+
+def test_brain_kind_share_and_report(checks):
+    """Brain kinds, sharing rules, the skills report and training-log detail."""
+    checks(
+        check_brain_kind_reads_the_export,
+        check_brain_kind_of_an_empty_folder,
+        check_share_refuses_all_but_portable_world_brains,
+        check_skills_report_labels_every_skill_and_version,
+        check_skill_detail_reads_both_training_log_formats,
+    )

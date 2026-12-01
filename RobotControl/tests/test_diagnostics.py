@@ -27,7 +27,7 @@ def status(rep, rid):
     return next(r["status"] for r in rep["rows"] if r["id"] == rid)
 
 
-def test_a_healthy_robot_passes():
+def check_a_healthy_robot_passes():
     rep = run()
     assert rep["overall"] == "pass" and rep["passed"]
     assert {r["status"] for r in rep["rows"]} == {"pass"}
@@ -50,18 +50,18 @@ def test_a_healthy_robot_passes():
         ({"critical": 2}, "events", "fail"),
     ],
 )
-def test_each_check(kw, rid, expect):
+def check_each_check(kw, rid, expect):
     rep = run(**kw)
     assert status(rep, rid) == expect
     assert rep["passed"] is (rep["overall"] != "fail")
 
 
-def test_a_warning_still_passes():
+def check_a_warning_still_passes():
     rep = run(power={"available": False})
     assert rep["overall"] == "warn" and rep["passed"]
 
 
-def test_history_and_today(tmp_path):
+def check_history_and_today(tmp_path):
     today = time.strftime("%Y-%m-%d", time.localtime(NOW))
     assert D.passed_today(tmp_path, lambda: today) is None
     D.save(run(), tmp_path)
@@ -73,7 +73,7 @@ def test_history_and_today(tmp_path):
     assert D.passed_today(tmp_path, lambda: "1999-01-01") is None  # another day
 
 
-def test_console_runs_saves_and_gates_preflight(tmp_path):
+def check_console_runs_saves_and_gates_preflight(tmp_path):
     svc = S.Service()
     c = Console(svc, data_dir=tmp_path)
     rep = c.run_diagnostics()  # no robot readings in a test: fails, saved, nothing moves
@@ -86,7 +86,7 @@ def test_console_runs_saves_and_gates_preflight(tmp_path):
     assert any(e["kind"] == "diagnostics" for e in c.events.list())
 
 
-def test_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
+def check_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
     """Owner decision 2026-11-30: the 'policies' pre-flight row judges the behaviour about to run."""
     from robotcontrol.behaviours import head_skills as hs
 
@@ -110,8 +110,30 @@ def test_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
     assert joint_map_matches(joint_map_digest(crlf, crlf=True), lf) and not joint_map_matches("0123abcd", lf)
 
 
-def test_joint_messages_name_the_value_and_tell_missing_from_out_of_range():
+def check_joint_messages_name_the_value_and_tell_missing_from_out_of_range():
     out = next(r for r in run(real(q_deg=[70.0, 0.0]))["rows"] if r["id"] == "joints")
     assert "head_yaw +70.0 deg (range -60 to +60)" in out["detail"]
     missing = next(r for r in run(real(q_deg=[None, 0.0]))["rows"] if r["id"] == "joints")
     assert missing["status"] == "fail" and "no reading for: head_yaw" in missing["detail"]
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_robot_diagnostics_rules(checks):
+    """Each diagnostic check, warnings and the joint messages."""
+    checks(
+        check_a_healthy_robot_passes,
+        check_each_check,
+        check_a_warning_still_passes,
+        check_joint_messages_name_the_value_and_tell_missing_from_out_of_range,
+    )
+
+
+def test_diagnostics_history_and_preflight(checks):
+    """Daily history and the pre-flight rows that depend on it."""
+    checks(
+        check_history_and_today,
+        check_console_runs_saves_and_gates_preflight,
+        check_preflight_checks_the_selected_brain_not_level0,
+    )

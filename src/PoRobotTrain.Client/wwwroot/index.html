@@ -7,21 +7,21 @@
     <base href="/" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="css/app.css?v=6" />
-    <!-- Browser twin libraries (exact versions; loaded lazily by wwwroot/js/twin/*). The 3D view falls back to the
-         server PNG render if they cannot load, e.g. on an offline robot laptop. -->
+    <!-- Browser twin libraries, self-hosted under wwwroot/lib (exact versions in the folder names; lib/README.md lists
+         them). Nothing loads from a CDN, so the 3D view and policy playback also work on an offline robot laptop. -->
     <script type="importmap">
     {
         "imports": {
-            "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
-            "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
-            "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
-            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-            "three-nebula": "https://cdn.jsdelivr.net/npm/three-nebula@13.3.0/dist/three-nebula.mjs",
-            "three-nebula/webgpu": "https://cdn.jsdelivr.net/npm/three-nebula@13.3.0/dist/three-nebula-webgpu.mjs",
-            "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/+esm",
-            "tone": "https://cdn.jsdelivr.net/npm/tone@15.1.22/+esm",
-            "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.bundle.min.mjs",
-            "@huggingface/transformers": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2"
+            "three": "./lib/three@0.187.0/build/three.webgpu.js",
+            "three/webgpu": "./lib/three@0.187.0/build/three.webgpu.js",
+            "three/tsl": "./lib/three@0.187.0/build/three.tsl.js",
+            "three/addons/": "./lib/three@0.187.0/examples/jsm/",
+            "three-nebula": "./lib/three-nebula@13.3.0/dist/three-nebula.mjs",
+            "three-nebula/webgpu": "./lib/three-nebula@13.3.0/dist/three-nebula-webgpu.mjs",
+            "@dimforge/rapier3d-compat": "./lib/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs",
+            "tone": "./lib/tone@15.1.22/tone.mjs",
+            "onnxruntime-web": "./lib/onnxruntime-web@1.31.1/dist/ort.bundle.min.mjs",
+            "@huggingface/transformers": "./lib/@huggingface/transformers@4.3.2/dist/transformers.min.js"
         }
     }
     </script>

@@ -31,6 +31,7 @@ import yaml
 
 from .. import PROJECT_ROOT
 from ..configs.joint_map import JointMap
+from ..utils import load_yaml
 from ..walk.policy import (
     MODEL_DIR,
     NUM_POLICY_JOINTS,
@@ -209,7 +210,7 @@ def main(argv=None) -> int:
         MODEL_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copy2(cand / "policy.onnx", MODEL_DIR / "policy.onnx")
         shutil.copy2(cand / "golden.npz", MODEL_DIR / "golden.npz")
-        d = yaml.safe_load((cand / "deploy.yaml").read_text(encoding="utf-8"))
+        d = load_yaml(cand / "deploy.yaml")
         d["validation"] = {
             "passed": True,
             "policy_sha256": sha256(MODEL_DIR / "policy.onnx"),

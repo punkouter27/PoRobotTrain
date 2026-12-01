@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TEST = ROOT / "tests" / "reach_tolerance.test.mjs"
 
 
+@pytest.mark.integration  # runs node in a subprocess
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_reach_tolerance_per_adapter():
     p = subprocess.run(

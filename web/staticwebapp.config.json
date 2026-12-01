@@ -8,13 +8,14 @@
   "mimeTypes": {
     ".glb": "model/gltf-binary",
     ".onnx": "application/octet-stream",
-    ".mjs": "application/javascript"
+    ".mjs": "application/javascript",
+    ".wasm": "application/wasm"
   },
   "globalHeaders": {
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
     "referrer-policy": "strict-origin-when-cross-origin",
     "permissions-policy": "camera=(), microphone=(), geolocation=()",
-    "content-security-policy": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:; connect-src 'self' https://cdn.jsdelivr.net blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'"
+    "content-security-policy": "default-src 'self'; script-src 'self' %%IMPORTMAP_HASH%% 'wasm-unsafe-eval' blob:; connect-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'"
   }
 }

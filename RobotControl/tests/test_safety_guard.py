@@ -22,7 +22,7 @@ def _state(jm, q=None, t=0.0, quat=(1, 0, 0, 0), dq=None):
     return s
 
 
-def test_soft_limit_clip(jm):
+def check_soft_limit_clip(jm):
     g = SafetyGuard(jm, SafetyConfig(torque_clip=False))
     st = _state(jm, t=0.0)
     g.apply(jm.defaults.copy(), st, t=0.0)  # prime
@@ -37,7 +37,7 @@ def test_soft_limit_clip(jm):
     assert not rep.tripped
 
 
-def test_slew_rate_limit(jm):
+def check_slew_rate_limit(jm):
     g = SafetyGuard(jm, SafetyConfig(torque_clip=False))
     st = _state(jm, t=0.0)
     g.apply(jm.defaults.copy(), st, t=0.0)
@@ -56,7 +56,7 @@ def test_slew_rate_limit(jm):
     assert math.isclose(safe2[i_arm] - jm.defaults[i_arm], 12.0 * dt, rel_tol=1e-9)
 
 
-def test_torque_clip(jm):
+def check_torque_clip(jm):
     g = SafetyGuard(jm, SafetyConfig())
     i = jm.index_of("head_yaw_joint")  # kp 10, effort 0.86 -> max err 0.086
     st = _state(jm, t=0.0)
@@ -68,7 +68,7 @@ def test_torque_clip(jm):
     assert math.isclose(safe[i], 0.86 / 10.0, rel_tol=1e-9)
 
 
-def test_tilt_trip_returns_damping(jm):
+def check_tilt_trip_returns_damping(jm):
     g = SafetyGuard(jm, SafetyConfig())
     roll = math.radians(30.0)
     quat = (math.cos(roll / 2), math.sin(roll / 2), 0.0, 0.0)
@@ -85,7 +85,7 @@ def test_tilt_trip_returns_damping(jm):
     assert not rep3.tripped
 
 
-def test_tilt_below_threshold_ok(jm):
+def check_tilt_below_threshold_ok(jm):
     g = SafetyGuard(jm, SafetyConfig())
     pitch = math.radians(20.0)
     quat = (math.cos(pitch / 2), 0.0, math.sin(pitch / 2), 0.0)
@@ -94,7 +94,7 @@ def test_tilt_below_threshold_ok(jm):
     assert math.isclose(rep.pitch_deg, 20.0, abs_tol=1e-6)
 
 
-def test_stale_hold(jm):
+def check_stale_hold(jm):
     g = SafetyGuard(jm, SafetyConfig(torque_clip=False))
     target = jm.defaults.copy()
     target[jm.index_of("head_pitch_joint")] = 0.1
@@ -105,7 +105,7 @@ def test_stale_hold(jm):
     assert rep2.stale and np.allclose(safe2, safe0) and not rep2.tripped
 
 
-def test_accel_flag(jm):
+def check_accel_flag(jm):
     g = SafetyGuard(jm, SafetyConfig())
     g.apply(jm.defaults.copy(), _state(jm, t=0.0, dq=np.zeros(26)), t=0.0)
     dq = np.zeros(26)
@@ -114,7 +114,7 @@ def test_accel_flag(jm):
     assert rep.accel_flag[3] and rep.accel_flag.sum() == 1 and not rep.tripped
 
 
-def test_quaternion_helpers():
+def check_quaternion_helpers():
     yaw = math.radians(90)
     q = np.array([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
     rpy = quat_to_rpy(q)
@@ -123,3 +123,20 @@ def test_quaternion_helpers():
     pitch = math.radians(90)
     qp = np.array([math.cos(pitch / 2), 0, math.sin(pitch / 2), 0])
     assert np.allclose(projected_gravity_from_quat(qp), [1, 0, 0], atol=1e-9)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_safety_guard(checks):
+    """Soft limits, slew, torque clip, tilt trip, stale hold, accel flag and quaternions."""
+    checks(
+        check_soft_limit_clip,
+        check_slew_rate_limit,
+        check_torque_clip,
+        check_tilt_trip_returns_damping,
+        check_tilt_below_threshold_ok,
+        check_stale_hold,
+        check_accel_flag,
+        check_quaternion_helpers,
+    )

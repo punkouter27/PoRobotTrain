@@ -20,7 +20,10 @@ from RobotControl.configs.joint_map import JointMap
 TWIN_DIR = PROJECT_ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "twin"
 POLICY = MODELS_DIR / "r1_level0_upperbody" / "policy.onnx"
 
-pytestmark = pytest.mark.skipif(not (TWIN_DIR / "twin_manifest.json").exists(), reason="run scripts/build_web_twin.py")
+pytestmark = [
+    pytest.mark.skipif(not (TWIN_DIR / "twin_manifest.json").exists(), reason="run scripts/build_web_twin.py"),
+    pytest.mark.integration,
+]
 
 
 def _manifest() -> dict:
@@ -31,7 +34,7 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def test_joint_order_limits_and_defaults_follow_the_joint_map():
+def check_joint_order_limits_and_defaults_follow_the_joint_map():
     jm = JointMap.load()
     joints = _manifest()["joints"]
     assert [j["name"] for j in joints] == jm.names
@@ -41,14 +44,14 @@ def test_joint_order_limits_and_defaults_follow_the_joint_map():
     np.testing.assert_allclose([j["defaultDeg"] for j in joints], np.degrees(jm.defaults), atol=1e-3)
 
 
-def test_browser_policy_is_the_validated_policy_byte_for_byte():
+def check_browser_policy_is_the_validated_policy_byte_for_byte():
     man = _manifest()
     served = TWIN_DIR / "policy.onnx"
     assert _sha(served) == _sha(POLICY), "wwwroot/twin/policy.onnx differs from the validated policy; rerun the build"
     assert man["policy"]["sha256"] == man["policy"]["sourceSha256"] == _sha(POLICY)
 
 
-def test_policy_golden_actions_reproduce_with_onnxruntime():
+def check_policy_golden_actions_reproduce_with_onnxruntime():
     ort = pytest.importorskip("onnxruntime")
     golden = json.loads((TWIN_DIR / "policy_golden.json").read_text(encoding="utf-8"))
     sess = ort.InferenceSession(str(POLICY), providers=["CPUExecutionProvider"])
@@ -59,7 +62,7 @@ def test_policy_golden_actions_reproduce_with_onnxruntime():
     np.testing.assert_allclose(act, np.asarray(golden["actions"], dtype=np.float32), atol=golden["tolerance"])
 
 
-def test_glb_is_valid_draco_gltf_with_every_body():
+def check_glb_is_valid_draco_gltf_with_every_body():
     man = _manifest()
     data = (TWIN_DIR / man["glb"]["file"]).read_bytes()
     magic, version, total = struct.unpack_from("<III", data, 0)
@@ -75,7 +78,7 @@ def test_glb_is_valid_draco_gltf_with_every_body():
         assert len(data) < 2_000_000, "Draco glb should stay small for the browser"
 
 
-def test_fk_golden_matches_mujoco_now():
+def check_fk_golden_matches_mujoco_now():
     mujoco = pytest.importorskip("mujoco")
     from RobotControl import MJCF_DIR
 
@@ -92,3 +95,17 @@ def test_fk_golden_matches_mujoco_now():
         for name, ref in g["bodies"].items():
             bid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, name)
             np.testing.assert_allclose(d.xpos[bid], ref["pos"], atol=1e-5, err_msg=f"{name} moved: rerun the build")
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_web_twin_assets(checks):
+    """Browser twin assets match the joint map, the validated policy, golden actions and MuJoCo FK."""
+    checks(
+        check_joint_order_limits_and_defaults_follow_the_joint_map,
+        check_browser_policy_is_the_validated_policy_byte_for_byte,
+        check_policy_golden_actions_reproduce_with_onnxruntime,
+        check_glb_is_valid_draco_gltf_with_every_body,
+        check_fk_golden_matches_mujoco_now,
+    )

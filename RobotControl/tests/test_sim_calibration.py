@@ -23,8 +23,10 @@ from robotcontrol.tools.calibrate_sim import (
 from robotcontrol.tools.sim_real_diff import compare
 from robotcontrol.training.level0_env import Level0Config, Level0StandEnv
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
-def test_sim_calibration_loads_and_differentiates_joint_classes():
+
+def check_sim_calibration_loads_and_differentiates_joint_classes():
     jm = JointMap.load()
     cal = SimCalibration.load(jm=jm)
     i_yaw = jm.index_of("head_yaw_joint")
@@ -34,7 +36,7 @@ def test_sim_calibration_loads_and_differentiates_joint_classes():
     assert cal.control_delay_ms == pytest.approx(10.0)
 
 
-def test_sim_backend_applies_delay_noise_bemf_and_compliant_stand():
+def check_sim_backend_applies_delay_noise_bemf_and_compliant_stand():
     jm = JointMap.load()
     cal = SimCalibration.load(jm=jm)
     cal.zero_offset_rad[jm.index_of(HEAD_YAW)] = math.radians(2.5)
@@ -51,7 +53,7 @@ def test_sim_backend_applies_delay_noise_bemf_and_compliant_stand():
         b.close()
 
 
-def test_mujoco_interface_realistic_mode_preserves_contract():
+def check_mujoco_interface_realistic_mode_preserves_contract():
     jm = JointMap.load()
     with MujocoInterface(jm, scene="stand", realistic=True, seed=1) as itf:
         s0 = itf.get_low_state()
@@ -64,7 +66,7 @@ def test_mujoco_interface_realistic_mode_preserves_contract():
         assert itf.get_low_state().q[jm.index_of(HEAD_YAW)] > 0.05
 
 
-def test_calibrate_sim_noise_and_fit_against_simulated_real_log():
+def check_calibrate_sim_noise_and_fit_against_simulated_real_log():
     jm = JointMap.load()
     cal_true = SimCalibration.load(jm=jm)
     cal_true.zero_offset_rad[jm.index_of(HEAD_YAW)] = math.radians(1.8)
@@ -97,7 +99,7 @@ def test_calibrate_sim_noise_and_fit_against_simulated_real_log():
         assert updated.last_calibrated_at is not None
 
 
-def test_runner_log_sidecar_makes_the_replay_reproducible(tmp_path):
+def check_runner_log_sidecar_makes_the_replay_reproducible(tmp_path):
     """The gate's own dry run: a behaviour log replays to itself, because the sidecar carries the parameters.
 
     Without this the replay guesses the sweep length and the moving joint reports a ~6 deg "failure" that is
@@ -139,7 +141,7 @@ def test_runner_log_sidecar_makes_the_replay_reproducible(tmp_path):
     assert res["max_deg"].max() < 1.0, f"replay of its own log drifted {res['max_deg'].max():.2f} deg"
 
 
-def test_resolve_sweep_prefers_the_log_and_reports_overrides(tmp_path):
+def check_resolve_sweep_prefers_the_log_and_reports_overrides(tmp_path):
     log = tmp_path / "behaviour.csv"
     log.write_text("t,phase\n0.0,sweep\n", encoding="utf-8")
     log.with_suffix(".json").write_text(
@@ -151,7 +153,7 @@ def test_resolve_sweep_prefers_the_log_and_reports_overrides(tmp_path):
     assert amp == 20.0 and overrides and "amplitude" in overrides[0]
 
 
-def test_level0_env_randomizes_calibrated_friction_and_damping():
+def check_level0_env_randomizes_calibrated_friction_and_damping():
     env = Level0StandEnv(Level0Config(num_envs=4, nthread=1, episode_length_s=0.4))
     try:
         d0 = env.models[0].dof_damping[env.hinge_dofs].copy()
@@ -165,3 +167,25 @@ def test_level0_env_randomizes_calibrated_friction_and_damping():
         )
     finally:
         env.close()
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_sim_calibration_model(checks):
+    """Calibration file, realistic sim backend and calibrated randomisation."""
+    checks(
+        check_sim_calibration_loads_and_differentiates_joint_classes,
+        check_sim_backend_applies_delay_noise_bemf_and_compliant_stand,
+        check_mujoco_interface_realistic_mode_preserves_contract,
+        check_level0_env_randomizes_calibrated_friction_and_damping,
+    )
+
+
+def test_sim_calibration_fit_and_replay(checks):
+    """Fitting against a real log, reproducible replays and sweep resolution."""
+    checks(
+        check_calibrate_sim_noise_and_fit_against_simulated_real_log,
+        check_runner_log_sidecar_makes_the_replay_reproducible,
+        check_resolve_sweep_prefers_the_log_and_reports_overrides,
+    )

@@ -10,6 +10,8 @@ import pytest
 from robotcontrol.walk import course as C
 from robotcontrol.walk.physics import convex_hull, signed_margin
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 
 def _footprint(b):
     """Floor footprint corners of a (yawed) box."""
@@ -28,7 +30,7 @@ def _path(c):
 
 @pytest.mark.parametrize("seed", [0, 1, 7, 42])
 @pytest.mark.parametrize("difficulty", [0.0, 0.5, 1.0])
-def test_procedural_course_rules(seed, difficulty):
+def check_procedural_course_rules(seed, difficulty):
     c = C.course("procedural", seed=seed, difficulty=difficulty)
     assert c == C.course("procedural", seed=seed, difficulty=difficulty)  # same seed, same course
     assert c["checkpoints"][-1] == [0.0, 0.0, 0.0] and c["checkpoint_radius"] == C.CHECKPOINT_RADIUS
@@ -48,14 +50,14 @@ def test_procedural_course_rules(seed, difficulty):
         assert b["size"][2] * 2 <= 3 * (0.02 + 0.10 * difficulty) + 1e-6
 
 
-def test_difficulty_and_seed_change_the_course():
+def check_difficulty_and_seed_change_the_course():
     easy, hard = C.course("procedural", 3, 0.0), C.course("procedural", 3, 1.0)
     assert len(hard["boxes"]) > len(easy["boxes"])
     assert C.course("procedural", 3, 0.5) != C.course("procedural", 4, 0.5)
     assert "procedural" in C.COURSES and C.course("flat") == C.course("flat", seed=9)
 
 
-def test_mjcf_export_compiles(tmp_path):
+def check_mjcf_export_compiles(tmp_path):
     out = tmp_path / "terrain.xml"
     assert C.main(["--export", "procedural", "--seed", "5", "--difficulty", "0.7", "--out", str(out)]) == 0
     root = ET.parse(out).getroot()
@@ -65,3 +67,11 @@ def test_mjcf_export_compiles(tmp_path):
     assert m.ngeom == len(geoms)
     with pytest.raises(SystemExit):
         C.main(["--export", "procedural", "--difficulty", "2"])
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_procedural_walk_course(checks):
+    """Procedural course rules, seed/difficulty effects and MJCF export."""
+    checks(check_procedural_course_rules, check_difficulty_and_seed_change_the_course, check_mjcf_export_compiles)

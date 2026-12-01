@@ -1,6 +1,8 @@
 // Upgrade #19: Opt-in local WebGPU Small Language Model (SmolLM2-360M-Instruct) via Transformers.js
 // Grounds operator troubleshooting answers in live status/health/robustness JSON.
 // Strictly suggest-only: never triggers or bypasses real-robot gates.
+import { loadTransformers } from "./transformers.js";
+
 const SLM_MODEL = "HuggingFaceTB/SmolLM2-360M-Instruct";
 
 let generator = null;
@@ -13,8 +15,7 @@ export function isLoaded() {
 export async function loadSlm(onProgress) {
   if (generator) return generator;
   loading ??= (async () => {
-    const tf = await import("@huggingface/transformers");
-    tf.env.allowLocalModels = false;
+    const tf = await loadTransformers();
     generator = await tf.pipeline("text-generation", SLM_MODEL, {
       dtype: "q4f16",
       device: navigator.gpu ? "webgpu" : "wasm",

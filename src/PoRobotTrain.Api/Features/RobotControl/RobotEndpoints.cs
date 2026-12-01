@@ -12,8 +12,8 @@ public static class RobotEndpoints
     {
         var group = app.MapGroup("/api/robot").WithTags("RobotControl");
 
-        group.MapGet("/status", async (IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteAsync(() => client.GetStatusAsync(ct)));
+        group.MapGet("/status", async (string? skills, IRobotControlClient client, CancellationToken ct) =>
+            await ExecuteAsync(() => client.GetStatusAsync(skills, ct)));
 
         group.MapPost("/preview", async (PreviewRequest req, IRobotControlClient client, CancellationToken ct) =>
             await ExecuteCommandAsync(() => client.PreviewAsync(req, ct)));
@@ -95,12 +95,9 @@ public static class RobotEndpoints
                 var bytes = await client.GetViewPngAsync(mode, cam, j, deg, ct);
                 return Results.File(bytes, "image/png");
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex) when (IsServiceFailure(ex))
             {
-                return Results.Problem(
-                    title: "RobotControl view unavailable",
-                    detail: $"Could not reach robotcontrol.behaviours.service: {Innermost(ex).Message}",
-                    statusCode: StatusCodes.Status503ServiceUnavailable);
+                return ToProblem(ex);
             }
         });
 
@@ -236,13 +233,9 @@ public static class RobotEndpoints
             }
             return new ForwardedResult(res);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (IsServiceFailure(ex))
         {
-            return Unavailable(ex);
-        }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return TimedOut();
+            return ToProblem(ex);
         }
     }
 
@@ -287,13 +280,9 @@ public static class RobotEndpoints
         {
             return Results.Ok(await action());
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (IsServiceFailure(ex))
         {
-            return Unavailable(ex);
-        }
-        catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
-        {
-            return TimedOut();
+            return ToProblem(ex);
         }
     }
 
@@ -304,19 +293,24 @@ public static class RobotEndpoints
             var res = await action();
             return res.Ok ? Results.Ok(res) : Results.BadRequest(res);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (IsServiceFailure(ex))
         {
-            return Unavailable(ex);
-        }
-        catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
-        {
-            return TimedOut();
+            return ToProblem(ex);
         }
     }
 
-    // RobotServiceTimeoutHandler gave up on the service (TimeoutException inside); a client abort is not caught here.
-    private static IResult TimedOut() =>
-        Results.Problem(title: "RobotControl service timed out", statusCode: StatusCodes.Status504GatewayTimeout);
+    // The service could not be reached (HttpRequestException) or RobotServiceTimeoutHandler gave up on it (a
+    // TaskCanceledException wrapping TimeoutException). A browser abort (plain cancellation) is not a service failure.
+    private static bool IsServiceFailure(Exception ex) =>
+        ex is HttpRequestException || ex is TaskCanceledException { InnerException: TimeoutException };
+
+    /// <summary>The one mapping from a failed service call to a problem response: 504 slow, 501 old service, else 503.</summary>
+    private static IResult ToProblem(Exception ex) => ex switch
+    {
+        TaskCanceledException => Results.Problem(title: "RobotControl service timed out", statusCode: StatusCodes.Status504GatewayTimeout),
+        HttpRequestException http => Unavailable(http),
+        _ => throw new ArgumentException("not a service failure", nameof(ex)),
+    };
 
     // The socket-level cause (refused, reset, ...), not HttpClient's generic "An error occurred while sending the request".
     private static Exception Innermost(Exception ex) => ex.InnerException is { } inner ? Innermost(inner) : ex;

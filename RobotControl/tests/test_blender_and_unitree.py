@@ -7,7 +7,7 @@ from robotcontrol.interfaces.base_interface import MotorCommand
 from robotcontrol.interfaces.unitree_interface import FakeLowCmd, UnitreeSDK2Interface
 
 
-def test_blender_linear_ramp():
+def check_blender_linear_ramp():
     old = np.zeros(3)
     new = np.ones(3)
     traj = blend_sequence(old, new, num_steps=10)
@@ -20,7 +20,7 @@ def test_blender_linear_ramp():
     assert b.done
 
 
-def test_blender_slew_clamp():
+def check_blender_slew_clamp():
     b = PolicyBlender(num_steps=2, max_slew=0.1)
     b.start(last_output=np.zeros(2))
     o1 = b.blend(np.zeros(2), np.ones(2))  # 0.5 requested -> clamped to 0.1
@@ -30,7 +30,7 @@ def test_blender_slew_clamp():
         b.blend(np.zeros(2), np.ones(3))
 
 
-def test_motor_command_slot_mapping():
+def check_motor_command_slot_mapping():
     jm = JointMap.load()
     cmd = MotorCommand.from_targets(jm.defaults, jm.kp, jm.kd)
     slots = cmd.to_slot_arrays(jm)
@@ -42,7 +42,7 @@ def test_motor_command_slot_mapping():
         MotorCommand.from_targets(jm.defaults, jm.kp[:5], jm.kd)
 
 
-def test_unitree_dry_run_fills_only_mapped_slots():
+def check_unitree_dry_run_fills_only_mapped_slots():
     jm = JointMap.load()
     with UnitreeSDK2Interface(jm, dry_run=True, log_every=0) as itf:
         assert itf.connected and isinstance(itf.low_cmd, FakeLowCmd)
@@ -70,7 +70,7 @@ def test_unitree_dry_run_fills_only_mapped_slots():
         assert itf.stats()["cmds"] >= 13
 
 
-def test_unitree_real_mode_without_sdk_gives_clear_error():
+def check_unitree_real_mode_without_sdk_gives_clear_error():
     pytest.importorskip("numpy")
     try:
         import unitree_sdk2py  # noqa: F401
@@ -81,3 +81,20 @@ def test_unitree_real_mode_without_sdk_gives_clear_error():
     itf = UnitreeSDK2Interface(JointMap.load(), dry_run=False)
     with pytest.raises(ImportError, match="unitree_sdk2py is not installed"):
         itf.connect()
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_blender_ramps(checks):
+    """Linear ramp and slew clamp of the action blender."""
+    checks(check_blender_linear_ramp, check_blender_slew_clamp)
+
+
+def test_unitree_command_mapping(checks):
+    """Motor slot mapping, dry run and the no-SDK error."""
+    checks(
+        check_motor_command_slot_mapping,
+        check_unitree_dry_run_fills_only_mapped_slots,
+        check_unitree_real_mode_without_sdk_gives_clear_error,
+    )

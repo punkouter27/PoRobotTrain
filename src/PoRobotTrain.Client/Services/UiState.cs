@@ -57,7 +57,11 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
     {
         try
         {
-            Status = await api.GetStatusAsync(ct);
+            // Ask for the skills block only when it changed; reuse the last one otherwise (/status polls at ~3 Hz).
+            var s = await api.GetStatusAsync(Status?.SkillsVersion, ct);
+            Status = s is { Skills: null } && Status?.Skills is { } held && s.SkillsVersion == Status.SkillsVersion
+                ? s with { Skills = held }
+                : s;
             Online = Status is not null;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)

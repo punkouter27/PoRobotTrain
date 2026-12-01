@@ -6,6 +6,8 @@ import pytest
 from robotcontrol.configs.joint_map import JointMap
 from robotcontrol.interfaces.mujoco_interface import MujocoInterface, resolve_scene
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 pytest.importorskip("mujoco")
 
 
@@ -14,12 +16,12 @@ def jm():
     return JointMap.load()
 
 
-def test_scene_files_exist():
+def check_scene_files_exist():
     assert resolve_scene("stand").exists()
     assert resolve_scene("ground").exists()
 
 
-def test_head_yaw_ramp_on_stand(jm):
+def check_head_yaw_ramp_on_stand(jm):
     with MujocoInterface(jm, scene="stand") as itf:
         assert itf.substeps == 4 and math.isclose(itf.sim_dt, 0.005)
         s0 = itf.get_low_state()
@@ -46,7 +48,7 @@ def test_head_yaw_ramp_on_stand(jm):
         assert abs(s.accel[2] - 9.81) < 1.0
 
 
-def test_gains_are_applied_per_command(jm):
+def check_gains_are_applied_per_command(jm):
     with MujocoInterface(jm, scene="stand") as itf:
         i = jm.index_of("head_yaw_joint")
         target = jm.defaults.copy()
@@ -62,7 +64,7 @@ def test_gains_are_applied_per_command(jm):
         assert itf.model.actuator_gainprm[aid, 0] == 0.0 and itf.model.actuator_biasprm[aid, 2] == -kd[i]
 
 
-def test_set_passive_forces_zero_kp(jm):
+def check_set_passive_forces_zero_kp(jm):
     with MujocoInterface(jm, scene="stand") as itf:
         arm = jm.group_indices("left_arm")
         itf.set_passive(arm, kd=1.0)
@@ -72,3 +74,16 @@ def test_set_passive_forces_zero_kp(jm):
         itf.set_passive([])
         cmd2 = itf.send_low_cmd(jm.defaults, jm.kp, jm.kd)
         assert np.allclose(cmd2.kp, jm.kp)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_mujoco_interface(checks):
+    """Scene files, head ramp on the stand, per-command gains and passive mode."""
+    checks(
+        check_scene_files_exist,
+        check_head_yaw_ramp_on_stand,
+        check_gains_are_applied_per_command,
+        check_set_passive_forces_zero_kp,
+    )

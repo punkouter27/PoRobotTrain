@@ -12,7 +12,6 @@ python -m robotcontrol.tools.deploy_pack models/r1_level0_upperbody/policy.onnx 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import subprocess
@@ -23,17 +22,7 @@ from typing import Dict, List, Optional
 from .. import PROJECT_ROOT
 from ..configs.deploy_config import DeployConfig, find_deploy_yaml
 from ..configs.joint_map import DEFAULT_JOINT_MAP_PATH
-
-
-def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(chunk)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
+from ..utils import sha256_file  # noqa: F401 (re-exported: tests and callers use deploy_pack.sha256_file)
 
 
 def pack(

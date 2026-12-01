@@ -19,6 +19,8 @@ from robotcontrol.behaviours.console import Console
 from robotcontrol.behaviours.telemetry_log import EventLog, TelemetryHistory, gravity_in_body, soc_from_cell_v
 from robotcontrol.configs.joint_map import JointMap
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 JM = JointMap.load()
 N = JM.num_joints
 
@@ -48,7 +50,6 @@ class FakeBackend:
         pass
 
 
-@pytest.fixture
 def svc(tmp_path, monkeypatch):
     s = S.Service()
     s.console = Console(s, data_dir=tmp_path / "user_data")
@@ -72,7 +73,7 @@ def wait_idle(svc, timeout=10.0):
 
 
 # --------------------------------------------------------------------------------------- events + history (#2-#4)
-def test_event_log_dedup_filter_and_file(tmp_path):
+def check_event_log_dedup_filter_and_file(tmp_path):
     log = EventLog(tmp_path / "ev.jsonl")
     assert log.record("warn", "temperature", "hot", dedup_key="k") is not None
     assert log.record("warn", "temperature", "hot again", dedup_key="k") is None  # deduplicated
@@ -86,7 +87,7 @@ def test_event_log_dedup_filter_and_file(tmp_path):
         log.record("panic", "x", "y")
 
 
-def test_telemetry_alarms_from_packets(svc):
+def check_telemetry_alarms_from_packets(svc):
     temps = [40] * N
     temps[25] = 70
     temps[24] = 58
@@ -98,7 +99,7 @@ def test_telemetry_alarms_from_packets(svc):
     assert ("limit", "warn") in kinds and ("power", "warn") in kinds  # 40 V / 13 cells < 3.5 V
 
 
-def test_temperature_history_and_power_estimate():
+def check_temperature_history_and_power_estimate():
     h = TelemetryHistory(JM.names, series_cells=13)
     t0 = time.time() - 120
     for k in range(120):
@@ -112,7 +113,7 @@ def test_temperature_history_and_power_estimate():
     assert h.power("nobody")["available"] is False
 
 
-def test_soc_curve_and_gravity():
+def check_soc_curve_and_gravity():
     assert soc_from_cell_v(4.2) == 100 and soc_from_cell_v(2.9) == 0
     assert 40 < soc_from_cell_v(3.75) < 55
     assert gravity_in_body(0, 0) == [-0.0, 0.0, 1.0]
@@ -120,7 +121,7 @@ def test_soc_curve_and_gravity():
     assert g[0] == pytest.approx(-1.0)
 
 
-def test_imu_check_drift_and_no_data():
+def check_imu_check_drift_and_no_data():
     h = TelemetryHistory(JM.names)
     assert h.imu_check("real")["verdict"] == "no_data"
     t0 = time.time() - 30
@@ -132,7 +133,7 @@ def test_imu_check_drift_and_no_data():
 
 
 # --------------------------------------------------------------------------------------- limits + pre-flight
-def test_limits_only_tighten(svc):
+def check_limits_only_tighten(svc):
     lim = svc.console.limits
     with pytest.raises(ValueError):
         lim.set({"amplitude_cap_deg": 45})  # above the built-in maximum
@@ -150,7 +151,7 @@ def test_limits_only_tighten(svc):
     assert lim.reset()["tightened"] == []
 
 
-def test_run_needs_preflight(svc, monkeypatch):
+def check_run_needs_preflight(svc, monkeypatch):
     p = {"behaviour": "neck_turn", "amplitude": 10.0, "freq": 0.2, "duration": 20.0}
     svc.previewed, svc.checked, svc.checked_at = dict(p), dict(p), time.time()
     assert "pre-flight" in svc.run(p, confirm=True)["error"]
@@ -170,7 +171,7 @@ def test_run_needs_preflight(svc, monkeypatch):
     assert pf.reset()["complete"] is False
 
 
-def test_preflight_auto_check_failure_blocks(svc, monkeypatch):
+def check_preflight_auto_check_failure_blocks(svc, monkeypatch):
     monkeypatch.setattr(
         svc.console.preflight, "auto_checks", lambda: [{"id": "x", "label": "r", "ok": False, "detail": ""}]
     )
@@ -187,7 +188,7 @@ def clip(**kw):
     return c
 
 
-def test_validate_clip_catches_problems():
+def check_validate_clip_catches_problems():
     assert M.validate_clip(clip(), JM)["ok"]
     assert not M.validate_clip(clip(name="Bad Name"), JM)["ok"]
     fast = clip(keyframes=[{"t": 0, "q_deg": {"head_yaw_joint": 0}}, {"t": 0.1, "q_deg": {"head_yaw_joint": 30}}])
@@ -202,7 +203,7 @@ def test_validate_clip_catches_problems():
     assert v["ok"] and not v["real_eligible"] and "leg" in v["real_reasons"][0]
 
 
-def test_sample_lead_in_and_carry_forward():
+def check_sample_lead_in_and_carry_forward():
     c = {"name": "x", "keyframes": [{"t": 0.0, "q_deg": {"head_yaw_joint": 20.0, "head_pitch_joint": 5.0}},
                                     {"t": 1.0, "q_deg": {"head_yaw_joint": -20.0}}]}  # fmt: skip
     start = {"head_yaw_joint": 0.0, "head_pitch_joint": 0.0}
@@ -214,7 +215,7 @@ def test_sample_lead_in_and_carry_forward():
     assert end == pytest.approx({"head_yaw_joint": -20.0, "head_pitch_joint": 5.0})  # pitch carried forward
 
 
-def test_library_save_protects_builtins_and_store_roundtrip(svc):
+def check_library_save_protects_builtins_and_store_roundtrip(svc):
     lib = svc.console.library
     names = {m["name"]: m for m in lib.list()}
     assert {"look_around", "nod_yes", "wave_hello"} <= set(names) and names["wave_hello"]["valid"]
@@ -233,14 +234,14 @@ def test_library_save_protects_builtins_and_store_roundtrip(svc):
     assert not bad["ok"] and not bad["validation"]["ok"]
 
 
-def test_poses_resolve_home_and_validate(svc):
+def check_poses_resolve_home_and_validate(svc):
     poses = {p["name"]: p for p in svc.console.library.poses()}
     assert "home" in poses and len(poses["home"]["q_deg"]) == N - M.LEG_JOINTS
     for name in poses:
         assert M.validate_clip(svc.console.library.pose_clip(name), JM)["ok"], name
 
 
-def test_recorder_turns_telemetry_into_keyframes(svc):
+def check_recorder_turns_telemetry_into_keyframes(svc):
     rec = svc.console.recorder
     with pytest.raises(ValueError):
         rec.start("moon")
@@ -257,7 +258,7 @@ def test_recorder_turns_telemetry_into_keyframes(svc):
     assert not rec.active and rec.stop()["ok"] is False
 
 
-def test_play_motion_on_practice_twin_and_refuse_real(svc):
+def check_play_motion_on_practice_twin_and_refuse_real(svc):
     c = svc.console
     assert "not on the real robot" in c.play(clip(), "real", False, "motion")["error"]
     res = c.play(clip(), "practice", False, "motion")
@@ -269,7 +270,7 @@ def test_play_motion_on_practice_twin_and_refuse_real(svc):
     assert svc.telemetry["practice"]["source"] == "motion"
 
 
-def test_stop_and_estop_halt_the_player(svc):
+def check_stop_and_estop_halt_the_player(svc):
     c = svc.console
     long_clip = clip(loop=True)
     assert c.play(long_clip, "sim", True, "motion")["ok"]
@@ -305,7 +306,7 @@ class _FakeRemote:
     ("ssh_exit", "robot", "ok"),
     [(0, "confirmed", True), (1, "confirmed", True), (255, "unconfirmed", False), ("timeout", "unconfirmed", False)],
 )
-def test_estop_stops_a_real_run_and_reports_delivery(svc, monkeypatch, ssh_exit, robot, ok):
+def check_estop_stops_a_real_run_and_reports_delivery(svc, monkeypatch, ssh_exit, robot, ok):
     calls = []
 
     def fake_run(cmd, **kw):
@@ -323,7 +324,7 @@ def test_estop_stops_a_real_run_and_reports_delivery(svc, monkeypatch, ssh_exit,
     assert ("error" in res) is (not ok)
 
 
-def test_estop_ignores_practice_and_training(svc, monkeypatch):
+def check_estop_ignores_practice_and_training(svc, monkeypatch):
     monkeypatch.setattr(S.subprocess, "run", lambda *a, **k: pytest.fail("no ssh for simulation work"))
     for job, practice in (("run", True), ("train", False), ("preview", False)):
         svc.job, svc.proc, svc._job_is_practice = job, _FakeRemote(), practice
@@ -331,7 +332,7 @@ def test_estop_ignores_practice_and_training(svc, monkeypatch):
         assert res["robot"] == "idle" and res["stopped"] == [] and svc.proc.sent == ""
 
 
-def test_modes(svc):
+def check_modes(svc):
     c = svc.console
     assert (
         "not on the real robot" in c.set_mode({"mode": "damp", "target": "real", "joints": ["head_yaw_joint"]})["error"]
@@ -348,7 +349,7 @@ def test_modes(svc):
 
 
 # --------------------------------------------------------------------------------------- calibration, network, docs
-def test_zero_offsets_capture_and_save(svc, tmp_path):
+def check_zero_offsets_capture_and_save(svc, tmp_path):
     zo = svc.console.offsets
     q = [0.0] * N
     q[25], q[24] = 0.8, -2.5
@@ -365,7 +366,7 @@ def test_zero_offsets_capture_and_save(svc, tmp_path):
     assert all(r["offset_deg"] == pytest.approx(0.0, abs=1e-6) for r in home["rows"])
 
 
-def test_connection_profiles_and_probe(tmp_path):
+def check_connection_profiles_and_probe(tmp_path):
     pr = ops.ConnectionProfiles(tmp_path / "profiles.json")
     assert {p["name"] for p in pr.load()["profiles"]} == {"sim", "real"}
     pr.upsert({"name": "lab", "target": "real", "host": "10.0.0.5", "port": 22, "interface": "eth0"})
@@ -381,7 +382,7 @@ def test_connection_profiles_and_probe(tmp_path):
     assert res["host"] == "127.0.0.1" and "tcp_ms" in res
 
 
-def test_docs_index_and_traversal():
+def check_docs_index_and_traversal():
     idx = {d["name"]: d for d in ops.docs_index()}
     assert "service_api" in idx and idx["service_api"]["title"].startswith("Behaviour service API")
     assert ops.doc_text("service_api")["markdown"].startswith("# ")
@@ -389,7 +390,7 @@ def test_docs_index_and_traversal():
     assert ops.doc_text("nope_nope")["_code"] == 404
 
 
-def test_versions_report_policies():
+def check_versions_report_policies():
     v = ops.versions()
     names = [p["name"] for p in v["policies"]]
     assert "r1_level0_upperbody" in names
@@ -398,7 +399,7 @@ def test_versions_report_policies():
 
 
 # --------------------------------------------------------------------------------------- chat (#20)
-def test_chat_answers_status_and_remembers(svc):
+def check_chat_answers_status_and_remembers(svc):
     ch = svc.console.chat
     assert "No battery reading" in ch.chat({"text": "what's the battery?"})["answer"]
     svc.update_telemetry("real", {"temps_c": [40] * N, "bus_v": 50.0}, source="snapshot")
@@ -418,7 +419,7 @@ def test_chat_answers_status_and_remembers(svc):
 
 
 # --------------------------------------------------------------------------------------- HTTP
-def test_console_http_routes(svc):
+def check_console_http_routes(svc):
     srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(svc))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -466,7 +467,7 @@ def test_console_http_routes(svc):
         srv.shutdown()
 
 
-def test_preflight_brief_in_status_is_cheap(svc):
+def check_preflight_brief_in_status_is_cheap(svc):
     brief = svc.status()["console"]["preflight"]
     assert brief == {"complete": False, "open": 5, "reason": "5 item(s) to tick"}
     for item, _ in svc.console.preflight.MANUAL:
@@ -477,6 +478,53 @@ def test_preflight_brief_in_status_is_cheap(svc):
     assert svc.status()["console"]["preflight"] == {"complete": False, "open": 1, "reason": "Robot reachable"}
 
 
-def test_service_server_accepts_bursts_of_connections():
+def check_service_server_accepts_bursts_of_connections():
     """Review 2026-11-30: the stdlib default backlog of 5 refused /diag's parallel probes on Windows."""
     assert S.ServiceHTTPServer.request_queue_size >= 64
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_console_telemetry_limits_and_setup(checks):
+    """Event log, telemetry alarms, temperature/power/IMU history, limits, modes, zero offsets, profiles."""
+    checks(
+        check_event_log_dedup_filter_and_file,
+        check_telemetry_alarms_from_packets,
+        check_temperature_history_and_power_estimate,
+        check_soc_curve_and_gravity,
+        check_imu_check_drift_and_no_data,
+        check_limits_only_tighten,
+        check_modes,
+        check_zero_offsets_capture_and_save,
+        check_connection_profiles_and_probe,
+    )
+
+
+def test_console_motions_preflight_and_stop(checks):
+    """Motion library, recorder and player; pre-flight gating; STOP and E-stop."""
+    checks(
+        check_run_needs_preflight,
+        check_preflight_auto_check_failure_blocks,
+        check_validate_clip_catches_problems,
+        check_sample_lead_in_and_carry_forward,
+        check_library_save_protects_builtins_and_store_roundtrip,
+        check_poses_resolve_home_and_validate,
+        check_recorder_turns_telemetry_into_keyframes,
+        check_play_motion_on_practice_twin_and_refuse_real,
+        check_stop_and_estop_halt_the_player,
+        check_estop_stops_a_real_run_and_reports_delivery,
+        check_estop_ignores_practice_and_training,
+        check_preflight_brief_in_status_is_cheap,
+    )
+
+
+def test_console_routes_docs_and_chat(checks):
+    """Docs index, versions, chat assistant, HTTP routes and connection bursts."""
+    checks(
+        check_docs_index_and_traversal,
+        check_versions_report_policies,
+        check_chat_answers_status_and_remembers,
+        check_console_http_routes,
+        check_service_server_accepts_bursts_of_connections,
+    )

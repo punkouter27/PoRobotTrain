@@ -21,9 +21,12 @@ public sealed class RobotApiIntegrationTests
 
         public int StatusCalls { get; private set; }
 
-        public Task<RobotStatusDto> GetStatusAsync(CancellationToken ct = default)
+        public string? LastSkillsSince { get; private set; }
+
+        public Task<RobotStatusDto> GetStatusAsync(string? skillsSince = null, CancellationToken ct = default)
         {
             StatusCalls++;
+            LastSkillsSince = skillsSince;
             if (FailUpstream)
             {
                 throw new HttpRequestException("upstream offline");
@@ -269,6 +272,10 @@ public sealed class RobotApiIntegrationTests
         var fake = new FakeRobotControlClient();
         using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
+
+        // the skills_version the browser holds is forwarded, so the service can leave the skills block out
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/robot/status?skills=abc123")).StatusCode);
+        Assert.Equal("abc123", fake.LastSkillsSince);
 
         var preview = await client.PostAsJsonAsync("/api/robot/preview", new PreviewRequest("hand_wave", 20.0, 0.2, 20.0, "sim"));
         Assert.Equal(HttpStatusCode.OK, preview.StatusCode);

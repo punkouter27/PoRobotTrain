@@ -9,7 +9,11 @@ dev = ["pytest>=8.0", "ruff==0.17.6", "pillow>=11"]  # pillow: training montage 
 
 [tool.pytest.ini_options]
 testpaths = ["RobotControl/tests", "tests"]
-addopts = "--import-mode=importlib -q"
+addopts = "--import-mode=importlib -q --strict-markers"
+# Test tiers (caps: unit <= 100, integration <= 50 collected items). Integration = MuJoCo/physics, an HTTP server or a
+# subprocess; everything else is unit. Related checks are grouped into one collected test (RobotControl/tests/conftest.py).
+#   pytest -m "not integration"    pytest -m integration
+markers = ["integration: loads MuJoCo, runs physics, starts an HTTP server or a subprocess"]
 
 [tool.ruff]
 # The robot kit (scripts/push_to_robot.ps1) runs RobotControl on the Jetson's Python 3.8 or 3.10: keep 3.8 syntax.

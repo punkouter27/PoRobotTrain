@@ -267,7 +267,9 @@ public sealed record RobotStatusDto(
     [property: JsonPropertyName("real_connected")] bool RealConnected = false,
     [property: JsonPropertyName("progress")] JobProgressDto? Progress = null,
     [property: JsonPropertyName("console")] ConsoleStatusDto? Console = null,
-    [property: JsonPropertyName("skills")] List<SkillInfoDto>? Skills = null);
+    [property: JsonPropertyName("skills")] List<SkillInfoDto>? Skills = null,
+    // hash of the skills block; GET /status?skills=<this> answers with skills = null while it is unchanged
+    [property: JsonPropertyName("skills_version")] string? SkillsVersion = null);
 
 // The API writes camelCase (ASP.NET web defaults) and RobotJsonContext reads with exact names, so the names are pinned
 // here; without them the Blazor /diag page deserialised every field to its default ("Upstream Reachable: No").

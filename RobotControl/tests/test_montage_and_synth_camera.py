@@ -7,6 +7,8 @@ import pytest
 
 from robotcontrol.behaviours import head_skills as hs
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
+
 
 def _need_gl():
     import mujoco
@@ -20,7 +22,7 @@ def _need_gl():
         pytest.skip(f"offscreen OpenGL unavailable: {e}")
 
 
-def test_checkpoint_format_and_montage(tmp_path):
+def check_checkpoint_format_and_montage(tmp_path):
     torch = pytest.importorskip("torch")
     from robotcontrol.tools import training_montage as M
     from robotcontrol.training.ppo import ActorCritic
@@ -54,7 +56,7 @@ def test_checkpoint_format_and_montage(tmp_path):
     assert st["ok"] and st["checkpoints"] == [1, 5, 10] and len(st["gif_base64"]) > 100
 
 
-def test_synth_camera_frames(tmp_path):
+def check_synth_camera_frames(tmp_path):
     _need_gl()
     from PIL import Image
 
@@ -77,3 +79,11 @@ def test_synth_camera_frames(tmp_path):
     saved = json.loads((tmp_path / "cam" / "labels.json").read_text(encoding="utf-8"))
     assert saved == labels
     assert SC.bbox(np.zeros((4, 4), np.uint8), 1) is None
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_montage_and_synth_camera(checks):
+    """Training checkpoint montage and synthetic camera frames."""
+    checks(check_checkpoint_format_and_montage, check_synth_camera_frames)

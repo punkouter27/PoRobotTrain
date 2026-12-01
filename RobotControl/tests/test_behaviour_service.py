@@ -9,8 +9,9 @@ import pytest
 
 from robotcontrol.behaviours import service as S
 
+pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
-@pytest.fixture
+
 def svc(monkeypatch):
     s = S.Service()
     started = []
@@ -29,7 +30,7 @@ def svc(monkeypatch):
 P = {"behaviour": "neck_turn", "amplitude": 10.0, "freq": 0.2, "duration": 20.0}
 
 
-def test_params_validated():
+def check_params_validated():
     assert S.parse_params({}) == P
     with pytest.raises(ValueError):
         S.parse_params({"amplitude": 45})
@@ -37,7 +38,7 @@ def test_params_validated():
         S.parse_params({"behaviour": "dance"})
 
 
-def test_run_refused_until_preview_and_check(svc):
+def check_run_refused_until_preview_and_check(svc):
     assert "confirmation" in svc.run(P, confirm=False)["error"]
     assert "preview" in svc.run(P, confirm=True)["error"]
     svc.previewed = dict(P)
@@ -53,7 +54,7 @@ def test_run_refused_until_preview_and_check(svc):
     assert "busy" not in svc.status() and svc.status()["job"] == "run"
 
 
-def test_preview_targets_sim_and_check_is_read_only(svc):
+def check_preview_targets_sim_and_check_is_read_only(svc):
     svc.preview(P)
     assert svc.started[-1][1][-2:] == ["--target", "sim"]
     svc.job = None
@@ -62,7 +63,7 @@ def test_preview_targets_sim_and_check_is_read_only(svc):
     assert "--target real" in remote and "--go" not in remote
 
 
-def test_http_api(svc):
+def check_http_api(svc):
     srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(svc))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -78,7 +79,7 @@ def test_http_api(svc):
         srv.shutdown()
 
 
-def test_failure_reason_is_short_and_plain():
+def check_failure_reason_is_short_and_plain():
     assert (
         S.failure_reason("ABORT at t=0.40s: right_knee_joint moved 5.1 deg (> 5.0 deg) - only head_yaw_joint may move")
         == "right_knee_joint moved 5.1 deg (> 5.0 deg)"
@@ -96,7 +97,7 @@ class _FakeProc:
         return self._code
 
 
-def test_results_reported_per_job(svc):
+def check_results_reported_per_job(svc):
     svc.job = "preview"
     svc._pump("preview", _FakeProc(["done. other joints moved at most 1.2 deg\n"], 0), P)
     svc.job = "check"
@@ -107,7 +108,7 @@ def test_results_reported_per_job(svc):
     assert svc.status()["why_not_run"].startswith("run the read-only robot check")
 
 
-def test_robot_error_keeps_robot_connected_but_unreachable_does_not(svc):
+def check_robot_error_keeps_robot_connected_but_unreachable_does_not(svc):
     svc.real_connected = True
     svc.job = "check"
     svc._pump("check", _FakeProc(["runner.py: error: argument behaviour: invalid choice: 'neck_nod'\n"], 2), P)
@@ -118,7 +119,7 @@ def test_robot_error_keeps_robot_connected_but_unreachable_does_not(svc):
     assert svc.status()["real_connected"] is False
 
 
-def test_failed_preview_clears_step1_and_names_the_error(svc):
+def check_failed_preview_clears_step1_and_names_the_error(svc):
     svc.previewed = P
     svc.job = "preview"
     lines = [
@@ -131,7 +132,7 @@ def test_failed_preview_clears_step1_and_names_the_error(svc):
     assert "scene failed to load" in svc.status()["results"]["preview"]["reason"]
 
 
-def test_parse_head_lines():
+def check_parse_head_lines():
     h = S.parse_head("@head t=4.20 phase=sweep yaw=5.10 pitch=-0.30 target=6.90 other=1.20")
     assert h == {"phase": "sweep", "t": 4.2, "yaw": 5.1, "pitch": -0.3, "target": 6.9, "other": 1.2}
     # the 1 Hz line every deployed runner prints (no pitch)
@@ -140,7 +141,7 @@ def test_parse_head_lines():
     assert S.parse_head("check OK") is None
 
 
-def test_head_readout_in_status_and_not_in_log(svc):
+def check_head_readout_in_status_and_not_in_log(svc):
     svc.job = "check"
     svc._pump(
         "check",
@@ -158,14 +159,14 @@ def test_head_readout_in_status_and_not_in_log(svc):
     assert not any("@head" in line for line in svc.lines)
 
 
-def test_different_behaviour_requires_own_preview_and_check(svc):
+def check_different_behaviour_requires_own_preview_and_check(svc):
     hw = dict(P, behaviour="hand_wave")
     svc.previewed = dict(P)
     svc.checked, svc.checked_at = dict(P), time.time()
     assert "preview" in svc.run(hw, confirm=True)["error"]
 
 
-def test_telemetry_parsed_and_monitor_lifecycle(svc, monkeypatch):
+def check_telemetry_parsed_and_monitor_lifecycle(svc, monkeypatch):
     pkt = {
         "t": 1.0,
         "phase": "sweep",
@@ -191,7 +192,7 @@ def test_telemetry_parsed_and_monitor_lifecycle(svc, monkeypatch):
     assert st["results"]["monitor"]["ok"] is True
 
 
-def test_web_ui_served_and_sim_preview_option(svc):
+def check_web_ui_served_and_sim_preview_option(svc):
     srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(svc))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -205,7 +206,7 @@ def test_web_ui_served_and_sim_preview_option(svc):
         srv.shutdown()
 
 
-def test_preview_uses_last_real_pose_for_virtual_matching(svc):
+def check_preview_uses_last_real_pose_for_virtual_matching(svc):
     q_real = [round(i * 0.5, 2) for i in range(26)]
     pkt = {"t": 0.5, "phase": "centre", "primary_label": "HEAD YAW", "actual_deg": 1.0, "q_deg": q_real}
     svc.job = "check"
@@ -219,7 +220,7 @@ def test_preview_uses_last_real_pose_for_virtual_matching(svc):
     assert arg.startswith("0.00,0.50,1.00")
 
 
-def test_start_pose_with_negative_first_angle_reaches_the_runner(svc):
+def check_start_pose_with_negative_first_angle_reaches_the_runner(svc):
     """The stand pose starts with left hip pitch -5.7 deg: as a separate argv item argparse took it for a flag and
     every practice check / run failed with 'expected one argument'."""
     from robotcontrol.behaviours import runner
@@ -233,7 +234,7 @@ def test_start_pose_with_negative_first_angle_reaches_the_runner(svc):
     assert ns.parse_args([arg]).start_q_deg.startswith("-")
 
 
-def test_snapshot_reads_one_real_sample_over_http(svc, monkeypatch):
+def check_snapshot_reads_one_real_sample_over_http(svc, monkeypatch):
     samples = [{"t": 0.1, "q": [0.1] * 26, "max_temp_c": 34}, {"t": 0.2, "q": [0.2] * 26, "max_temp_c": 35}]
     monkeypatch.setattr(S, "robot_stream", lambda *a, **k: iter(samples))
     srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(svc))
@@ -254,7 +255,7 @@ def test_snapshot_reads_one_real_sample_over_http(svc, monkeypatch):
         srv.shutdown()
 
 
-def test_move_joint_safety_and_targets(svc):
+def check_move_joint_safety_and_targets(svc):
     # Legs are stand-locked read-only on physical robot
     with pytest.raises(ValueError):
         svc.move_joint("left_knee_joint", 10.0, target="real", confirm=True)
@@ -272,7 +273,7 @@ def test_move_joint_safety_and_targets(svc):
     assert job == "move_real" and pty is True and "move_joint" in cmd[-1]
 
 
-def test_robot_view_png_endpoint(svc):
+def check_robot_view_png_endpoint(svc):
     srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(svc))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -283,7 +284,7 @@ def test_robot_view_png_endpoint(svc):
         srv.shutdown()
 
 
-def test_offline_practice_mode_runs_all_workflow_steps(svc):
+def check_offline_practice_mode_runs_all_workflow_steps(svc):
     assert svc.status()["real_connected"] is False
     # Snapshot in practice mode immediately populates telemetry.practice without SSH
     assert svc.snapshot(practice=True) == {"ok": True}
@@ -319,3 +320,43 @@ def test_offline_practice_mode_runs_all_workflow_steps(svc):
     while svc.status()["job"] is not None and time.time() < deadline:
         time.sleep(0.05)
     assert svc.status()["job"] is None and svc.status()["mirror_samples"] >= 1
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_service_workflow_gates(checks):
+    """Preview, read-only check and run gating per behaviour; practice mode; joint moves."""
+    checks(
+        check_params_validated,
+        check_run_refused_until_preview_and_check,
+        check_preview_targets_sim_and_check_is_read_only,
+        check_different_behaviour_requires_own_preview_and_check,
+        check_failed_preview_clears_step1_and_names_the_error,
+        check_offline_practice_mode_runs_all_workflow_steps,
+        check_start_pose_with_negative_first_angle_reaches_the_runner,
+        check_preview_uses_last_real_pose_for_virtual_matching,
+        check_move_joint_safety_and_targets,
+    )
+
+
+def test_service_results_and_telemetry(checks):
+    """Job results, failure wording, connection state and head/telemetry parsing."""
+    checks(
+        check_failure_reason_is_short_and_plain,
+        check_results_reported_per_job,
+        check_robot_error_keeps_robot_connected_but_unreachable_does_not,
+        check_parse_head_lines,
+        check_head_readout_in_status_and_not_in_log,
+        check_telemetry_parsed_and_monitor_lifecycle,
+    )
+
+
+def test_service_http_endpoints(checks):
+    """The HTTP API over a real local server: routes, snapshot and the robot view PNG."""
+    checks(
+        check_http_api,
+        check_web_ui_served_and_sim_preview_option,
+        check_snapshot_reads_one_real_sample_over_http,
+        check_robot_view_png_endpoint,
+    )

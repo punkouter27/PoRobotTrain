@@ -2,7 +2,7 @@
 //   - Upgrade #2: Supports both legacy Level 0 (23 -> 7) and UNITE 131 -> 28 policies (with external
 //     observation normalisation per RULES.md R9), and tries WebGPU execution provider before WASM.
 //   - Used by /diag parity checks and the interactive public showcase playground; never drives the real robot.
-const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+const ORT_DIST = new URL("../../lib/onnxruntime-web@1.31.1/dist/", import.meta.url).href;
 
 async function sha256Hex(buf) {
   const h = await crypto.subtle.digest("SHA-256", buf);

@@ -14,7 +14,7 @@ def jm():
     return JointMap.load()
 
 
-def test_level0_layout(jm):
+def check_level0_layout(jm):
     cfg = level0_deploy_config(jm)
     ob = ObservationBuilder(cfg, jm)
     assert ob.num_obs == 23
@@ -39,7 +39,7 @@ def test_level0_layout(jm):
     assert np.allclose(obs[21:23], cmd)
 
 
-def test_level2_layout(jm):
+def check_level2_layout(jm):
     joints = [n for n in jm.names if not n.startswith("head")]
     idx = jm.indices_of(joints)
     cfg = DeployConfig(
@@ -80,9 +80,17 @@ def test_level2_layout(jm):
     assert np.allclose(obs[11:], 0.0)
 
 
-def test_size_mismatch_rejected(jm):
+def check_size_mismatch_rejected(jm):
     cfg = level0_deploy_config(jm)
     cfg.observations[0].size = 6
     assert any("joint_pos_rel" in e for e in cfg.validate(jm))
     with pytest.raises(ValueError):
         ObservationBuilder(cfg, jm)
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_observation_builder(checks):
+    """Level 0 and Level 2 layouts; size mismatches are refused."""
+    checks(check_level0_layout, check_level2_layout, check_size_mismatch_rejected)

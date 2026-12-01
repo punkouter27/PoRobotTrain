@@ -7,7 +7,6 @@ existing robot gates; zero offsets are stored for review and are not applied to 
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import platform
@@ -24,6 +23,7 @@ from typing import Callable, Optional
 
 from .. import LOGS_DIR, MODELS_DIR, PROJECT_ROOT
 from ..configs.joint_map import JointMap, joint_map_matches
+from ..utils import load_yaml, sha256_file
 from .motions import LEG_JOINTS, soft_range_deg
 
 DOCS_DIR = PROJECT_ROOT / "docs"
@@ -39,34 +39,6 @@ def tcp_probe(host: str, port: int, timeout: float = 0.5) -> tuple[bool, float, 
             return True, (time.perf_counter() - t0) * 1000.0, f"{host}:{port} accepted"
     except OSError as e:
         return False, (time.perf_counter() - t0) * 1000.0, f"{host}:{port} {type(e).__name__}"
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-_SHA_CACHE: dict = {}
-
-
-def cached_sha(path: Path) -> str:
-    st = path.stat()
-    key = (str(path), st.st_mtime_ns, st.st_size)
-    if key not in _SHA_CACHE:
-        _SHA_CACHE[key] = sha256_file(path)
-    return _SHA_CACHE[key]
-
-
-def _load_yaml(path: Path) -> dict:
-    import yaml
-
-    try:
-        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return {}
 
 
 def level0_validation_passed(report: Path = LOGS_DIR / "level0_validation" / "report.md") -> tuple[bool, str]:
@@ -87,10 +59,10 @@ def policy_versions(models_dir: Path = MODELS_DIR, joint_map_path: Optional[Path
         onnx, dep = d / "policy.onnx", d / "deploy.yaml"
         if not onnx.is_file():
             continue
-        y = _load_yaml(dep) if dep.is_file() else {}
+        y = load_yaml(dep, default={})
         meta = y.get("metadata") or {}
         val = y.get("validation") or {}
-        actual = cached_sha(onnx)
+        actual = sha256_file(onnx, cache=True)
         expected = val.get("policy_sha256")
         if expected:
             gate = "validated" if expected == actual else "MISMATCH: policy.onnx changed after validation"

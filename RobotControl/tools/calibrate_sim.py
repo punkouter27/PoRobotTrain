@@ -24,6 +24,7 @@ from ..behaviours.neck_turn import SweepParams
 from ..behaviours.stand_behaviours import BEHAVIOUR_SPECS
 from ..configs.joint_map import JointMap
 from ..configs.sim_calibration import DEFAULT_CALIBRATION_PATH, SimCalibration
+from ..utils import load_yaml
 from .sim_real_diff import compare, format_table, load_log
 
 
@@ -210,7 +211,7 @@ def fit_calibration(
     max_after = float(after["max_deg"][pidx].max())
 
     if write:
-        raw = yaml.safe_load(cal_path.read_text(encoding="utf-8")) or {}
+        raw = load_yaml(cal_path)
         raw["last_calibrated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         raw["parity_rms_deg"] = round(rms_after, 3)
         raw["parity_max_deg"] = round(max_after, 3)

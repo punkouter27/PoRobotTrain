@@ -25,7 +25,6 @@ Policy files: ``RobotControl/models/head_skills/<id>/`` on the PC, ``~/porobot/h
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from dataclasses import dataclass
@@ -35,6 +34,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .. import MODELS_DIR, PROJECT_ROOT
+from ..utils import load_yaml, sha256_file
 from .neck_turn import SweepParams
 
 HEAD_PITCH = "head_pitch_joint"
@@ -363,33 +363,6 @@ def skill_dirs(skill_id: str) -> List[Path]:
     return [MODELS_DIR / SKILLS_SUBDIR / skill_id, PROJECT_ROOT / SKILLS_SUBDIR / skill_id]
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 16), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-_YAML_CACHE: Dict[Tuple[str, int, int], dict] = {}
-
-
-def _load_yaml(path: Path) -> dict:
-    """Parsed YAML, cached by (path, mtime, size): /status re-reads every skill's deploy.yaml each second, and parsing
-    ~60 of them took ~0.7 s per refresh and pushed /status past the API's 5 s timeout under load (2026-12-01).
-    Returns a copy, so callers may change it."""
-    import copy
-
-    import yaml
-
-    st = path.stat()
-    key = (str(path), st.st_mtime_ns, st.st_size)
-    if key not in _YAML_CACHE:
-        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when installed
-        _YAML_CACHE[key] = yaml.load(path.read_text(encoding="utf-8"), Loader=loader) or {}  # noqa: S506 (safe loader)
-    return copy.deepcopy(_YAML_CACHE[key])
-
-
 def skill_status(skill_id: str, version: Optional[int] = None) -> dict:
     """{"state": "untrained"|"unvalidated"|"failed"|"ready", "reason", "dir", "metrics", "trained_at"}.
 
@@ -402,7 +375,7 @@ def skill_status(skill_id: str, version: Optional[int] = None) -> dict:
         onnx_p, dep_p = d / "policy.onnx", d / "deploy.yaml"
         if not onnx_p.exists() or not dep_p.exists():
             continue
-        dep = _load_yaml(dep_p)
+        dep = load_yaml(dep_p)
         val = dep.get("validation") or {}
         out = {
             "dir": str(d),
@@ -414,7 +387,7 @@ def skill_status(skill_id: str, version: Optional[int] = None) -> dict:
             return dict(out, state="unvalidated", reason="trained but not validated yet")
         if not val.get("passed"):
             return dict(out, state="failed", reason="validation failed: " + "; ".join(val.get("failures") or ["?"]))
-        if val.get("policy_sha256") != sha256_file(onnx_p):
+        if val.get("policy_sha256") != sha256_file(onnx_p, cache=True):
             return dict(out, state="failed", reason="policy.onnx changed after validation (sha256 mismatch)")
         return dict(out, state="ready", reason="")
     return {"state": "untrained", "reason": "not trained yet", "dir": None, "metrics": {}, "trained_at": None}
@@ -424,7 +397,7 @@ def brain_interface(folder) -> Optional[str]:
     """ "unite" (contract 131/28 with its table), "legacy" (anything older), or None (no brain in that folder)."""
     if not folder or not (Path(folder) / "deploy.yaml").exists():
         return None
-    return "unite" if _load_yaml(Path(folder) / "deploy.yaml").get("unite") else "legacy"
+    return "unite" if load_yaml(Path(folder) / "deploy.yaml").get("unite") else "legacy"
 
 
 BRAIN_KINDS = ("stand", "world", "legacy")
@@ -446,7 +419,7 @@ def brain_kind(folder) -> dict:
     if iface == "legacy":
         return {"kind": "legacy", "portable": False}
     folder = Path(folder)
-    if _load_yaml(folder / "deploy.yaml").get("body") != "full":
+    if load_yaml(folder / "deploy.yaml").get("body") != "full":
         return {"kind": "stand", "portable": False}
     try:
         portable = json.loads((folder / "policy.json").read_text(encoding="utf-8")).get("portable") is True
@@ -460,7 +433,7 @@ def load_validated(skill_id: str, version: Optional[int] = None) -> Tuple[Path, 
     if st["state"] != "ready":
         raise RuntimeError(f"{SKILLS[skill_id].label}: {st['reason']} - train it first (Train button)")
     d = Path(st["dir"])
-    return d / "policy.onnx", _load_yaml(d / "deploy.yaml")
+    return d / "policy.onnx", load_yaml(d / "deploy.yaml")
 
 
 class OnnxPolicy:

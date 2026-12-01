@@ -4,8 +4,8 @@
     {"name": "page", "group": "api", "kind": "files", "label": "Showcase page", "purpose": "The home page and its stylesheet are served", "files": ["/index.html", "/style.css"]},
     {"name": "status-page", "group": "api", "kind": "files", "label": "Status page", "purpose": "This page and its probe script are served", "files": ["/diag.html", "/diag.js"]},
     {"name": "version", "group": "api", "kind": "version", "label": "Build version", "purpose": "version.json carries the same stamp as this page (no stale or mixed deploy)", "path": "/version.json"},
-    {"name": "twin", "group": "data", "kind": "files", "label": "3D twin assets", "purpose": "Interactive 3D script, Draco glTF model and joint manifest are served", "files": ["/showcase_twin.js", "/twin/r1_stand.glb", "/twin/twin_manifest.json"]},
+    {"name": "twin", "group": "data", "kind": "files", "label": "3D twin assets", "purpose": "Interactive 3D script, Draco glTF model and joint manifest are served", "files": ["/showcase_twin.js", "/twin/r1_stand.glb", "/twin/twin_manifest.json", "/lib/three@0.187.0/build/three.webgpu.js", "/lib/three@0.187.0/examples/jsm/libs/draco/gltf/draco_decoder.wasm"]},
     {"name": "screenshots", "group": "data", "kind": "files", "label": "Screenshots", "purpose": "Every screenshot on the home page is served and decodes", "files": "@screenshots"},
-    {"name": "external", "group": "service", "kind": "none", "label": "External services", "purpose": "APIs, databases or CDN libraries this site uses", "detail": "No backend APIs: the robot and behaviour service run on the local network only. Three.js and Draco are loaded from cdn.jsdelivr.net"}
+    {"name": "external", "group": "service", "kind": "none", "label": "External services", "purpose": "APIs, databases or CDN libraries this site uses", "detail": "No backend APIs: the robot and behaviour service run on the local network only. Three.js and the Draco decoder are served from this site (/lib), no CDN"}
   ]
 }

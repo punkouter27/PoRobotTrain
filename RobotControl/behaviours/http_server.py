@@ -56,7 +56,11 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
             self.wfile.write(data)
 
         def log_message(self, *a):
-            pass
+            pass  # no access log per request (the console polls at ~3 Hz)
+
+        def log_error(self, fmt, *args):
+            # request-level failures (timeouts, bad request lines) used to go through log_message and vanish
+            sys.stderr.write(f"http_server: {self.address_string()} {fmt % args}\n")
 
         def _read_body(self) -> bytes:
             """Request body with Content-Length or chunked transfer encoding."""
@@ -105,7 +109,8 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                     {"service": "porobottrain-behaviours", "ui": "Use the Blazor console at http://127.0.0.1:5080"},
                 )
             elif self.path.startswith("/status"):
-                self._send(200, svc.status())
+                since = (parse_qs(urlparse(self.path).query).get("skills") or [""])[0]
+                self._send(200, svc.status(skills_since=since))
             elif self.path.startswith("/robustness"):
                 self._send(200, svc.robustness_report())
             elif self.path.startswith("/skills/montage"):

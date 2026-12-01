@@ -5,7 +5,7 @@ from robotcontrol.configs.deploy_config import LEVEL0_JOINTS, level0_deploy_conf
 from robotcontrol.configs.joint_map import JointMap, actuator_name_for
 
 
-def test_joint_map_loads_26_joints():
+def check_joint_map_loads_26_joints():
     jm = JointMap.load()
     assert jm.num_joints == 26
     assert jm.names[0] == "left_hip_pitch_joint"
@@ -17,7 +17,7 @@ def test_joint_map_loads_26_joints():
     assert jm.lowcmd_topic == "rt/lowcmd" and jm.lowstate_topic == "rt/lowstate" and jm.msg_type == "unitree_hg"
 
 
-def test_motor_slots_unique_and_unmapped():
+def check_motor_slots_unique_and_unmapped():
     jm = JointMap.load()
     slots = jm.motor_slots.tolist()
     assert len(set(slots)) == 26
@@ -28,7 +28,7 @@ def test_motor_slots_unique_and_unmapped():
     assert jm.motor_slots[jm.index_of("head_yaw_joint")] == 30
 
 
-def test_groups_cover_all_joints():
+def check_groups_cover_all_joints():
     jm = JointMap.load()
     all_idx = sorted(i for g in jm.groups.values() for i in g)
     assert all_idx == list(range(26))
@@ -36,7 +36,7 @@ def test_groups_cover_all_joints():
     assert len(jm.group_indices("left_leg", "right_leg")) == 12
 
 
-def test_limits_and_defaults_consistent():
+def check_limits_and_defaults_consistent():
     jm = JointMap.load()
     assert np.all(jm.limits_lo < jm.limits_hi)
     assert np.all(jm.defaults >= jm.limits_lo) and np.all(jm.defaults <= jm.limits_hi)
@@ -46,7 +46,7 @@ def test_limits_and_defaults_consistent():
     assert np.allclose(hi - lo, 0.9 * (jm.limits_hi - jm.limits_lo))
 
 
-def test_select_submap_and_slot_arrays():
+def check_select_submap_and_slot_arrays():
     jm = JointMap.load()
     sub = jm.select_names(LEVEL0_JOINTS)
     assert sub.names == LEVEL0_JOINTS
@@ -60,14 +60,14 @@ def test_select_submap_and_slot_arrays():
     assert np.array_equal(jm.from_slot_array(slots), v)
 
 
-def test_actuator_names_strip_suffix():
+def check_actuator_names_strip_suffix():
     assert actuator_name_for("head_yaw_joint") == "head_yaw"
     assert actuator_name_for("foo") == "foo"
     jm = JointMap.load()
     assert jm.actuator_names[25] == "head_yaw"
 
 
-def test_duplicate_slot_rejected():
+def check_duplicate_slot_rejected():
     jm = JointMap.load()
     import yaml
 
@@ -77,7 +77,7 @@ def test_duplicate_slot_rejected():
         JointMap.from_dict(raw)
 
 
-def test_level0_deploy_config_valid():
+def check_level0_deploy_config_valid():
     jm = JointMap.load()
     cfg = level0_deploy_config(jm)
     assert cfg.validate(jm) == []
@@ -89,3 +89,20 @@ def test_level0_deploy_config_valid():
     cfg2 = DeployConfig.from_dict(rt)
     assert cfg2.validate(jm) == []
     assert cfg2.joint_names == LEVEL0_JOINTS
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_joint_map(checks):
+    """The 26-joint map: slots, groups, limits, sub-maps, names and the Level 0 deploy config."""
+    checks(
+        check_joint_map_loads_26_joints,
+        check_motor_slots_unique_and_unmapped,
+        check_groups_cover_all_joints,
+        check_limits_and_defaults_consistent,
+        check_select_submap_and_slot_arrays,
+        check_actuator_names_strip_suffix,
+        check_duplicate_slot_rejected,
+        check_level0_deploy_config_valid,
+    )

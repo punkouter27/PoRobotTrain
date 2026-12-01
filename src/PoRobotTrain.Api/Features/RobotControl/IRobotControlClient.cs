@@ -4,7 +4,8 @@ namespace PoRobotTrain.Api.Features.RobotControl;
 
 public interface IRobotControlClient
 {
-    Task<RobotStatusDto> GetStatusAsync(CancellationToken ct = default);
+    /// <param name="skillsSince">The skills_version the caller holds: the service then leaves the skills block out.</param>
+    Task<RobotStatusDto> GetStatusAsync(string? skillsSince = null, CancellationToken ct = default);
     Task<CommandResultDto> PreviewAsync(PreviewRequest request, CancellationToken ct = default);
     Task<CommandResultDto> CheckAsync(BehaviourParamsDto request, CancellationToken ct = default);
     Task<CommandResultDto> MonitorAsync(ActionModeRequest? request = null, CancellationToken ct = default);

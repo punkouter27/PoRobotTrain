@@ -49,7 +49,7 @@ def builder(contract, jm):
     return RoleObs(contract, {n: i for i, n in enumerate(jm.names)})
 
 
-def test_layout_is_the_contract(contract, jm):
+def check_layout_is_the_contract(contract, jm):
     obs = RoleObs(contract, {n: i for i, n in enumerate(jm.names)})
     assert obs.n_obs == 131
     assert tuple(s["name"] for s in contract["observation"]["slots"]) == ROLE_SLOTS
@@ -61,7 +61,7 @@ def test_layout_is_the_contract(contract, jm):
 
 
 @pytest.mark.skipif(not GOLDEN.is_file(), reason="no golden_role_obs.npz for unitree_r1_a5")
-def test_reproduces_the_golden(builder, contract):
+def check_reproduces_the_golden(builder, contract):
     z = np.load(GOLDEN)
     assert str(z["interface_sha256_16"][0]) == contract["hashes"]["interface_sha256_16"]
     worst = 0.0
@@ -91,7 +91,7 @@ def test_reproduces_the_golden(builder, contract):
     assert worst <= TOLERANCE
 
 
-def test_masked_roles_carry_no_signal(builder):
+def check_masked_roles_carry_no_signal(builder):
     state = LowStateData.zeros(26)
     state.q[:] = 0.5
     state.dq[:] = 1.0
@@ -105,7 +105,7 @@ def test_masked_roles_carry_no_signal(builder):
     assert abs(float(builder.slice_of(obs, "morphology_onehot").sum()) - 1.0) < 1e-6
 
 
-def test_gait_phase_only_when_commanded(builder):
+def check_gait_phase_only_when_commanded(builder):
     state = LowStateData.zeros(26)
     still = builder.build(state, np.zeros(28), command=(0, 0, 0), t=0.3)
     assert np.array_equal(builder.slice_of(still, "gait_phase"), np.zeros(2))
@@ -113,13 +113,13 @@ def test_gait_phase_only_when_commanded(builder):
     assert np.allclose(builder.slice_of(moving, "gait_phase"), [0.0, 1.0], atol=1e-6)
 
 
-def test_action_map_holds_the_nominal_pose(contract, jm):
+def check_action_map_holds_the_nominal_pose(contract, jm):
     amap = RoleActionMap(contract, jm)
     assert np.allclose(amap.targets(np.zeros(28)), amap.q_default)
     assert amap.unmapped_joints == []
 
 
-def test_action_map_clips_and_ignores_masked_roles(contract, jm):
+def check_action_map_clips_and_ignores_masked_roles(contract, jm):
     amap = RoleActionMap(contract, jm)
     q = amap.targets(np.full(28, 5.0))
     assert np.all(q >= amap.lo - 1e-12) and np.all(q <= amap.hi + 1e-12)
@@ -129,7 +129,7 @@ def test_action_map_clips_and_ignores_masked_roles(contract, jm):
     assert q[knee] != amap.q_default[knee]
 
 
-def test_gains_come_from_the_contract(contract, jm):
+def check_gains_come_from_the_contract(contract, jm):
     amap = RoleActionMap(contract, jm)
     by_name = {j["name"]: j for j in contract["morphology"]["joints"]}
     for name, joint in by_name.items():
@@ -139,12 +139,12 @@ def test_gains_come_from_the_contract(contract, jm):
         assert amap.scale[i] == pytest.approx(joint["action_scale"])
 
 
-def test_legacy_shape_keeps_the_deploy_path(jm):
+def check_legacy_shape_keeps_the_deploy_path(jm):
     legacy = types.SimpleNamespace(path=Path("nope.onnx"), num_obs=23, num_actions=7)
     assert for_policy(legacy, jm) is None
 
 
-def test_foreign_sidecar_is_refused(tmp_path, jm):
+def check_foreign_sidecar_is_refused(tmp_path, jm):
     onnx = tmp_path / "policy.onnx"
     onnx.write_bytes(b"not really an onnx, but the hash is what matters here")
     sc = {
@@ -162,7 +162,7 @@ def test_foreign_sidecar_is_refused(tmp_path, jm):
         for_policy(fake, jm)
 
 
-def test_missing_sidecar_is_a_problem(tmp_path):
+def check_missing_sidecar_is_a_problem(tmp_path):
     onnx = tmp_path / "policy.onnx"
     onnx.write_bytes(b"x")
     problems = sidecar_problems(onnx, C.load())
@@ -247,7 +247,7 @@ def _sidecar_onnx(tmp_path, contract, name="policy"):
     return onnx
 
 
-def test_runner_drives_the_role_interface(tmp_path, jm, contract):
+def check_runner_drives_the_role_interface(tmp_path, jm, contract):
     onnx = _sidecar_onnx(tmp_path, contract)
     policy = _FakePolicy()
     policy.path = onnx
@@ -272,7 +272,7 @@ def test_runner_drives_the_role_interface(tmp_path, jm, contract):
     assert np.allclose(runner.kp_full, [j["kp"] for j in contract["morphology"]["joints"]])
 
 
-def test_foreign_brain_is_loadable_but_flagged(tmp_path, jm, contract):
+def check_foreign_brain_is_loadable_but_flagged(tmp_path, jm, contract):
     """R13: another creature's brain is allowed through a matching interface, and marked foreign."""
     onnx = _sidecar_onnx(tmp_path, contract, name="foreign")
     sc = json.loads(onnx.with_suffix(".json").read_text(encoding="utf-8"))
@@ -283,7 +283,7 @@ def test_foreign_brain_is_loadable_but_flagged(tmp_path, jm, contract):
     assert iface is not None and iface.foreign and iface.trained_for == "go2"
 
 
-def test_runner_refuses_a_stale_role_policy(tmp_path, jm, contract):
+def check_runner_refuses_a_stale_role_policy(tmp_path, jm, contract):
     onnx = _sidecar_onnx(tmp_path, contract)
     sc = json.loads(onnx.with_suffix(".json").read_text(encoding="utf-8"))
     sc["interface_sha256"] = "0" * 64
@@ -300,3 +300,37 @@ def contract_defaults(contract, jm):
     for j in contract["morphology"]["joints"]:
         out[index[j["name"]]] = float(j.get("default") or 0.0)
     return out
+
+
+# ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
+
+
+def test_role_observations(checks):
+    """131-obs layout, golden reproduction, masked roles and gait phase."""
+    checks(
+        check_layout_is_the_contract,
+        check_reproduces_the_golden,
+        check_masked_roles_carry_no_signal,
+        check_gait_phase_only_when_commanded,
+    )
+
+
+def test_role_actions(checks):
+    """28-action map: nominal pose, clipping, masked roles, gains and the legacy deploy path."""
+    checks(
+        check_action_map_holds_the_nominal_pose,
+        check_action_map_clips_and_ignores_masked_roles,
+        check_gains_come_from_the_contract,
+        check_legacy_shape_keeps_the_deploy_path,
+    )
+
+
+def test_role_sidecar_and_runner(checks):
+    """Sidecar checks, foreign brains and the runner on the role interface."""
+    checks(
+        check_foreign_sidecar_is_refused,
+        check_missing_sidecar_is_a_problem,
+        check_runner_drives_the_role_interface,
+        check_foreign_brain_is_loadable_but_flagged,
+        check_runner_refuses_a_stale_role_policy,
+    )
