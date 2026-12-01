@@ -145,11 +145,37 @@ public sealed record VersionsDto(
     [property: JsonPropertyName("policies")] List<PolicyVersionDto> Policies,
     [property: JsonPropertyName("warnings")] List<string> Warnings);
 
+/// <summary>One check of a saved diagnostics run (RobotControl/behaviours/diagnostics.py): pass | warn | fail.</summary>
+public sealed record DiagnosticsRowDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("detail")] string Detail);
+
+/// <summary>A read-only diagnostics run of the real R1 (docs/prd.md C1), saved with its date.</summary>
+public sealed record DiagnosticsReportDto(
+    [property: JsonPropertyName("overall")] string Overall,
+    [property: JsonPropertyName("passed")] bool Passed,
+    [property: JsonPropertyName("rows")] List<DiagnosticsRowDto> Rows,
+    [property: JsonPropertyName("at")] double At = 0,
+    [property: JsonPropertyName("stamp")] string? Stamp = null,
+    [property: JsonPropertyName("local_date")] string? LocalDate = null,
+    [property: JsonPropertyName("ok")] bool Ok = true,
+    [property: JsonPropertyName("error")] string? Error = null);
+
+/// <summary>Saved runs, newest first, and today's passing run (null = powered runs stay locked, docs/prd.md C2).</summary>
+public sealed record DiagnosticsHistoryDto(
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("runs")] List<DiagnosticsReportDto> Runs,
+    [property: JsonPropertyName("today")] DiagnosticsReportDto? Today = null);
+
 public sealed record EstopResultDto(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("stopped")] List<string>? Stopped = null,
     [property: JsonPropertyName("note")] string? Note = null,
-    [property: JsonPropertyName("error")] string? Error = null);
+    [property: JsonPropertyName("error")] string? Error = null,
+    // confirmed | unconfirmed | read_only | idle: whether the physical R1 answered the red STOP
+    [property: JsonPropertyName("robot")] string? Robot = null);
 
 // ------------------------------------------------------------------------------------------------ 5. control + motions
 

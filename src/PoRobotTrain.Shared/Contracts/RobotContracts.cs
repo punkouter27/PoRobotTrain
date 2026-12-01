@@ -38,7 +38,9 @@ public sealed record CommandResultDto(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("error")] string? Error = null,
     [property: JsonPropertyName("note")] string? Note = null,
-    [property: JsonPropertyName("policy_reason")] string? PolicyReason = null);
+    [property: JsonPropertyName("policy_reason")] string? PolicyReason = null,
+    // set when the service wants an explicit confirm before doing it (e.g. "replace_proven")
+    [property: JsonPropertyName("needs_confirm")] string? NeedsConfirm = null);
 
 public sealed record JobResultDto(
     [property: JsonPropertyName("ok")] bool Ok,
@@ -79,7 +81,10 @@ public sealed record SkillInfoDto(
     // "unite" | "legacy" | null: the interface of the brain that runs now
     [property: JsonPropertyName("interface")] string? Interface = null,
     // the active version is in the UNITE brain store (PoPunkouterSoftware/docs/unite/brains.json)
-    [property: JsonPropertyName("shared")] bool Shared = false);
+    [property: JsonPropertyName("shared")] bool Shared = false,
+    // docs/prd.md: "stand" | "world" | "legacy" | null (no brain) for the active version, and whether it is portable
+    [property: JsonPropertyName("kind")] string? Kind = null,
+    [property: JsonPropertyName("portable")] bool Portable = false);
 
 /// <summary>One stored version of a trained skill (RobotControl/behaviours/skill_versions.py), newest first.</summary>
 public sealed record SkillVersionDto(
@@ -94,7 +99,41 @@ public sealed record SkillVersionDto(
     [property: JsonPropertyName("sim_hours")] double? SimHours = null,
     [property: JsonPropertyName("train_time_s")] double? TrainTimeS = null,
     [property: JsonPropertyName("device")] string? Device = null,
-    [property: JsonPropertyName("onnx_bytes")] long? OnnxBytes = null);
+    [property: JsonPropertyName("onnx_bytes")] long? OnnxBytes = null,
+    [property: JsonPropertyName("kind")] string? Kind = null,
+    [property: JsonPropertyName("portable")] bool Portable = false,
+    // docs/prd.md E2: trained | virtual_passed | physical_passed | stand_proven, and the evidence for each gate
+    [property: JsonPropertyName("stage")] string? Stage = null,
+    [property: JsonPropertyName("physical")] PhysicalGateDto? Physical = null,
+    [property: JsonPropertyName("verified")] GateMarkDto? Verified = null,
+    [property: JsonPropertyName("rejected")] GateMarkDto? Rejected = null);
+
+/// <summary>Gate 2: the latest powered stand run of this exact brain on the real R1 (RobotControl/behaviours/promotion.py).</summary>
+public sealed record PhysicalGateDto(
+    [property: JsonPropertyName("passed")] bool Passed,
+    [property: JsonPropertyName("at")] string? At = null,
+    [property: JsonPropertyName("samples")] int Samples = 0,
+    [property: JsonPropertyName("mean_err_deg")] double? MeanErrDeg = null,
+    [property: JsonPropertyName("max_err_deg")] double? MaxErrDeg = null,
+    [property: JsonPropertyName("tol_deg")] double? TolDeg = null,
+    [property: JsonPropertyName("reason")] string? Reason = null);
+
+/// <summary>Gate 3: when the owner verified (or rejected) a brain, and their note.</summary>
+public sealed record GateMarkDto(
+    [property: JsonPropertyName("at")] string? At = null,
+    [property: JsonPropertyName("note")] string? Note = null);
+
+/// <summary>Gate 3: the owner marks a session stand-proven (note optional).</summary>
+public sealed record VerifySkillRequest(
+    [property: JsonPropertyName("behaviour")] string Behaviour,
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("note")] string? Note = null);
+
+/// <summary>Gate 3: the owner rejects a session; the reason is required.</summary>
+public sealed record RejectSkillRequest(
+    [property: JsonPropertyName("behaviour")] string Behaviour,
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("note")] string Note);
 
 /// <summary>Which version the robot has (recorded when a copy succeeds); Current = it is the active version.</summary>
 public sealed record SkillRobotCopyDto(
@@ -107,7 +146,9 @@ public sealed record SkillRequest([property: JsonPropertyName("behaviour")] stri
 
 public sealed record ActivateSkillRequest(
     [property: JsonPropertyName("behaviour")] string Behaviour,
-    [property: JsonPropertyName("version")] int Version);
+    [property: JsonPropertyName("version")] int Version,
+    // the owner confirmed replacing a stand-proven active version with one that is not (docs/prd.md 4.2)
+    [property: JsonPropertyName("replace_proven")] bool ReplaceProven = false);
 
 public sealed record LabPlayRequest(
     [property: JsonPropertyName("behaviour")] string Behaviour,

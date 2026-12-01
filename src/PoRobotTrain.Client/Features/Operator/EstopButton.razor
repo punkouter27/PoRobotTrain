@@ -2,11 +2,12 @@
 @inject ConsoleApiClient Console
 @inject IJSRuntime JS
 
-@* Feature #8: software E-STOP on every page (button + Esc). Stops the job, the simulation player, the walk sandbox and
-   any recording (POST /estop). The remote's L2+B (5 s) stays the real emergency stop. *@
-<div class="estop">
-    <RadzenButton class="po-plain estop__btn" Click="StopAsync" title="Software stop of everything this app runs (Esc). Real emergency stop: remote L2+B for 5 s." aria-label="Emergency stop: stop everything (Esc)">
-        <span aria-hidden="true">■</span> E-STOP <kbd>Esc</kbd>
+@* The red STOP for the physical R1 (docs/prd.md B1-B3, owner decision 2026-11-30). It lives in the real-robot column
+   only, never in the page header, and stops only what this app runs on the robot (POST /estop); simulation work has
+   its own Stop buttons. One press or Esc, no confirmation. The remote's L2+B (5 s) stays the hardware emergency stop. *@
+<div class="estop estop--real">
+    <RadzenButton class="po-plain estop__btn" Click="StopAsync" title="Stop the real robot now (Esc). Hardware emergency stop: remote L2 + B, hold 5 s." aria-label="Stop the real robot (Esc)">
+        <span aria-hidden="true">■</span> STOP REAL ROBOT <kbd>Esc</kbd>
     </RadzenButton>
     @if (_msg is not null)
     {
@@ -46,11 +47,20 @@
     {
         var (res, err) = await Console.EstopAsync();
         _ok = res?.Ok == true;
-        _msg = _ok
-            ? (res!.Stopped is { Count: > 0 } s ? $"Stopped: {string.Join(", ", s)}." : "Nothing was running.") + " Real robot: remote L2+B is the emergency stop."
-            : $"E-STOP not delivered: {err ?? "no reply"}. Use the remote (L2+B).";
+        _msg = !_ok
+            ? $"STOP not confirmed: {res?.Error ?? err ?? "no reply"}. Use the remote now: L2 + B, hold 5 s."
+            : res!.Robot switch
+            {
+                "confirmed" => "Stopped: the robot confirmed and released its joints.",
+                "read_only" => "Stopped the no-power job on the robot.",
+                _ => "Nothing was running on the real robot.",
+            };
         StateHasChanged();
         _hide?.Cancel();
+        if (!_ok)
+        {
+            return; // a failed stop stays on screen until the next press
+        }
         _hide = new CancellationTokenSource();
         try
         {

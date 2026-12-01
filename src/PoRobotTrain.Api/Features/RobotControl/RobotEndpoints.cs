@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using FluentValidation;
 using PoRobotTrain.Shared.Contracts;
 using PoRobotTrain.Shared.Validation;
@@ -46,6 +48,14 @@ public static class RobotEndpoints
 
         group.MapGet("/walk/state", async (IRobotControlClient client, CancellationToken ct) =>
             await ExecuteAsync(() => client.GetWalkStateAsync(ct)));
+
+        // docs/prd.md E2, gate 3: the owner's verdict on a session. Checked with the page's validators, then forwarded;
+        // the service checks the gate order again (a brain is verified only after its virtual and real-robot gates).
+        group.MapPost("/skills/verify", (VerifySkillRequest req, IValidator<VerifySkillRequest> validator, IRobotControlClient client, CancellationToken ct) =>
+            Refuse(validator, req) is { } bad ? Task.FromResult(bad) : ForwardJsonAsync("skills/verify", req, RobotJsonContext.Default.VerifySkillRequest, client, ct));
+
+        group.MapPost("/skills/reject", (RejectSkillRequest req, IValidator<RejectSkillRequest> validator, IRobotControlClient client, CancellationToken ct) =>
+            Refuse(validator, req) is { } bad ? Task.FromResult(bad) : ForwardJsonAsync("skills/reject", req, RobotJsonContext.Default.RejectSkillRequest, client, ct));
 
         group.MapPost("/walk/start", async (WalkStartRequest? req, IValidator<WalkStartRequest> validator, IRobotControlClient client, CancellationToken ct) =>
             Refuse(validator, req ?? new WalkStartRequest())
@@ -103,7 +113,7 @@ public static class RobotEndpoints
     [
         "health", "versions", "events", "history/temps", "power", "imu", "camera.png", "limits", "poses", "motions",
         "motions/record", "motions/{name}", "motions/{name}/export", "player", "calibration/offsets", "network",
-        "preflight", "docs", "docs/{name}", "assistant/chat/history",
+        "preflight", "docs", "docs/{name}", "assistant/chat/history", "diagnostics",
         "skills", "skills/detail",
         // simulation features (docs/sim_features.md): scenario list, logged runs, training montage
         "scenarios", "runs", "skills/montage",
@@ -114,7 +124,7 @@ public static class RobotEndpoints
         "estop", "limits", "limits/reset", "mode", "poses/preview", "motions/check", "motions/save", "motions/delete",
         "motions/import", "motions/play", "motions/record/start", "motions/record/stop", "player/stop",
         "calibration/capture", "calibration/save", "network/test", "network/profiles", "network/profiles/delete",
-        "network/active", "preflight", "preflight/reset", "assistant/chat", "assistant/chat/reset",
+        "network/active", "preflight", "preflight/reset", "assistant/chat", "assistant/chat/reset", "diagnostics/run",
         "skills/train", "skills/activate", "skills/push", "skills/share", "lab/play",
         // simulation features (docs/sim_features.md): policy duel, sim-to-real gap check, taught head poses
         "skills/duel", "gap", "poses", "poses/delete",
@@ -149,9 +159,18 @@ public static class RobotEndpoints
             await ctx.Request.Body.CopyToAsync(ms, ct);
             body = ms.ToArray();
         }
+        return await SendAsync(method, path + ctx.Request.QueryString.Value, body, client, ct);
+    }
+
+    /// <summary>A request already checked with its validator, forwarded to the same path on the behaviour service.</summary>
+    private static Task<IResult> ForwardJsonAsync<T>(string route, T request, JsonTypeInfo<T> type, IRobotControlClient client, CancellationToken ct) =>
+        SendAsync(HttpMethod.Post, "/" + route, JsonSerializer.SerializeToUtf8Bytes(request, type), client, ct);
+
+    private static async Task<IResult> SendAsync(HttpMethod method, string pathAndQuery, byte[]? body, IRobotControlClient client, CancellationToken ct)
+    {
         try
         {
-            var res = await client.ForwardAsync(method, path + ctx.Request.QueryString.Value, body, ct);
+            var res = await client.ForwardAsync(method, pathAndQuery, body, ct);
             if (res.StatusCode == StatusCodes.Status404NotFound && IsOldServiceNotFound(res.Body))
             {
                 return Unavailable(new HttpRequestException("not found", null, System.Net.HttpStatusCode.NotFound));

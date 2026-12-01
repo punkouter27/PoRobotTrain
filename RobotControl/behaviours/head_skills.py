@@ -26,6 +26,7 @@ Policy files: ``RobotControl/models/head_skills/<id>/`` on the PC, ``~/porobot/h
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -411,6 +412,34 @@ def brain_interface(folder) -> Optional[str]:
     if not folder or not (Path(folder) / "deploy.yaml").exists():
         return None
     return "unite" if _load_yaml(Path(folder) / "deploy.yaml").get("unite") else "legacy"
+
+
+BRAIN_KINDS = ("stand", "world", "legacy")
+
+
+def brain_kind(folder) -> dict:
+    """{"kind": "stand"|"world"|"legacy"|None, "portable": bool} for the brain in a skill folder (docs/prd.md, "Two
+    kinds of behaviour"). Read from what the export wrote, never guessed from the skill's name:
+
+    * world  = UNITE brain trained full-body on the floor (deploy.yaml ``body: full``): may leave the stand once it is
+      stand-proven, and goes to other UNITE apps when portable.
+    * stand  = UNITE brain trained on the stand (``train_head_skill --stand``): stand only, never portable.
+    * legacy = an older interface (agents/registry.json): kept runnable, never promoted.
+    * portable = the UNITE sidecar policy.json says ``portable: true`` (every envelope corner passed); only a world
+      brain can be portable, whatever a sidecar claims."""
+    iface = brain_interface(folder)
+    if iface is None:
+        return {"kind": None, "portable": False}
+    if iface == "legacy":
+        return {"kind": "legacy", "portable": False}
+    folder = Path(folder)
+    if _load_yaml(folder / "deploy.yaml").get("body") != "full":
+        return {"kind": "stand", "portable": False}
+    try:
+        portable = json.loads((folder / "policy.json").read_text(encoding="utf-8")).get("portable") is True
+    except (OSError, ValueError):
+        portable = False
+    return {"kind": "world", "portable": portable}
 
 
 def load_validated(skill_id: str, version: Optional[int] = None) -> Tuple[Path, dict]:

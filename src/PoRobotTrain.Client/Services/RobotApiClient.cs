@@ -70,8 +70,16 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<CommandResultDto> TrainSkillAsync(string skill, int? iters = null, CancellationToken ct = default) =>
         PostAsync("/api/robot/skills/train", new TrainSkillRequest(skill, iters), RobotJsonContext.Default.TrainSkillRequest, ct);
 
-    public Task<CommandResultDto> ActivateSkillAsync(string skill, int version, CancellationToken ct = default) =>
-        PostAsync("/api/robot/skills/activate", new ActivateSkillRequest(skill, version), RobotJsonContext.Default.ActivateSkillRequest, ct);
+    public Task<CommandResultDto> ActivateSkillAsync(string skill, int version, bool replaceProven = false, CancellationToken ct = default) =>
+        PostAsync("/api/robot/skills/activate", new ActivateSkillRequest(skill, version, replaceProven), RobotJsonContext.Default.ActivateSkillRequest, ct);
+
+    /// <summary>Gate 3 (docs/prd.md E2): the owner marks a session stand-proven.</summary>
+    public Task<CommandResultDto> VerifySkillAsync(VerifySkillRequest req, CancellationToken ct = default) =>
+        PostAsync("/api/robot/skills/verify", req, RobotJsonContext.Default.VerifySkillRequest, ct);
+
+    /// <summary>Gate 3: the owner rejects a session (reason required); it goes back to "virtual passed".</summary>
+    public Task<CommandResultDto> RejectSkillAsync(RejectSkillRequest req, CancellationToken ct = default) =>
+        PostAsync("/api/robot/skills/reject", req, RobotJsonContext.Default.RejectSkillRequest, ct);
 
     /// <summary>Copy the active version to the robot (no motion).</summary>
     public Task<CommandResultDto> PushSkillAsync(string skill, CancellationToken ct = default) =>

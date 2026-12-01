@@ -425,4 +425,45 @@ public sealed class RobotApiIntegrationTests
         Assert.Equal(HttpStatusCode.NotImplemented, (await client.GetAsync("/api/robot/walk/state")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/robot/robustness")).StatusCode);
     }
+
+    /// <summary>docs/prd.md E2 gate 3: verify / reject are checked here, then forwarded to the service unchanged.</summary>
+    [Fact]
+    public async Task GateVerdictsAreValidatedThenForwarded()
+    {
+        var fake = new FakeRobotControlClient();
+        using var factory = CreateFactory(fake);
+        using var client = factory.CreateClient();
+
+        var noReason = await client.PostAsJsonAsync("/api/robot/skills/reject", new RejectSkillRequest("hold_centre", 5, " "));
+        Assert.Equal(HttpStatusCode.BadRequest, noReason.StatusCode);
+        Assert.Equal("Say why (at least 3 characters).", (await noReason.Content.ReadFromJsonAsync<CommandResultDto>())!.Error);
+        Assert.DoesNotContain(fake.Forwarded, f => f.Path == "/skills/reject");
+
+        var reject = await client.PostAsJsonAsync("/api/robot/skills/reject", new RejectSkillRequest("hold_centre", 5, "jitters"));
+        Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
+        Assert.Equal("/skills/reject", fake.Forwarded[^1].Path);
+        Assert.Contains("jitters", fake.Forwarded[^1].Body);
+
+        var badVersion = await client.PostAsJsonAsync("/api/robot/skills/verify", new VerifySkillRequest("hold_centre", 0));
+        Assert.Equal(HttpStatusCode.BadRequest, badVersion.StatusCode);
+        var verify = await client.PostAsJsonAsync("/api/robot/skills/verify", new VerifySkillRequest("hold_centre", 5, "held 20 s"));
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+        Assert.Equal("/skills/verify", fake.Forwarded[^1].Path);
+    }
+
+    /// <summary>docs/prd.md C1: diagnostics runs and their history are forwarded to the behaviour service.</summary>
+    [Fact]
+    public async Task DiagnosticsRoutesAreForwarded()
+    {
+        var fake = new FakeRobotControlClient();
+        using var factory = CreateFactory(fake);
+        using var client = factory.CreateClient();
+
+        var run = await client.PostAsync("/api/robot/diagnostics/run", new StringContent("{}"));
+        Assert.Equal(HttpStatusCode.OK, run.StatusCode);
+        Assert.Equal((HttpMethod.Post, "/diagnostics/run"), (fake.Forwarded[^1].Method, fake.Forwarded[^1].Path));
+
+        await client.GetAsync("/api/robot/diagnostics?limit=5");
+        Assert.Equal("/diagnostics?limit=5", fake.Forwarded[^1].Path);
+    }
 }

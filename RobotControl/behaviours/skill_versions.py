@@ -19,7 +19,7 @@ from typing import List, Optional
 import yaml
 
 from .. import MODELS_DIR
-from .head_skills import SKILLS, SKILLS_SUBDIR, sha256_file
+from .head_skills import SKILLS, SKILLS_SUBDIR, brain_kind, sha256_file
 
 # what makes a version: the policy, its contract + gate, and the training record
 # policy.json is the UNITE sidecar (RULES.md R10): it travels with the onnx everywhere the onnx goes
@@ -123,6 +123,7 @@ def _summary(folder: Path, version: int, active: Optional[int]) -> dict:
         "track_err_deg": (val.get("metrics") or {}).get("track_err_deg"),
         "failures": val.get("failures") or [],
         "sha256": sha,
+        **brain_kind(folder),  # kind (stand / world / legacy) + portable, from the export itself
     }
 
 

@@ -1,0 +1,29 @@
+@* What kind of behaviour a brain is (docs/prd.md, "Two kinds of behaviour"), read from its export by the service
+   (head_skills.brain_kind): STAND (stays on the stand, never portable), WORLD (may leave the stand once stand-proven;
+   PORTABLE when it passed every real-world condition check) or LEGACY (older format, runs here only). *@
+@if (Text is { } text)
+{
+    <span class="po-pill kind-pill kind-pill--@Kind" title="@Tip">@text</span>
+}
+
+@code {
+    [Parameter] public string? Kind { get; set; }
+    [Parameter] public bool Portable { get; set; }
+
+    private string? Text => Kind switch
+    {
+        "stand" => "STAND ONLY",
+        "world" => Portable ? "WORLD · PORTABLE" : "WORLD · NOT PORTABLE",
+        "legacy" => "LEGACY",
+        _ => null,
+    };
+
+    private string Tip => Kind switch
+    {
+        "stand" => "Stand behaviour: made for the R1 hanging on its stand. It never runs off the stand and is never offered to other apps.",
+        "world" => Portable
+            ? "World behaviour: trained full-body for the real world and passed every condition check. Once stand-proven it can run off the stand, and other UNITE apps can use it."
+            : "World behaviour: trained full-body for the real world, but it has not passed every condition check yet, so it is not portable to other apps.",
+        _ => "Older format: runs here only, never upgraded or promoted.",
+    };
+}

@@ -375,3 +375,61 @@ def test_web_asks_the_unreal_lab_to_play(svc, monkeypatch):
     lab = svc.status()["lab"]
     assert lab["ack_seq"] == 1 and lab["unreal_seen_s"] is not None and lab["unreal_seen_s"] < 5
     assert svc.lab_play({"behaviour": "neck_turn"})["ok"] is False  # the lab runs trained skills only
+
+
+# ---------------------------------------------------------------- stand vs world behaviours (docs/prd.md, slice 2)
+def _brain(folder, deploy: dict, sidecar=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "deploy.yaml").write_text(yaml.safe_dump(deploy), encoding="utf-8")
+    if sidecar is not None:
+        import json
+
+        (folder / "policy.json").write_text(json.dumps(sidecar), encoding="utf-8")
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("deploy", "sidecar", "kind", "portable"),
+    [
+        ({"policy_name": "old"}, None, "legacy", False),  # pre-UNITE interface
+        (
+            {"unite": {"n_obs": 131}},
+            {"portable": True},
+            "stand",
+            False,
+        ),  # stand brain: never portable, whatever it says
+        ({"unite": {"n_obs": 131}, "body": "full"}, {"portable": False}, "world", False),
+        ({"unite": {"n_obs": 131}, "body": "full"}, {"portable": True}, "world", True),
+        ({"unite": {"n_obs": 131}, "body": "full"}, None, "world", False),  # no sidecar: not portable
+    ],
+)
+def test_brain_kind_reads_the_export(tmp_path, deploy, sidecar, kind, portable):
+    assert hs.brain_kind(_brain(tmp_path / "b", deploy, sidecar)) == {"kind": kind, "portable": portable}
+
+
+def test_brain_kind_of_an_empty_folder(tmp_path):
+    assert hs.brain_kind(tmp_path) == {"kind": None, "portable": False}
+    assert hs.brain_kind(None) == {"kind": None, "portable": False}
+
+
+@pytest.mark.parametrize(
+    ("deploy", "sidecar", "why"),
+    [
+        ({"unite": {"n_obs": 131}}, {"portable": False}, "stand behaviour"),
+        ({"unite": {"n_obs": 131}, "body": "full"}, {"portable": False}, "not portable"),
+    ],
+)
+def test_share_refuses_all_but_portable_world_brains(tmp_path, monkeypatch, deploy, sidecar, why):
+    folder = _brain(tmp_path / "hold_centre", deploy, sidecar)
+    monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "ready", "reason": "", "dir": str(folder)})
+    res = S.Service(mirror_enabled=False).share_skill({"behaviour": "hold_centre"})
+    assert res["ok"] is False and res["_code"] == 400 and why in res["error"]
+
+
+def test_skills_report_labels_every_skill_and_version():
+    for row in S.skills_report():
+        assert row["kind"] in hs.BRAIN_KINDS + (None,)
+        assert isinstance(row["portable"], bool)
+        assert row["portable"] is False or row["kind"] == "world"
+        for v in row["versions"]:
+            assert v["kind"] in hs.BRAIN_KINDS + (None,) and isinstance(v["portable"], bool)

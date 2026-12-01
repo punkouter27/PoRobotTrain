@@ -119,7 +119,8 @@ observation to make an old brain load, or invent a creature contract: stop and r
   service), registered BY TYPE (`AddScoped<IValidator<X>, XValidator>`) in the Client and the Api `Program.cs` (no
   assembly scan, trimming-safe; the Api endpoints take them from DI) and shown inline with
   `FieldError`. No `alert()` / `confirm()`.
-- One layout (`MainLayout`: title top-left, E-STOP top-right, version stamp in the footer after the content), a
+- One layout (`MainLayout`: title top-left, version stamp in the footer after the content; the red STOP is in the
+  Robots page's real-robot column, not the header), a
   NotFound page, loading / empty / error states. API endpoints live in `Features/*` modules (`MapXEndpoints`), Serilog,
   `/health` (ASP.NET health checks). `/health` and `/api/diag` share ONE cached probe of the behaviour service
   (`Features/Diagnostics/ServiceHealthReport.cs`: GET /status, kept 60 s while reachable, 5 s while not; the service
@@ -145,6 +146,7 @@ observation to make an old brain load, or invent a creature contract: stop and r
 | Deviation | Why | Commit sha / date | How to undo |
 |---|---|---|---|
 | No Entra sign-in on the localhost robot console (it holds the software E-STOP and may run offline) — proposed 2026-11-22, awaiting owner decision | Profile A asks for Microsoft Entra | — | add Entra sign-in if the owner decides so |
+| Red STOP moved from the header (every page) to the top of the real-robot column on the Robots page; `/estop` stops only real-robot jobs and reports `robot: confirmed/unconfirmed` | owner decision 2026-11-30 (`docs/prd.md` B1-B3): the STOP means the physical robot; simulation has its own Stop | 2026-11-30 (local, uncommitted) | put `<EstopButton />` back in `MainLayout` and restore the old `Console.estop` |
 | URLab gitlink from owner commit `f03c5e7` replaced by `scripts/setup_urlab.ps1` (same pinned upstream + patches, MuJoCo 4.0.0); folder git-ignored | the gitlink pointed at a local-only commit, so fresh clones could not build; v3 forbids submodules | `9dc0eb7` 2026-11-22 (local) | revert `9dc0eb7`'s `.gitignore`/index change for a true vendored copy |
 | Radzen exceptions: read-only `<table class="diag-table">` / `lib-table` tables; the twin and joint-history `<canvas>` and SVG charts are drawings | allowed kinds (Profile A) | `03ff3b2` 2026-11-22 (local) | — |
 | /diag (control UI and showcase): capabilities off on purpose (WebGPU, speech recognition; the showcase's switched-off row) show a grey **Off**, not counted | not faults | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | — |

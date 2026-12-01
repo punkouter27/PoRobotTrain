@@ -3,6 +3,7 @@ calibration, network, docs, chat and the HTTP routes. Nothing here touches the r
 
 import json
 import math
+import subprocess
 import threading
 import time
 import urllib.error
@@ -277,10 +278,57 @@ def test_stop_and_estop_halt_the_player(svc):
     wait_idle(svc)
     assert c.play(long_clip, "sim", True, "motion")["ok"]
     time.sleep(0.05)
+    # the red STOP belongs to the real robot: a simulation clip keeps playing (it has its own Stop)
     res = c.estop()
-    assert "player" in res["stopped"]
-    wait_idle(svc)
+    assert res["stopped"] == [] and res["robot"] == "idle" and res["ok"]
+    assert c.player.running
     assert any(e["kind"] == "estop" and e["level"] == "critical" for e in c.events.list())
+    assert svc.stop() == {"ok": True}
+    wait_idle(svc)
+
+
+class _FakeRemote:
+    """Stands in for the `ssh -tt` process of a powered run: records the Ctrl-C written to the robot's pty."""
+
+    def __init__(self):
+        self.sent = ""
+        self.stdin = self
+
+    def write(self, s):
+        self.sent += s
+
+    def flush(self):
+        pass
+
+
+@pytest.mark.parametrize(
+    ("ssh_exit", "robot", "ok"),
+    [(0, "confirmed", True), (1, "confirmed", True), (255, "unconfirmed", False), ("timeout", "unconfirmed", False)],
+)
+def test_estop_stops_a_real_run_and_reports_delivery(svc, monkeypatch, ssh_exit, robot, ok):
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if ssh_exit == "timeout":
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        return subprocess.CompletedProcess(cmd, ssh_exit)
+
+    monkeypatch.setattr(S.subprocess, "run", fake_run)
+    svc.job, svc.proc, svc._job_is_practice = "run", _FakeRemote(), False
+    res = svc.console.estop()
+    assert res["stopped"] == ["run"] and res["robot"] == robot and res["ok"] is ok
+    assert svc.proc.sent == "\x03"  # Ctrl-C through the pty first
+    assert calls and calls[0][-1].startswith("pkill -INT")  # then SIGINT every runner on the robot
+    assert ("error" in res) is (not ok)
+
+
+def test_estop_ignores_practice_and_training(svc, monkeypatch):
+    monkeypatch.setattr(S.subprocess, "run", lambda *a, **k: pytest.fail("no ssh for simulation work"))
+    for job, practice in (("run", True), ("train", False), ("preview", False)):
+        svc.job, svc.proc, svc._job_is_practice = job, _FakeRemote(), practice
+        res = svc.console.estop()
+        assert res["robot"] == "idle" and res["stopped"] == [] and svc.proc.sent == ""
 
 
 def test_modes(svc):

@@ -22,7 +22,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
 from .. import CONFIGS_DIR, LOGS_DIR, MODELS_DIR, PACKAGE_DIR
-from . import ops
+from . import diagnostics, ops
 from .chat import ChatAssistant
 from .mirror import ROBOT
 from .motions import MODES, MotionLibrary, Recorder, SimPlayer, validate_clip
@@ -30,6 +30,9 @@ from .telemetry_log import TEMP_WARN_C, EventLog, TelemetryHistory, scan_telemet
 
 USER_DATA_DIR = PACKAGE_DIR / "user_data"  # git-ignored: the operator's motions, profiles and offsets
 PLAY_TARGETS = ("sim", "urlab", "practice")
+# service jobs that talk to the physical R1 (unless started as a practice run); the red STOP acts only on these
+REAL_JOBS = ("check", "run", "move_real", "monitor", "snapshot")
+REMOTE_NOTE = "the remote (L2 + B, hold 5 s) stays the hardware emergency stop"
 REAL_REFUSAL = (
     "not on the real robot: motions, poses and modes power several joints at once, so they run on the twin only "
     "(use a single-joint slider or a gated behaviour for the robot)"
@@ -61,6 +64,7 @@ class Console:
         self.offsets = ops.ZeroOffsets(self.jm, data / "joint_zero_offsets.json",
                                        getattr(svc.calibration, "zero_offset_rad", None))  # fmt: skip
         self.profiles = ops.ConnectionProfiles(data / "connection_profiles.json")
+        self.diag_dir = data / "diagnostics"  # saved diagnostics runs (docs/prd.md C1)
         self.preflight = ops.Preflight(self._preflight_auto)
         self._auto_cache: tuple[float, list] = (0.0, [])
         self._auto_refreshing = False
@@ -202,6 +206,36 @@ class Console:
             return False, "no bus voltage yet"
         return not p["low"], f"{p['latest_v']} V, about {p['soc_pct']:.0f} % (estimate)"
 
+    # ------------------------------------------------------------------ diagnostics (docs/prd.md C1, C2)
+    def run_diagnostics(self) -> dict:
+        """Read-only: judge the latest real-robot readings, save the run, and refresh the pre-flight gate."""
+        now = time.time()
+        _, real = self._latest("real")
+        rep = diagnostics.evaluate(
+            real,
+            list(self.jm.names),
+            [(math.degrees(float(a)), math.degrees(float(b))) for a, b in zip(self.jm.limits_lo, self.jm.limits_hi)],
+            ops.tcp_probe(ROBOT.split("@", 1)[-1], 22, 0.5)[::2],
+            self.history.power("real"),
+            self.history.imu_check("real"),
+            self.events.counts(now - 600)["critical"],
+            now,
+        )
+        diagnostics.save(rep, self.diag_dir)
+        self._auto_cache = (0.0, [])  # the pre-flight row "Diagnostics passed today" changes now
+        self.events.record("info" if rep["passed"] else "warn", "diagnostics",
+                           f"diagnostics {rep['overall']}: " + ", ".join(
+                               f"{r['label']} {r['status']}" for r in rep["rows"] if r["status"] != "pass") or "all pass")  # fmt: skip
+        self.svc.log(f"diagnostics: {rep['overall']}")
+        return {"ok": True, **rep}
+
+    def _diagnostics_today(self) -> tuple:
+        rep = diagnostics.passed_today(self.diag_dir)
+        if rep:
+            return True, f"passed at {time.strftime('%H:%M', time.localtime(rep['at']))}" + (
+                " (with warnings)" if rep["overall"] == "warn" else "")  # fmt: skip
+        return False, "press Run diagnostics in the real R1 column (read-only)"
+
     # ------------------------------------------------------------------ pre-flight (#18)
     def _preflight_auto(self) -> list[dict]:
         now = time.time()
@@ -221,6 +255,7 @@ class Console:
             ("temps", f"Motor temperatures below {TEMP_WARN_C} C",
              lambda: ((real.get("max_temp_c") is not None and real["max_temp_c"] < TEMP_WARN_C),
                       f"max {real.get('max_temp_c')} C" if real.get("max_temp_c") is not None else "no reading")),
+            ("diagnostics", "Diagnostics passed today", self._diagnostics_today),
             ("no_critical", "No critical events in the last 10 min",
              lambda: ((n := self.events.counts(now - 600)["critical"]) == 0, f"{n} critical")),
         ]  # fmt: skip
@@ -242,25 +277,26 @@ class Console:
 
     # ------------------------------------------------------------------ e-stop (#8)
     def estop(self) -> dict:
-        stopped = []
-        if self.svc.job or self.svc.proc:
-            stopped.append(self.svc.job or "job")
-            self.svc.stop()
-        if self.player.running:
-            stopped.append("player")
-            self.player.stop()
-        if self.svc.walk is not None and (self.svc.walk.state() or {}).get("running"):
-            stopped.append("walk")
-            self.svc.walk_stop()
-        if self.recorder.active:
-            self.recorder.stop()
-            stopped.append("recording")
+        """The red STOP on the real-robot side (owner decision 2026-11-30, docs/prd.md B1-B3): it stops only what this
+        app runs on the physical R1. Simulation work (training, previews, the player, the walk sandbox, recordings)
+        keeps its own Stop buttons and is left alone. Response `robot`: confirmed (the robot answered the stop),
+        unconfirmed (it could not be reached: use the remote), read_only (a no-power job ended), idle (nothing ran)."""
+        job = self.svc.job
+        if job not in REAL_JOBS or getattr(self.svc, "_job_is_practice", False):
+            stopped, robot = [], "idle"
+        else:
+            stopped, robot = [job], self.svc.stop().get("robot", "read_only")
+        ok = robot != "unconfirmed"
         self.events.record(
-            "critical", "estop", "E-STOP pressed" + (f": stopped {', '.join(stopped)}" if stopped else "")
-        )
-        self.svc.log("E-STOP: " + (", ".join(stopped) if stopped else "nothing was running"))
-        return {"ok": True, "stopped": stopped,
-                "note": "software stop sent; on the real robot the remote (L2+B for 5 s) is the emergency stop"}  # fmt: skip
+            "critical", "estop",
+            "STOP pressed" + (f": stopped {job} on the real robot ({robot})" if stopped else ": nothing ran on the real robot"),
+            source="real" if stopped else None,
+        )  # fmt: skip
+        self.svc.log("STOP (real robot): " + (f"{job}, {robot}" if stopped else "nothing was running"))
+        out = {"ok": ok, "stopped": stopped, "robot": robot, "note": REMOTE_NOTE}
+        if not ok:
+            out["error"] = "the robot did not confirm the stop: use the remote now (L2 + B, hold 5 s)"
+        return out
 
     # ------------------------------------------------------------------ modes (#7), poses (#11), motions (#12)
     def set_mode(self, body: dict) -> dict:
@@ -386,6 +422,9 @@ class Console:
             evs = self.events.list(qs.get("level"), qs.get("kind"), float(qs.get("since", 0) or 0),
                                    int(qs.get("limit", 200) or 200))  # fmt: skip
             return 200, {"ok": True, "events": evs, "counts": self.events.counts()}
+        if path == "/diagnostics":
+            return 200, {"ok": True, "runs": diagnostics.history(self.diag_dir, int(qs.get("limit", 20) or 20)),
+                         "today": diagnostics.passed_today(self.diag_dir)}  # fmt: skip
         if path == "/history/temps":
             return 200, {"ok": True, **self.history.temperatures(self._source(qs), float(qs.get("window", 600)))}
         if path == "/power":
@@ -502,6 +541,8 @@ class Console:
             if res["complete"]:
                 self.events.record("info", "preflight", "pre-flight checklist complete", dedup_key="pf", dedup_s=300)
             return 200, res
+        if path == "/diagnostics/run":
+            return 200, self.run_diagnostics()
         if path == "/preflight/reset":
             return 200, self.preflight.reset()
         if path == "/assistant/chat":

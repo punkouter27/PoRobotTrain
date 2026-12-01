@@ -5,6 +5,8 @@
 @inject RobotApiClient Api
 @inject UiState Ui
 @inject NavigationManager Nav
+@inject IValidator<VerifySkillRequest> VerifyValidator
+@inject IValidator<RejectSkillRequest> RejectValidator
 
 <PageTitle>Library — PoRobotTrain</PageTitle>
 
@@ -24,6 +26,17 @@
         else if (!string.IsNullOrEmpty(_toast))
         {
             <div class="po-toast">@_toast</div>
+        }
+        @if (_replace is { } rp)
+        {
+            @* docs/prd.md 4.2: replacing a stand-proven active version is allowed, but only after an explicit confirm *@
+            <div class="po-toast lib-replace" role="alert">
+                <b>Replace a stand-proven version?</b> @rp.Why
+                <span class="lib-gate-form__btns">
+                    <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!IsIdle)" Click="() => ActivateAsync(rp.Skill, rp.Version, replaceProven: true)">Make v@(rp.Version) active anyway</RadzenButton>
+                    <RadzenButton class="po-plain po-btn" Click="() => _replace = null">Keep the proven one</RadzenButton>
+                </span>
+            </div>
         }
         @if (IsJob("train"))
         {
@@ -55,7 +68,18 @@
     }
     else
     {
-    @foreach (var s in Skills)
+    @* docs/prd.md F3: keep stand and world behaviours apart *@
+    <div class="lib-kinds" role="group" aria-label="Show behaviours">
+        @foreach (var (id, label) in KindFilters)
+        {
+            <RadzenButton class="@($"po-plain po-chip {(_kind == id ? "active" : string.Empty)}")" aria-pressed="@(_kind == id)" Click="() => _kind = id">@label (@KindCount(id))</RadzenButton>
+        }
+    </div>
+    @if (!ShownSkills.Any())
+    {
+        <section class="po-card po-muted">No @(KindFilters.First(k => k.Id == _kind).Label.ToLowerInvariant()) yet.</section>
+    }
+    @foreach (var s in ShownSkills)
     {
         <section class="po-card lib-skill">
             <div class="ctrl-top">
@@ -64,10 +88,7 @@
                     <div class="po-muted">@Plain(s.Desc) Moves: @string.Join(" + ", s.Powered.Select(j => j.Replace('_', ' '))). On the robot: <b>@RobotText(s)</b>.</div>
                 </div>
                 <span>
-                    @if (s.Interface is "unite" or "legacy")
-                    {
-                        <span class="po-pill @(s.Interface == "unite" ? "po-pill--ok" : string.Empty)" title="@(s.Interface == "unite" ? "UNITE brain (131 → 28 + policy.json sidecar): portable to other UNITE apps and the Unreal app" : "Older format: runs here only")">@s.Interface.ToUpperInvariant()</span>
-                    }
+                    <KindPill Kind="@s.Kind" Portable="s.Portable" />
                     <span class="po-pill @StateClass(s.State)">@StateText(s.State)</span>
                 </span>
             </div>
@@ -76,10 +97,11 @@
                 <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle)" title="Copies the active version only; nothing moves" Click="() => PushAsync(s.Id)">
                     @(IsJob("push") && _busySkill == s.Id ? "Copying…" : "Copy to robot")
                 </RadzenButton>
-                @if (s.Interface == "unite")
+                @* docs/prd.md rule 4b: only portable world behaviours go to other UNITE apps; stand behaviours never do *@
+                @if (s.Kind == "world")
                 {
-                    <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(s.State != "ready" || !IsIdle || s.Shared)"
-                                  title="@(s.Shared ? "This version is already in the UNITE brain store" : "Publish the active version to the UNITE brain store (PoPunkouterSoftware) so other UNITE apps can fetch it")"
+                    <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(s.State != "ready" || !IsIdle || s.Shared || !s.Portable)"
+                                  title="@(s.Shared ? "This version is already in the UNITE brain store" : !s.Portable ? "Not portable yet: it has not passed every real-world condition check" : "Publish the active version to the UNITE brain store (PoPunkouterSoftware) so other UNITE apps can fetch it")"
                                   Click="() => ShareAsync(s.Id)">
                         @(IsJob("share") && _busySkill == s.Id ? "Sharing…" : s.Shared ? "In UNITE store ✓" : "Share to UNITE")
                     </RadzenButton>
@@ -92,7 +114,7 @@
             <div class="lib-table-wrap">
                 <table class="lib-table">
                     <thead>
-                        <tr><th>Session</th><th>Trained</th><th>Data trained on</th><th>Time</th><th>ONNX</th><th>Accuracy</th><th>Check</th><th></th></tr>
+                        <tr><th>Session</th><th>Kind</th><th>Trained</th><th>Data trained on</th><th>Time</th><th>ONNX</th><th>Accuracy</th><th>Check</th><th title="Virtual check, then a run on the real R1 on its stand, then your verification">Gates</th><th></th></tr>
                     </thead>
                     <tbody>
                         @foreach (var v in s.Versions ?? [])
@@ -100,34 +122,50 @@
                             var open = _openSkill == s.Id && _openVersion == v.Version;
                             <tr class="@(v.Active ? "active" : string.Empty)">
                                 <td><b>v@(v.Version)</b>@(v.Active ? " · active" : string.Empty)</td>
+                                <td><KindPill Kind="@v.Kind" Portable="v.Portable" /></td>
                                 <td>@Short(v.TrainedAt)</td>
                                 <td title="@(v.Iters) iterations × @(v.NumEnvs) virtual robots in parallel">@Data(v)</td>
                                 <td>@(v.TrainTimeS is double t ? $"{t / 60:0.0} min" : "—")@(v.Device is { } dv ? $" · {dv}" : string.Empty)</td>
                                 <td>@Size(v.OnnxBytes)</td>
                                 <td>@Accuracy(v.TrackErrDeg)</td>
                                 <td class="@(v.Passed ? "pass" : "fail")">@(v.Passed ? "✓ passed" : "✕ did not pass")</td>
+                                <td>@Gates(v)</td>
                                 <td class="lib-row-actions">
                                     @if (v.Passed)
                                     {
                                         <a class="po-btn po-btn--blue lib-play" href="@PlayHref(s.Id, v.Version)" title="Plays exactly this session on the virtual robot">▶ Play</a>
                                     }
                                     <RadzenButton class="po-plain lib-link" Click="() => ToggleAsync(s.Id, v.Version)">@(open ? "Hide results" : "Results")</RadzenButton>
+                                    @if (v.Stage == "physical_passed")
+                                    {
+                                        <RadzenButton class="po-plain lib-link" Click="() => OpenGate(s.Id, v.Version, verify: true)">Mark stand-proven</RadzenButton>
+                                    }
+                                    @if (v.Stage is "physical_passed" or "stand_proven")
+                                    {
+                                        <RadzenButton class="po-plain lib-link" Click="() => OpenGate(s.Id, v.Version, verify: false)">Reject…</RadzenButton>
+                                    }
                                     @if (v.Passed && !v.Active)
                                     {
                                         <RadzenButton class="po-plain lib-link" Disabled="@(!IsIdle)" Click="() => ActivateAsync(s.Id, v.Version)">Make active</RadzenButton>
                                     }
                                 </td>
                             </tr>
+                            @if (_gateSkill == s.Id && _gateVersion == v.Version)
+                            {
+                                <tr class="lib-gate-row">
+                                    <td colspan="10">@GateForm(s, v)</td>
+                                </tr>
+                            }
                             @if (open)
                             {
                                 <tr class="lib-results-row">
-                                    <td colspan="8">@Results(_detail)</td>
+                                    <td colspan="10">@Results(_detail)</td>
                                 </tr>
                             }
                         }
                         @if ((s.Versions ?? []).Count == 0)
                         {
-                            <tr><td colspan="8" class="po-muted">No sessions yet. Press Train.</td></tr>
+                            <tr><td colspan="10" class="po-muted">No sessions yet. Press Train.</td></tr>
                         }
                     </tbody>
                 </table>
@@ -169,6 +207,19 @@
     ];
 
     private IReadOnlyList<SkillInfoDto> Skills => Ui.Status?.Skills ?? [];
+
+    // docs/prd.md F3: a skill is listed under every kind it has a session of (Hold Centre can hold stand and world sessions)
+    private static readonly (string Id, string Label)[] KindFilters =
+        [("all", "All"), ("stand", "Stand behaviours"), ("world", "World behaviours"), ("legacy", "Legacy")];
+
+    private string _kind = "all";
+
+    private static bool HasKind(SkillInfoDto s, string kind) =>
+        kind == "all" || s.Kind == kind || (s.Versions ?? []).Any(v => v.Kind == kind);
+
+    private IEnumerable<SkillInfoDto> ShownSkills => Skills.Where(s => HasKind(s, _kind));
+
+    private int KindCount(string kind) => Skills.Count(s => HasKind(s, kind));
     private bool IsIdle => Ui.Online && string.IsNullOrEmpty(Ui.Status?.Job);
     private bool IsJob(string j) => string.Equals(Ui.Status?.Job, j, StringComparison.OrdinalIgnoreCase);
 
@@ -354,9 +405,107 @@
         _modalOpen = true;
     }
 
-    private async Task ActivateAsync(string id, int version)
+    // ------------------------------------------------------------------ promotion gates (docs/prd.md E2)
+    private string? _gateSkill;
+    private int _gateVersion;
+    private bool _gateVerify;
+    private string _gateNote = string.Empty;
+    private string? _gateError;
+
+    private static RenderFragment Gates(SkillVersionDto v) => __builder =>
     {
-        var res = await Api.ActivateSkillAsync(id, version);
+        var p = v.Physical;
+        <span class="lib-gates">
+            <span class="@(v.Passed ? "pass" : "fail")" title="1. Virtual robot: the validation check">@(v.Passed ? "✓" : "✕") virtual</span>
+            <span class="@(p is null ? "po-muted" : p.Passed ? "pass" : "fail")" title="@PhysicalTip(p)">@(p is null ? "· real" : p.Passed ? $"✓ real {p.MeanErrDeg:0.0}°" : "✕ real")</span>
+            <span class="@(v.Stage == "stand_proven" ? "pass" : "po-muted")" title="@VerifyTip(v)">@(v.Stage == "stand_proven" ? "✓ stand-proven" : v.Rejected is not null ? "↺ rejected" : "· proven")</span>
+        </span>
+    };
+
+    private static string PhysicalTip(PhysicalGateDto? p) => p is null
+        ? "2. Real R1 on its stand: not run yet"
+        : p.Passed
+            ? $"2. Real R1 on its stand: {p.Samples} samples, mean {p.MeanErrDeg:0.0}°, max {p.MaxErrDeg:0.0}° (limit {p.TolDeg:0.0}°), {p.At}"
+            : $"2. Real R1 on its stand: {p.Reason} ({p.At})";
+
+    private static string VerifyTip(SkillVersionDto v) => v.Verified is { } vf
+        ? $"3. Verified by you {vf.At}{(string.IsNullOrEmpty(vf.Note) ? string.Empty : ": " + vf.Note)}"
+        : v.Rejected is { } rj ? $"3. Rejected {rj.At}: {rj.Note}" : "3. Your verification";
+
+    private RenderFragment GateForm(SkillInfoDto s, SkillVersionDto v) => __builder =>
+    {
+        <div class="lib-gate-form">
+            <b>@(_gateVerify ? $"Mark {s.Label} v{v.Version} stand-proven?" : $"Reject {s.Label} v{v.Version}?")</b>
+            <span class="po-muted">@(_gateVerify ? VerifyHelp : RejectHelp)</span>
+            <label>
+                @(_gateVerify ? "Note (optional)" : "Reason")
+                <RadzenTextBox class="assist-input" @bind-Value="_gateNote" MaxLength="300" aria-label="@(_gateVerify ? "Verification note" : "Reason for rejecting")" />
+                <FieldError Message="@_gateError" />
+            </label>
+            <span class="lib-gate-form__btns">
+                <RadzenButton class="@($"po-plain po-btn {(_gateVerify ? "po-btn--teal" : "po-btn--danger")}")" Disabled="@(!IsIdle)" Click="() => SubmitGateAsync(s.Id, v.Version)">@(_gateVerify ? "Mark stand-proven" : "Reject")</RadzenButton>
+                <RadzenButton class="po-plain po-btn" Click="CloseGate">Cancel</RadzenButton>
+            </span>
+        </div>
+    };
+
+    private const string VerifyHelp =
+        "You watched it run on the real R1 on its stand and it did what it should. Only stand-proven world behaviours may later leave the stand.";
+
+    private const string RejectHelp =
+        "It goes back to 'virtual passed' and needs a new run on the real R1. Say what was wrong.";
+
+    private void OpenGate(string skill, int version, bool verify) =>
+        (_gateSkill, _gateVersion, _gateVerify, _gateNote, _gateError) = (skill, version, verify, string.Empty, null);
+
+    private void CloseGate() => _gateSkill = null;
+
+    private async Task SubmitGateAsync(string skill, int version)
+    {
+        CommandResultDto res;
+        if (_gateVerify)
+        {
+            var req = new VerifySkillRequest(skill, version, string.IsNullOrWhiteSpace(_gateNote) ? null : _gateNote.Trim());
+            var check = VerifyValidator.Validate(req);
+            _gateError = check.IsValid ? null : check.Errors[0].ErrorMessage;
+            if (!check.IsValid)
+            {
+                return;
+            }
+            res = await Api.VerifySkillAsync(req);
+        }
+        else
+        {
+            var req = new RejectSkillRequest(skill, version, _gateNote.Trim());
+            var check = RejectValidator.Validate(req);
+            _gateError = check.IsValid ? null : check.Errors[0].ErrorMessage;
+            if (!check.IsValid)
+            {
+                return;
+            }
+            res = await Api.RejectSkillAsync(req);
+        }
+        if (!res.Ok)
+        {
+            _gateError = res.Error ?? "the service refused";
+            return;
+        }
+        _toast = _gateVerify ? $"v{version} is stand-proven." : $"v{version} rejected: it needs a new run on the real R1.";
+        CloseGate();
+    }
+
+    private (string Skill, int Version, string Why)? _replace;
+
+    private async Task ActivateAsync(string id, int version, bool replaceProven = false)
+    {
+        var res = await Api.ActivateSkillAsync(id, version, replaceProven);
+        if (res.NeedsConfirm == "replace_proven")
+        {
+            _replace = (id, version, res.Error ?? string.Empty);
+            _toast = null;
+            return;
+        }
+        _replace = null;
         _toast = res.Ok ? $"v{version} is now active." : res.Error;
     }
 

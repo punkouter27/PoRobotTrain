@@ -32,5 +32,7 @@ builder.Services.AddScoped<IValidator<WalkFilterRequest>, WalkFilterRequestValid
 builder.Services.AddScoped<IValidator<TaughtPoseRequest>, TaughtPoseRequestValidator>();
 builder.Services.AddScoped<IValidator<GapRequest>, GapRequestValidator>();
 builder.Services.AddScoped<IValidator<DuelRequest>, DuelRequestValidator>();
+builder.Services.AddScoped<IValidator<VerifySkillRequest>, VerifySkillRequestValidator>();
+builder.Services.AddScoped<IValidator<RejectSkillRequest>, RejectSkillRequestValidator>();
 
 await builder.Build().RunAsync();

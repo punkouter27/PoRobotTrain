@@ -36,7 +36,7 @@
             <label class="adv-toggle" title="Show expert tools: modes, limits, calibration, network, versions, the 26-joint matrix and raw logs">
                 <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" /> Advanced
             </label>
-            <EstopButton />
+            @* No STOP here: the red STOP lives in the real-robot column of the Robots page (docs/prd.md B1). *@
         </div>
     </header>
 

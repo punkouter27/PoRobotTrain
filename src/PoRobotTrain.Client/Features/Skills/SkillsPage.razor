@@ -108,14 +108,7 @@
                 <div class="ctrl-top">
                     <b class="sk-title">@s.Label</b>
                     <span>
-                        @if (s.Interface == "unite")
-                        {
-                            <span class="po-pill po-pill--ok" title="UNITE brain: the shared 131 → 28 R1 format with a sidecar (policy.json). Other UNITE apps and the Unreal app can load it.">UNITE</span>
-                        }
-                        else if (s.Interface == "legacy")
-                        {
-                            <span class="po-pill" title="Older format: runs here, cannot be moved to other apps.">LEGACY</span>
-                        }
+                        <KindPill Kind="@s.Kind" Portable="s.Portable" />
                         <span class="po-pill @StateClass(s.State)">@StateText(s.State)</span>
                     </span>
                 </div>

@@ -231,7 +231,7 @@ Safety contract, which the client must keep:
   `practice` (practice twin), `sim` (headless, shown as the virtual robot) or `urlab` (the same, mirrored onto
   Unreal in puppet mode). Target `real` is refused with HTTP 400 and a reason. Never offer it as a choice.
 - The pre-flight checklist and the session limits only add restrictions to the robot gates; they never remove one.
-- `POST /estop` is a software stop. The remote (L2+B for 5 s) stays the real emergency stop; clients say so next to the button.
+- `POST /estop` is the software STOP for the real robot only. The remote (L2+B for 5 s) stays the hardware emergency stop; clients say so next to the button.
 
 `GET /status` gains a `console` object, so clients can show these without extra polling:
 
@@ -297,7 +297,7 @@ failures as OFF, not FAIL.
 
 ### `GET /events`
 
-`{"ok": true, "events": [{"id": 7, "at": 1795274707.1, "level": "critical", "kind": "estop", "message": "E-STOP pressed: stopped player", "source": "practice", "joint": "head_yaw"}], "counts": {"info": 3, "warn": 1, "critical": 1}}`
+`{"ok": true, "events": [{"id": 7, "at": 1795274707.1, "level": "critical", "kind": "estop", "message": "STOP pressed: stopped run on the real robot (confirmed)", "source": "real", "joint": "head_yaw"}], "counts": {"info": 3, "warn": 1, "critical": 1}}`
 
 Newest first. `level` filters at that level and above (`info` < `warn` < `critical`). Kinds: `temperature`
 (55 C warn, 65 C critical), `limit` (within 2 deg of a joint limit), `power` (cell voltage under 3.5 V), `job`,
@@ -370,9 +370,14 @@ validation). Level 0 has no hash, so it reports its gate report instead. Show `w
 
 ### `POST /estop`
 
-Body `{}`. Stops the running job, the simulation player, the walk sandbox and any recording, and logs a
-critical `estop` event. Response: `{"ok": true, "stopped": ["player", "walk"], "note": "software stop sent; ..."}`.
-The web app shows a STOP button on every page, also bound to `Esc`. (The Unreal lab's own STOP stops its in-engine brain and the walk sandbox.)
+Body `{}`. The red STOP for the physical R1 (owner decision 2026-11-30, `docs/prd.md` B1-B3): stops the running
+job only if it talks to the real robot (`check`, `run`, `move_real`, `monitor`, `snapshot`, not practice runs), and
+logs a critical `estop` event. Training, previews, the player, the walk sandbox and recordings are left alone; they
+have their own Stop. A powered run gets Ctrl-C through its pty and `pkill -INT` on the robot, so the runner releases
+its joints. Response: `{"ok": true, "stopped": ["run"], "robot": "confirmed", "note": "..."}`. `robot` is `confirmed`
+(the robot answered), `unconfirmed` (unreachable or timed out: `ok` is false and `error` tells the operator to use the
+remote), `read_only` (a no-power job ended) or `idle` (nothing ran on the robot). The web app shows the STOP at the top
+of the real-robot column on the Robots page only, also bound to `Esc`. (The Unreal lab's own STOP stops its in-engine brain and the walk sandbox.)
 
 ### Session limits
 
@@ -499,6 +504,18 @@ Manual items: `on_stand`, `estop_tested`, `area_clear`, `head_forward`, `battery
 - the policy matches the joint map
 - the robot is reachable
 - robot state was read in the last 60 s
+- **diagnostics passed today** (`diagnostics`): today's newest saved diagnostics run passed (owner decision
+  2026-11-30, `docs/prd.md` C2); a failing re-check locks powered runs again
+
+### Diagnostics (`docs/prd.md` C1)
+
+`POST /diagnostics/run` (body `{}`) judges the latest **real** readings the service holds (the web app takes a
+read-only snapshot first), saves the run as `RobotControl/user_data/diagnostics/<yyyymmdd_hhmmss>.json` and records a
+`diagnostics` event. Nothing moves. Each row is `pass` / `warn` / `fail`; the run passes unless a row fails:
+robot reachable, readings at most 60 s old, motor temperatures below 55 C, battery (no reading = warn, low = fail),
+every joint inside its range (within 3 deg of a limit = warn), IMU verdict, no critical events in 10 min.
+Response: `{"ok": true, "overall": "warn", "passed": true, "at": ..., "stamp": "...", "local_date": "...", "rows": [...]}`.
+`GET /diagnostics?limit=20` returns `{"ok": true, "runs": [newest first], "today": <today's run if it passed, else null>}`.
 - motor temperatures are under 55 C
 - there were no critical events in the last 10 min
 
@@ -574,7 +591,11 @@ replaces a working skill (`behaviours/skill_versions.py`).
 |---|---|
 | `GET /skills` | each skill also has `version` (active), `versions` (newest first: `version, active, passed, trained_at, track_err_deg, iters, num_envs, steps, sim_hours, train_time_s, device, onnx_bytes`) and `robot` (`version, sha256, at, current`: what the robot has) |
 | `GET /skills/detail?id=<skill>&version=<n>` | `curve` (iteration, tracking error, reward, time from train_log.csv), `validation` (the full gate report), `training` |
-| `POST /skills/activate {"behaviour", "version"}` | make a stored version that passed active (rollback); 400 if it did not pass, 409 while a job runs |
+| `POST /skills/activate {"behaviour", "version"}` | make a stored version that passed active (rollback); 400 if it did not pass, 409 while a job runs. Replacing a **stand-proven** active version with one that is not returns 409 with `"needs_confirm": "replace_proven"`; send `"replace_proven": true` to confirm (owner decision 2026-11-30) |
+| `POST /skills/verify {"behaviour", "version", "note"?}` | gate 3 (`docs/prd.md` E2): the owner marks a session **stand-proven**. 400 unless the virtual gate (validation) and the real-robot gate passed for that exact file |
+| `POST /skills/reject {"behaviour", "version", "note"}` | the owner rejects a session that passed its real-robot run; the note (3-300 characters) is kept and the session goes back to `virtual_passed` |
+
+Each session in `GET /skills` carries `stage` (`trained` / `virtual_passed` / `physical_passed` / `stand_proven`), `physical` (the latest powered stand run of that exact sha256: `passed`, `mean_err_deg`, `max_err_deg`, `tol_deg` = 3, `samples`, `reason`), `verified` and `rejected` (`at`, `note`). The service records `physical` itself when a real `run` of a trained skill ends: it judges the primary joint's 5 Hz target/measured telemetry against the copy the robot ran (`robot_copies.json`). Records live in the git-ignored `logs/head_skills/promotion.json` (`RobotControl/behaviours/promotion.py`).
 | `POST /skills/push {"behaviour"}` | job `push`: copy the active version to the robot (`skill_push.py`); moves nothing. Its `@pushed <id> v<N> <sha>` line updates `robot` |
 | `POST /lab/play {"behaviour", "size"}` | ask the Unreal scenario lab to play a skill; `unreal_running` says whether the lab polled in the last 5 s |
 | `GET /lab/poll?seen=<seq>` | the Unreal lab's 1 s poll: the latest request; records the lab as running and `seen` as acknowledged (`/status.lab`) |

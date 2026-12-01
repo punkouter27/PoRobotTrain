@@ -63,6 +63,32 @@
         }
     </section>
 
+    @* docs/prd.md C1: every read-only diagnostics run of the real R1, saved with its date (run it from the Robots page) *@
+    <section class="po-card ops-span2">
+        <div class="sec-hdr"><h2 class="tel-title">DIAGNOSTICS HISTORY (REAL R1)</h2>
+            <span class="po-pill @(_diag?.Today is null ? "po-pill--bad" : "po-pill--ok")">@(_diag?.Today is null ? "not passed today" : "passed today")</span></div>
+        @if (_diag is null || _diag.Runs.Count == 0)
+        {
+            <p class="po-muted">No diagnostics runs yet. Press Run diagnostics in the real R1 column of the Robots page (no motor power).</p>
+        }
+        else
+        {
+            <table class="diag-table">
+                <thead><tr><th>When</th><th>Result</th><th>Checks</th></tr></thead>
+                <tbody>
+                    @foreach (var run in _diag.Runs)
+                    {
+                        <tr>
+                            <td>@DateTimeOffset.FromUnixTimeMilliseconds((long)(run.At * 1000)).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                            <td class="@(run.Overall == "fail" ? "fail" : "pass")">@run.Overall.ToUpperInvariant()</td>
+                            <td>@string.Join(" · ", run.Rows.Where(r => r.Status != "pass").Select(r => $"{r.Label}: {r.Detail}").DefaultIfEmpty("all checks pass"))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
     <section class="po-card">
         <div class="sec-hdr"><h2 class="tel-title">HEAD CAMERA (VIRTUAL ROBOT VIEW)</h2><span class="po-pill">~4 FPS</span></div>
         <img class="cam-img" src="@_camUrl" alt="What the R1 head camera sees on the virtual robot at the current pose" />
@@ -284,6 +310,7 @@
     private PowerDto? _power;
     private ImuCheckDto? _imu;
     private VersionsDto? _versions;
+    private DiagnosticsHistoryDto? _diag;
     private string _camUrl = "/api/robot/camera.png?source=twin&mode=virtual";
     private readonly ElementReference[] _tempRefs = new ElementReference[4];
     private ElementReference _powerChart;
@@ -351,6 +378,7 @@
         if (full || _versions is null)
         {
             tasks.Add(Task.Run(async () => _versions = (await Console.GetAsync("versions", ctx.VersionsDto)).Value ?? _versions));
+            tasks.Add(Task.Run(async () => _diag = (await Console.DiagnosticsAsync(20)).Value ?? _diag));
         }
         await Task.WhenAll(tasks);
         StateHasChanged();

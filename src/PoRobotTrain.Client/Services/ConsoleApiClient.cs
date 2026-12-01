@@ -99,6 +99,13 @@ public sealed class ConsoleApiClient(HttpClient http)
     }
 
     // ---- shortcuts used by several pages
+    /// <summary>Read-only diagnostics of the real R1 from its latest readings; saved, and gates powered runs (docs/prd.md C1, C2).</summary>
+    public Task<(DiagnosticsReportDto? Value, string? Error)> RunDiagnosticsAsync() =>
+        PostAsync("diagnostics/run", new EmptyBody(), Ctx.EmptyBody, Ctx.DiagnosticsReportDto);
+
+    public Task<(DiagnosticsHistoryDto? Value, string? Error)> DiagnosticsAsync(int limit = 20) =>
+        GetAsync($"diagnostics?limit={limit}", Ctx.DiagnosticsHistoryDto);
+
     public Task<(EstopResultDto? Value, string? Error)> EstopAsync() =>
         PostAsync("estop", new EmptyBody(), Ctx.EmptyBody, Ctx.EstopResultDto);
 

@@ -51,6 +51,8 @@ try
     builder.Services.AddScoped<IValidator<WalkThrowRequest>, WalkThrowRequestValidator>();
     builder.Services.AddScoped<IValidator<WalkReplayRequest>, WalkReplayRequestValidator>();
     builder.Services.AddScoped<IValidator<WalkFilterRequest>, WalkFilterRequestValidator>();
+    builder.Services.AddScoped<IValidator<VerifySkillRequest>, VerifySkillRequestValidator>();
+    builder.Services.AddScoped<IValidator<RejectSkillRequest>, RejectSkillRequestValidator>();
 
     var app = builder.Build();
 

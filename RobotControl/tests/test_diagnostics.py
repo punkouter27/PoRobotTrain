@@ -1,0 +1,86 @@
+"""Saved real-robot diagnostics (docs/prd.md C1, C2): pass / warn / fail rules, history, and the pre-flight gate."""
+
+import time
+
+import pytest
+
+from robotcontrol.behaviours import diagnostics as D
+from robotcontrol.behaviours import service as S
+from robotcontrol.behaviours.console import Console
+
+NAMES = ["head_yaw_joint", "head_pitch_joint"]
+LIMITS = [(-60.0, 60.0), (-30.0, 30.0)]
+NOW = 1_800_000_000.0
+GOOD_POWER = {"available": True, "latest_v": 52.1, "soc_pct": 80.0, "low": False}
+GOOD_IMU = {"verdict": "pass", "notes": []}
+
+
+def real(**kw):
+    return {"at": NOW - 5, "q_deg": [0.0, 0.0], "max_temp_c": 40, "hot_joint": "head_yaw", **kw}
+
+
+def run(r=None, reach=(True, "ok"), power=GOOD_POWER, imu=GOOD_IMU, critical=0):
+    return D.evaluate(r if r is not None else real(), NAMES, LIMITS, reach, power, imu, critical, NOW)
+
+
+def status(rep, rid):
+    return next(r["status"] for r in rep["rows"] if r["id"] == rid)
+
+
+def test_a_healthy_robot_passes():
+    rep = run()
+    assert rep["overall"] == "pass" and rep["passed"]
+    assert {r["status"] for r in rep["rows"]} == {"pass"}
+
+
+@pytest.mark.parametrize(
+    ("kw", "rid", "expect"),
+    [
+        ({"r": {}}, "fresh", "fail"),  # never read
+        ({"r": real(at=NOW - 600)}, "fresh", "fail"),  # stale reading
+        ({"reach": (False, "timed out")}, "connection", "fail"),
+        ({"r": real(max_temp_c=60)}, "temps", "fail"),
+        ({"power": {"available": False}}, "battery", "warn"),
+        ({"power": dict(GOOD_POWER, low=True)}, "battery", "fail"),
+        ({"r": real(q_deg=[70.0, 0.0])}, "joints", "fail"),
+        ({"r": real(q_deg=[58.5, 0.0])}, "joints", "warn"),
+        ({"r": real(q_deg=[0.0])}, "joints", "fail"),  # wrong length
+        ({"imu": {"verdict": "warn", "notes": ["robot moved"]}}, "imu", "warn"),
+        ({"imu": {"verdict": "no_data"}}, "imu", "warn"),
+        ({"critical": 2}, "events", "fail"),
+    ],
+)
+def test_each_check(kw, rid, expect):
+    rep = run(**kw)
+    assert status(rep, rid) == expect
+    assert rep["passed"] is (rep["overall"] != "fail")
+
+
+def test_a_warning_still_passes():
+    rep = run(power={"available": False})
+    assert rep["overall"] == "warn" and rep["passed"]
+
+
+def test_history_and_today(tmp_path):
+    today = time.strftime("%Y-%m-%d", time.localtime(NOW))
+    assert D.passed_today(tmp_path, lambda: today) is None
+    D.save(run(), tmp_path)
+    assert D.passed_today(tmp_path, lambda: today)["passed"]
+    later = D.evaluate(real(at=NOW + 55), NAMES, LIMITS, (True, ""), GOOD_POWER, GOOD_IMU, 3, NOW + 60)
+    D.save(later, tmp_path)  # a failing re-check later the same day locks again
+    assert D.passed_today(tmp_path, lambda: today) is None
+    assert [r["stamp"] for r in D.history(tmp_path)] == [later["stamp"], run()["stamp"]]
+    assert D.passed_today(tmp_path, lambda: "1999-01-01") is None  # another day
+
+
+def test_console_runs_saves_and_gates_preflight(tmp_path):
+    svc = S.Service(mirror_enabled=False)
+    c = Console(svc, data_dir=tmp_path)
+    rep = c.run_diagnostics()  # no robot readings in a test: fails, saved, nothing moves
+    assert rep["ok"] and rep["passed"] is False and status(rep, "fresh") == "fail"
+    assert len(D.history(c.diag_dir)) == 1
+    row = next(r for r in c._preflight_auto() if r["id"] == "diagnostics")
+    assert row["ok"] is False and "Run diagnostics" in row["detail"]
+    code, body = c.handle_get("/diagnostics")
+    assert code == 200 and body["today"] is None and len(body["runs"]) == 1
+    assert any(e["kind"] == "diagnostics" for e in c.events.list())

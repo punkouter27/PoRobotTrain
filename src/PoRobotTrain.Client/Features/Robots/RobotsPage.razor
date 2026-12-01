@@ -5,8 +5,10 @@
 @page "/step/4"
 @page "/step/5"
 @using System.Globalization
+@using PoRobotTrain.Client.Features.Skills
 @implements IDisposable
 @inject RobotApiClient Api
+@inject ConsoleApiClient ConsoleApi
 @inject UiState Ui
 @inject NavigationManager Nav
 
@@ -61,9 +63,10 @@
             <div class="rc-pick__links">
                 <a class="po-chip" href="/skills">Train skills</a>
                 <a class="po-chip" href="/library">Library</a>
-                @if (IsIdle && SelectedSkill is { State: "ready", Interface: "unite" } sk)
+                @if (IsIdle && SelectedSkill is { State: "ready", Kind: "world", Portable: true } sk)
                 {
-                    @* publish this brain to the UNITE store (PoPunkouterSoftware, R44) for the other apps *@
+                    @* publish this brain to the UNITE store (PoPunkouterSoftware, R44) for the other apps: portable world
+                       behaviours only (docs/prd.md rule 4b) *@
                     <RadzenButton class="po-plain po-chip" Disabled="@sk.Shared" Click="() => ShareAsync(sk.Id)"
                                   title="@(sk.Shared ? "Already in the UNITE brain store" : "Publish this brain to the UNITE brain store so other UNITE apps can use it")">
                         @(sk.Shared ? "In UNITE store ✓" : "Share to UNITE")
@@ -71,7 +74,7 @@
                 }
             </div>
         </div>
-        <div class="po-muted">@PlainDesc @(_online ? string.Empty : "· The behaviour service is not answering: start python -m robotcontrol.behaviours.service")</div>
+        <div class="po-muted">@if (SelectedSkill is { } kindOf) { <KindPill Kind="@kindOf.Kind" Portable="kindOf.Portable" /> } @PlainDesc @(_online ? string.Empty : "· The behaviour service is not answering: start python -m robotcontrol.behaviours.service")</div>
     </section>
 
     <div class="rc-grid">
@@ -153,6 +156,11 @@
                 </div>
                 <span class="rc-state rc-state--@StateClass(real)">@StateText(real)</span>
             </div>
+            @if (real)
+            {
+                @* the red STOP: top of the real column, always enabled, in every state (docs/prd.md B1) *@
+                <EstopButton />
+            }
             @if (!real && Ui.Advanced)
             {
                 <div class="mc-engine">
@@ -184,6 +192,7 @@
                     @Row("Motor temperatures", Real?.MaxTempC is int t ? $"hottest {t} °C{(Real.HotJoint is { Length: > 0 } hj ? $" ({Pretty(hj)})" : string.Empty)}" : "not read yet", Real?.MaxTempC is int tt ? (tt < 55 ? "ok" : "bad") : "pending")
                     @Row("Battery", Real?.BusV is double v ? $"{v:0.0} V" : "not read yet", Real?.BusV is null ? "pending" : "ok")
                     @Row("Body tilt (IMU)", Imu(Real), Real?.ImuRpyDeg is null ? "pending" : "ok")
+                    @Row("Diagnostics today", DiagText, _diagToday is { } dt ? (dt.Overall == "warn" ? "pending" : "ok") : "bad")
                 }
                 else
                 {
@@ -205,6 +214,11 @@
                 else
                 {
                     @Na("Read pose (no motor power)", "Always live on the virtual robot: nothing to read.")
+                }
+                @* 1b read-only diagnostics: saved, and powered runs stay locked until one passed today (docs/prd.md C1, C2) *@
+                @if (real)
+                {
+                    @Act("Run diagnostics (no motor power)", DiagWhy, IsIdle && RealConnected && !_diagBusy, "po-btn--teal", RunDiagnosticsAsync, _diagBusy)
                 }
                 @* 2 live view *@
                 @if (real)
@@ -260,11 +274,14 @@
                                   Click="() => MoveAsync(real)">@(IsJob(real ? "move_real" : "move_virtual") ? "Moving…" : "Move joint")</RadzenButton>
                     <span class="rc-act__why">@(real ? "Powers only this joint; asks to confirm; needs pre-flight." : "Moves the joint in simulation.")</span>
                 </div>
-                @* 7 stop *@
-                <div class="rc-act">
-                    <RadzenButton class="po-plain po-btn po-btn--danger rc-act__btn" Disabled="@(!busyHere)" Click="() => StopAsync(real)">■ Stop</RadzenButton>
-                    <span class="rc-act__why">@(real ? "Stops what this app runs on the R1. Emergency stop on the remote: L2 + B, hold 5 s." : "Stops what plays on the virtual robot.")</span>
-                </div>
+                @* 7 stop: the virtual robot's ordinary Stop; the real R1 has the red STOP at the top of its column *@
+                @if (!real)
+                {
+                    <div class="rc-act">
+                        <RadzenButton class="po-plain po-btn po-btn--danger rc-act__btn" Disabled="@(!busyHere)" Click="() => StopAsync(false)">■ Stop</RadzenButton>
+                        <span class="rc-act__why">Stops what plays on the virtual robot.</span>
+                    </div>
+                }
                 @if (!IsIdle && !busyHere && _online)
                 {
                     <div class="rc-act__why warn">Waiting: the @(real ? "virtual robot" : "real R1") is busy (@_status?.Job). One action runs at a time.</div>
@@ -446,6 +463,7 @@
         await Ui.InitAsync();
         _behaviour = QueryBehaviour is { Length: > 0 } qb ? qb : Ui.LastSkill;
         _amp = QueryAmp is double a && a is >= 1 and <= 30 ? a : Ui.LastSize;
+        await LoadDiagnosticsAsync();
         if (QueryJoint is { Length: > 0 } qj)
         {
             var j = qj.EndsWith("_joint", StringComparison.Ordinal) ? qj : qj + "_joint";
@@ -540,6 +558,61 @@
         await Ui.SetSkillAsync(_behaviour, _amp);
         var res = await Api.PreviewAsync(new PreviewRequest(_behaviour, _amp, 0.2, 20.0, Ui.PreviewTarget, SessionVersion));
         await Report(false, res, $"Playing {Info?.Label} in simulation. Nothing physical moves.");
+    }
+
+    // ------------------------------------------------------------------ diagnostics (docs/prd.md C1, C2)
+    private DiagnosticsReportDto? _diagToday;
+    private DiagnosticsReportDto? _diagLast;
+    private bool _diagBusy;
+
+    private string DiagText => _diagToday is { } t
+        ? $"passed at {DateTimeOffset.FromUnixTimeMilliseconds((long)(t.At * 1000)).ToLocalTime():HH:mm}{(t.Overall == "warn" ? " (with warnings)" : string.Empty)}"
+        : _diagLast is { Passed: false } l ? $"last run failed: {string.Join(", ", l.Rows.Where(r => r.Status == "fail").Select(r => r.Label))}"
+        : "not run today: powered runs stay locked";
+
+    private string DiagWhy => _diagLast is { } l
+        ? string.Join(" · ", l.Rows.Select(r => $"{(r.Status == "pass" ? "✓" : r.Status == "warn" ? "!" : "✕")} {r.Label}"))
+        : "Reads the robot, then checks connection, temperatures, battery, joint ranges and IMU. No motor power.";
+
+    private async Task LoadDiagnosticsAsync()
+    {
+        var (h, _) = await ConsoleApi.DiagnosticsAsync(1);
+        if (h is not null)
+        {
+            _diagToday = h.Today;
+            _diagLast = h.Runs.FirstOrDefault();
+        }
+    }
+
+    private async Task RunDiagnosticsAsync()
+    {
+        _diagBusy = true;
+        try
+        {
+            // fresh readings first (read-only snapshot), then judge them
+            var snap = await Api.SnapshotAsync(practice: false);
+            if (!snap.Ok)
+            {
+                await Report(true, snap, string.Empty);
+                return;
+            }
+            for (var i = 0; i < 40 && !IsIdle; i++)
+            {
+                await Task.Delay(250);
+                await PollOnceAsync();
+            }
+            var (rep, err) = await ConsoleApi.RunDiagnosticsAsync();
+            _diagLast = rep ?? _diagLast;
+            await LoadDiagnosticsAsync();
+            _toastReal = true;
+            _toast = rep is null ? $"Diagnostics did not run: {err}"
+                : rep.Passed ? (rep.Overall == "warn" ? "Diagnostics passed with warnings." : "Diagnostics passed.")
+                : "Diagnostics failed: " + string.Join("; ", rep.Rows.Where(r => r.Status == "fail").Select(r => $"{r.Label}: {r.Detail}"));
+        }
+        finally
+        {
+            _diagBusy = false;
+        }
     }
 
     private async Task ReadRealAsync() =>

@@ -21,6 +21,8 @@ Endpoints (JSON):
                                train + export + validate on this PC (job "train", "@progress k/n"); never the robot
   GET  /skills/detail?id=<skill>&version=<n>   training curve (train_log.csv) + the full validation report
   POST /skills/activate {"behaviour", "version"}   make a stored version that passed the gate the active one
+  POST /skills/verify {"behaviour", "version", "note"?}   gate 3: the owner marks a session stand-proven (docs/prd.md E2)
+  POST /skills/reject {"behaviour", "version", "note"}    the owner rejects it at gate 3: back to "virtual passed"
   POST /skills/push {"behaviour"}  copy the active version to the robot (job "push"); moves nothing
   POST /skills/share {"behaviour"} publish the active UNITE version to the UNITE brain store (job "share", R44)
   POST /lab/play {"behaviour", "size"}   ask the Unreal scenario lab to play a skill (simulation only)
@@ -66,7 +68,7 @@ import yaml
 from .. import LOGS_DIR, PROJECT_ROOT
 from ..configs.joint_map import JointMap
 from ..configs.sim_calibration import SimCalibration
-from . import head_skills, skill_versions
+from . import head_skills, promotion, skill_versions
 from . import mirror as _mirror_mod
 from .console import Console
 from .mirror import ROBOT, ROBOT_DIR, UnrealMirror, robot_stream
@@ -179,7 +181,7 @@ def trained_why_not(behaviour: str) -> Optional[str]:
 
 # one training session (stored version) as the Library lists it
 SESSION_FIELDS = ("version", "active", "passed", "trained_at", "track_err_deg", "iters", "num_envs", "steps",
-                  "sim_hours", "train_time_s", "device", "onnx_bytes")  # fmt: skip
+                  "sim_hours", "train_time_s", "device", "onnx_bytes", "kind", "portable")  # fmt: skip
 
 
 def robot_copies() -> dict:
@@ -217,12 +219,21 @@ def skills_report() -> list:
                 "nominal_err_deg": (m.get("nominal") or {}).get("mean_err_deg"),
                 "randomised_err_deg": (m.get("randomised") or {}).get("mean_err_deg"),
                 "version": skill_versions.active_version(sid),
-                "versions": [{k: v[k] for k in SESSION_FIELDS} for v in versions],
+                # each session with its promotion gates (docs/prd.md E2): stage, physical run, verification
+                "versions": [
+                    {
+                        **{k: v[k] for k in SESSION_FIELDS},
+                        **promotion.summary(v["passed"], promotion.record_of(sid, v["sha256"])),
+                    }
+                    for v in versions
+                ],  # fmt: skip
                 "robot": robot,
                 # UNITE: can Train make a UNITE brain for it, and is the brain that runs now a UNITE one
                 "trainable": not head_skills.unite_why_not(sid),
                 "train_why_not": head_skills.unite_why_not(sid),
                 "interface": head_skills.brain_interface(st.get("dir")),
+                # docs/prd.md: stand (never leaves the stand) / world (may, once stand-proven) / legacy; + portable
+                **head_skills.brain_kind(st.get("dir")),
                 # the active version is in the UNITE brain store (brains.json lists its sha256)
                 "shared": bool(active) and active.get("sha256") in shared,
             }
@@ -463,6 +474,8 @@ class Service:
             if p.get("_practice")
             else ("virtual" if job in ("preview", "move_virtual") else "pc" if job == "train" else "real")
         )
+        stand_run = job == "run" and who == "real" and p.get("behaviour") in head_skills.SKILLS
+        samples: list = []  # (target_deg, measured_deg) of the primary joint: evidence for the physical gate
         for line in proc.stdout:
             pu = PUSHED_RE.match(line)
             if pu:
@@ -486,6 +499,8 @@ class Service:
             tm = parse_telemetry(line)
             if tm is not None:
                 self.update_telemetry(who, tm, source=job)
+                if stand_run:
+                    samples.append((tm.get("target_deg"), tm.get("actual_deg")))
                 if who == "practice":
                     self.mirror_samples += 1
                 continue  # 5 Hz telemetry: panel only, keep the log readable
@@ -522,6 +537,8 @@ class Service:
             self.job, self.proc = None, None
             self.progress = None
         self.console.on_job_done(job, ok, "" if ok else (reason or f"exit code {code}"), bool(p.get("_practice")))
+        if stand_run:
+            self._record_stand_run(p["behaviour"], samples, ok, reason or ("" if ok else f"exit code {code}"))
         if job in ("check", "move_real") and ok and not p.get("_practice"):
             self._sync_unreal_to_real()
         if job == "run":
@@ -936,6 +953,55 @@ class Service:
             self._skills_at = 0.0
         return {"ok": True}
 
+    def _record_stand_run(self, skill_id: str, samples: list, ok: bool, reason: str) -> None:
+        """Gate 2 (docs/prd.md E2): judge a powered stand run against the exact file the robot ran (its copy record)."""
+        copy = robot_copies().get(skill_id)
+        if not copy or not copy.get("sha256"):
+            self.log(f"{skill_id}: no record of which version the robot has, so the real-robot gate was not recorded")
+            return
+        res = promotion.physical_result(samples, ok, reason)
+        promotion.record_physical(skill_id, copy.get("version"), copy["sha256"], res)
+        self.log(
+            f"{skill_id} v{copy.get('version')}: real-robot gate "
+            + ("PASSED" if res["passed"] else f"not passed ({res['reason']})")
+            + (f", mean error {res['mean_err_deg']} deg" if res["mean_err_deg"] is not None else "")
+        )
+        self._skills_at = 0.0
+
+    def _gate_target(self, body: dict) -> tuple:
+        """(skill id, version summary) for verify / reject; raises ValueError with a reason for the operator."""
+        sid = str(body.get("behaviour") or "")
+        if sid not in head_skills.SKILLS:
+            raise ValueError(f"{sid!r} is not a trained skill")
+        try:
+            version = int(body.get("version"))
+        except (TypeError, ValueError):
+            raise ValueError("version must be a number") from None
+        v = next((v for v in skill_versions.list_versions(sid) if v["version"] == version), None)
+        if v is None or not v.get("sha256"):
+            raise ValueError(f"{head_skills.SKILLS[sid].label} has no version {version}")
+        return sid, v
+
+    def verify_skill(self, body: dict) -> dict:
+        try:
+            sid, v = self._gate_target(body)
+            promotion.verify(sid, v["sha256"], v["passed"], body.get("note") or "")
+        except ValueError as e:
+            return {"ok": False, "error": str(e), "_code": 400}
+        self.log(f"{sid} v{v['version']}: marked stand-proven by the owner")
+        self._skills_at = 0.0
+        return {"ok": True, "stage": "stand_proven"}
+
+    def reject_skill(self, body: dict) -> dict:
+        try:
+            sid, v = self._gate_target(body)
+            promotion.reject(sid, v["sha256"], v["passed"], body.get("note") or "")
+        except ValueError as e:
+            return {"ok": False, "error": str(e), "_code": 400}
+        self.log(f"{sid} v{v['version']}: rejected by the owner ({body.get('note')})")
+        self._skills_at = 0.0
+        return {"ok": True, "stage": "virtual_passed"}
+
     def _record_robot_copy(self, skill_id: str, version: int, sha: str) -> None:
         copies = robot_copies()
         copies[skill_id] = {"version": version, "sha256": sha, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -948,6 +1014,9 @@ class Service:
         with self.lock:
             if self.job:
                 return {"ok": False, "error": f"{self.job} is running", "_code": 409}
+            why = self._replaces_proven(sid, body)
+            if why:  # owner decision 2026-11-30: replacing a stand-proven version needs an explicit confirm
+                return {"ok": False, "error": why, "needs_confirm": "replace_proven", "_code": 409}
             try:
                 info = skill_versions.activate(sid, int(body.get("version", 0)))
             except ValueError as e:
@@ -956,6 +1025,30 @@ class Service:
             self.previewed = None  # the policy changed: the next robot run needs a fresh virtual preview
             self.log(f"{sid}: v{info['version']} is now the active version")
         return {"ok": True, "version": info["version"]}
+
+    @staticmethod
+    def _replaces_proven(skill_id: str, body: dict) -> str:
+        """Why activating this version needs confirming ("" when it does not): it would replace a stand-proven active
+        version with one that is not stand-proven (docs/prd.md 4.2). Confirmed with {"replace_proven": true}."""
+        if body.get("replace_proven") is True or skill_id not in head_skills.SKILLS:
+            return ""
+        try:
+            version = int(body.get("version", 0))
+        except (TypeError, ValueError):
+            return ""  # skill_versions.activate reports the bad version
+
+        def proven(v: dict) -> bool:
+            return promotion.stage(v["passed"], promotion.record_of(skill_id, v.get("sha256"))) == "stand_proven"
+
+        versions = skill_versions.list_versions(skill_id)
+        active = next((v for v in versions if v["active"]), None)
+        target = next((v for v in versions if v["version"] == version), None)
+        if not active or not target or active is target or not proven(active) or proven(target):
+            return ""
+        return (
+            f"v{active['version']} is stand-proven and v{version} is not yet. Making v{version} active means the real "
+            f"robot runs it on its next stand test; v{active['version']} stays in the history and you can switch back."
+        )
 
     def push_skill(self, body: dict) -> dict:
         sid = str(body.get("behaviour") or "")
@@ -989,6 +1082,18 @@ class Service:
                 "the shared store. Train it again to make a UNITE brain.",
                 "_code": 400,
             }
+        bk = head_skills.brain_kind(folder)
+        if bk["kind"] != "world" or not bk["portable"]:  # docs/prd.md rule 4b: only portable world behaviours travel
+            return {
+                "ok": False,
+                "error": f"{head_skills.SKILLS[sid].label}'s active brain is a "
+                + ("stand behaviour: it stays on the stand and is never offered to other apps."
+                   if bk["kind"] == "stand"
+                   else "world behaviour that is not portable yet (it has not passed every real-world condition "
+                   "check), so other UNITE apps cannot use it.")
+                + " Train a world behaviour that earns 'portable' to share it.",
+                "_code": 400,
+            }  # fmt: skip
         if not UNITE_BRAINS_TOOL.is_file():
             return {"ok": False, "error": f"UNITE is not on this PC ({UNITE_BRAINS_TOOL} is missing)", "_code": 400}
         dep = head_skills._load_yaml(folder / "deploy.yaml")
@@ -1213,20 +1318,22 @@ class Service:
                 proc.stdin.flush()
             except Exception:
                 pass
-            subprocess.run(
-                [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    "ConnectTimeout=5",
-                    ROBOT,
-                    "pkill -INT -f robotcontrol.behaviours.",
-                ],
-                timeout=15,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            # Second path: SIGINT every runner on the robot. pkill exits 0 (signalled) or 1 (none left: already
+            # stopped), both answers from the robot; ssh exits 255 when it could not reach it. A timeout or an
+            # unreachable robot must not raise here: the caller reports "unconfirmed" and points at the remote.
+            try:
+                r = subprocess.run(
+                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ROBOT,
+                     "pkill -INT -f robotcontrol.behaviours."],
+                    timeout=15,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )  # fmt: skip
+                robot = "confirmed" if r.returncode in (0, 1) else "unconfirmed"
+            except (subprocess.TimeoutExpired, OSError):
+                robot = "unconfirmed"
+            self.log(f"STOP on the robot: {robot}")
+            return {"ok": True, "robot": robot}
         elif job == "check" and not getattr(self, "_job_is_practice", False):
             proc.terminate()
         elif os.name == "nt":
@@ -1365,6 +1472,10 @@ def make_handler(svc: Service):
                     return self._reply(svc.train_skill(body))
                 if self.path == "/skills/activate":
                     return self._reply(svc.activate_skill(body))
+                if self.path == "/skills/verify":
+                    return self._reply(svc.verify_skill(body))
+                if self.path == "/skills/reject":
+                    return self._reply(svc.reject_skill(body))
                 if self.path == "/skills/push":
                     return self._reply(svc.push_skill(body))
                 if self.path == "/skills/share":
