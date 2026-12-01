@@ -14,8 +14,8 @@
 
 <SectionTabs Group="lab" />
 
-<div class="ops-grid">
-    <section class="po-card ops-span2">
+<div class="ops-grid ops-grid--motions">
+    <section class="po-card mo-hero ops-span2">
         <div class="sec-hdr">
             <h1 class="dash-h1">MOTIONS &amp; POSES</h1>
             <span class="po-pill po-pill--blue">VIRTUAL ROBOT ONLY · NOTHING PHYSICAL MOVES</span>
@@ -47,7 +47,7 @@
         </div>
     </section>
 
-    <section class="po-card ops-span2">
+    <section class="po-card mo-lib ops-span2">
         <div class="sec-hdr">
             <h2 class="tel-title">MOTION LIBRARY</h2>
             <div class="row-actions">
@@ -89,7 +89,7 @@
         </div>
     </section>
 
-    <section class="po-card ops-span2">
+    <section class="po-card mo-poses ops-span2">
         <h2 class="tel-title">QUICK POSES</h2>
         <p class="po-muted">One click moves the virtual robot smoothly to the pose. You can also ask: "go to the arms out pose".</p>
         <div class="pose-grid">
@@ -102,7 +102,7 @@
 
     @if (Ui.Advanced)
     {
-    <section class="po-card">
+    <section class="po-card mo-modes">
         <h2 class="tel-title">MODES <span class="po-pill">ADVANCED</span></h2>
         <p class="po-muted">Damp: ticked joints can be moved by hand (velocity damping only). Hold: ticked joints keep their angle. Zero torque: nothing powered. Only the joints you tick get stiffness.</p>
         <div class="ctrl-row ops-row">
@@ -138,7 +138,7 @@
         }
     </section>
 
-    <section class="po-card">
+    <section class="po-card mo-limits">
         <h2 class="tel-title">SESSION LIMITS <span class="po-pill">ADVANCED</span></h2>
         <p class="po-muted">Caps for this service session. They can only make things gentler than the built-in limits.</p>
         @if (_limits?.Specs is { } specs && _limitEdit.Count > 0)
@@ -166,7 +166,7 @@
 
     @if (_clip is not null)
     {
-        <section class="po-card ops-span2">
+        <section class="po-card mo-editor ops-span2">
             <div class="sec-hdr">
                 <h2 class="tel-title">TIMELINE EDITOR</h2>
                 @if (_validation is { } v)

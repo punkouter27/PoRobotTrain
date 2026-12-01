@@ -1,16 +1,17 @@
 /* PoRobotTrain showcase: page chrome drawn once by the page (44px top bar, 20px footer strip). */
 :root {
-  --bg: #0b0f17;
-  --surface: #121826;
-  --surface-2: #1a2235;
-  --line: #263049;
-  --text: #e6e9f2;
-  --muted: #9aa3b5;
-  --accent: #6366f1;
-  --accent-text: #a5b4fc;
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --bad: #f87171;
+  /* from brand.css (copied from the console's wwwroot/brand by web/build.py): one palette for both sites */
+  --bg: var(--brand-bg);
+  --surface: var(--brand-surface);
+  --surface-2: var(--brand-card);
+  --line: var(--brand-line);
+  --text: var(--brand-text);
+  --muted: var(--brand-muted);
+  --accent: var(--brand-mark);
+  --accent-text: var(--brand-accent-text);
+  --ok: var(--brand-ok);
+  --warn: var(--brand-warn);
+  --bad: var(--brand-bad);
   --bar: 44px;
   --foot: 20px;
   color-scheme: dark;
@@ -18,7 +19,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
-  font: 16px/1.55 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.55 var(--brand-font);
   min-height: 100vh;
   display: flex;
   flex-direction: column;

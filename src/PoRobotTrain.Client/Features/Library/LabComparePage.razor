@@ -21,7 +21,7 @@
             @foreach (var (id, label) in Tools)
             {
                 <RadzenButton class="@($"po-plain po-chip {(_tool == id ? "active" : string.Empty)}")"
-                              role="tab" aria-selected="@(_tool == id)"
+                              role="tab" aria-selected="@((_tool == id) ? "true" : "false")"
                               Click="() => _tool = id">@label</RadzenButton>
             }
         </div>

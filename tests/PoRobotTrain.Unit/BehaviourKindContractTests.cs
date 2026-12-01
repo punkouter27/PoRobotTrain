@@ -50,14 +50,29 @@ public sealed class BehaviourKindContractTests
         Assert.Equal("jitter", v.Rejected!.Note);
     }
 
-    [Theory]
-    [InlineData("", false)]
-    [InlineData("ok", false)]
-    [InlineData("   ab  ", false)]
-    [InlineData("head jitters", true)]
-    public void RejectNeedsAReason(string note, bool valid) =>
-        Assert.Equal(valid, new PoRobotTrain.Shared.Validation.RejectSkillRequestValidator()
-            .Validate(new RejectSkillRequest("hold_centre", 5, note)).IsValid);
+    [Fact]
+    public void RejectNeedsAReason()
+    {
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (string note, bool valid)[] cases =
+        [
+            ("", false),
+            ("ok", false),
+            ("   ab  ", false),
+            ("head jitters", true),
+        ];
+        foreach (var (note, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new PoRobotTrain.Shared.Validation.RejectSkillRequestValidator().Validate(new RejectSkillRequest("hold_centre", 5, note)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({note}, {valid}): {e.Message}");
+            }
+        }
+    }
 
     [Fact]
     public void VerifyNoteIsOptionalButBounded()

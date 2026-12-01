@@ -104,10 +104,10 @@
                     <span class="rb-legend"><span class="rb-icon rb-icon--warn">!</span>warning</span>
                     <span class="rb-legend"><span class="rb-icon rb-icon--fail">✕</span>fail</span>
                     <span class="rb-legend"><span class="rb-nominal-key"></span>nominal</span>
-                    <RadzenButton class="@($"po-plain po-chip {(_cells ? "active" : string.Empty)}")" aria-pressed="@_cells" Click="() => _cells = !_cells">@(_cells ? "Hide cells" : "Show cells")</RadzenButton>
+                    <RadzenButton class="@($"po-plain po-chip {(_cells ? "active" : string.Empty)}")" aria-pressed="@(_cells ? "true" : "false")" Click="() => _cells = !_cells">@(_cells ? "Hide cells" : "Show cells")</RadzenButton>
                     @if (_cells)
                     {
-                        <RadzenButton class="@($"po-plain po-chip {(_table ? "active" : string.Empty)}")" aria-pressed="@_table" Click="() => _table = !_table">Table view</RadzenButton>
+                        <RadzenButton class="@($"po-plain po-chip {(_table ? "active" : string.Empty)}")" aria-pressed="@(_table ? "true" : "false")" Click="() => _table = !_table">Table view</RadzenButton>
                     }
                 </div>
             </div>
@@ -186,7 +186,7 @@
             <section class="po-card">
                 <div class="sec-hdr">
                     <h2 class="tel-title">@ix.X.Label.ToUpperInvariant() × @ix.Y.Label.ToUpperInvariant()</h2>
-                    <RadzenButton class="@($"po-plain po-chip {(_matrix ? "active" : string.Empty)}")" aria-pressed="@_matrix" Click="() => _matrix = !_matrix">@(_matrix ? "Hide matrix" : $"Show matrix ({ixCells} cells)")</RadzenButton>
+                    <RadzenButton class="@($"po-plain po-chip {(_matrix ? "active" : string.Empty)}")" aria-pressed="@(_matrix ? "true" : "false")" Click="() => _matrix = !_matrix">@(_matrix ? "Hide matrix" : $"Show matrix ({ixCells} cells)")</RadzenButton>
                 </div>
                 <p class="po-muted">Both factors at once: columns are @ix.X.Label.ToLowerInvariant() (@ix.X.Unit), rows are @ix.Y.Label.ToLowerInvariant() (@ix.Y.Unit). @ixFails of @ixCells cells fail.</p>
                 @if (_matrix)

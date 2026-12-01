@@ -420,15 +420,12 @@ def run_probes(probes: list[tuple[str, str, bool, Callable[[], tuple[bool, str]]
 
 
 class Preflight:
-    """Pre-flight checklist gating real-robot runs: automatic checks + operator ticks (valid 30 min)."""
+    """Pre-flight gate for real-robot runs: the automatic checks (robot reachable, fresh state, temperatures,
+    diagnostics today, no critical events, the selected brain validated). Operator ticks are supported but none are
+    defined: the owner removed the manual checklist (stand, e-stop tested, area clear, head forward, battery) on
+    2026-12-01, so a real run is gated by the automatic checks, the no-power check and the confirmation only."""
 
-    MANUAL = (
-        ("on_stand", "Robot hangs on its stand, feet clear of the floor"),
-        ("estop_tested", "Remote in hand; L2+B emergency stop tested this session"),
-        ("area_clear", "Nobody within arm's reach of the robot"),
-        ("head_forward", "Head faces forward, arms hang at the sides"),
-        ("battery_checked", "Battery charged (check the Power panel)"),
-    )
+    MANUAL: tuple = ()
 
     def __init__(self, auto_checks: Callable[[], list[dict]]):
         self.auto_checks = auto_checks
@@ -437,7 +434,7 @@ class Preflight:
 
     def tick(self, item: str, checked: bool) -> dict:
         if item not in dict(self.MANUAL):
-            raise ValueError(f"unknown checklist item {item!r}")
+            raise ValueError(f"unknown checklist item {item!r}: the pre-flight gate has no manual items")
         with self._lock:
             if checked:
                 self.ticks[item] = time.time()
@@ -476,4 +473,4 @@ class Preflight:
         st = self.state()
         if st["complete"]:
             return None
-        return f"complete the pre-flight checklist ({len(st['missing'])} item(s) open)"
+        return f"pre-flight checks not passing: {'; '.join(st['missing'][:3])}"

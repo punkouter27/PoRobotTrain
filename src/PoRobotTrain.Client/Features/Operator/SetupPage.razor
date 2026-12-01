@@ -5,16 +5,17 @@
 @inject UiState Ui
 @implements IDisposable
 
-@* Setup (docs/service_api.md section 6): pre-flight checklist (#18), joint zero-offset calibration wizard (#15),
-   network and connection profiles (#17). The checklist only adds a gate in front of real-robot runs. Calibration
+@* Setup (docs/service_api.md section 6): joint zero-offset calibration wizard (#15),
+   network and connection profiles (#17). Calibration
    reads angles with 0 % motor power and stores offsets for review; it never applies them to a controller. *@
 <PageTitle>Setup &amp; Calibration — PoRobotTrain</PageTitle>
 
 <SectionTabs Group="system" />
 
 <div class="ops-grid">
-    <section class="po-card">
-        <PreflightChecklist HeadingAsH1="true" />
+    <section class="po-card ops-span2">
+        <h1 class="dash-h1">SETUP &amp; CALIBRATION</h1>
+        <p class="po-muted">Connection profiles and joint calibration. Pre-flight checks are automatic: Operate shows them before anything runs on the real R1.</p>
     </section>
 
     @if (!Ui.Advanced)

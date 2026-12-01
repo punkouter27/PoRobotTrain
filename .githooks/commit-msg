@@ -1,0 +1,8 @@
+#!/bin/sh
+# Reject commit messages with no words (".", "...", blank): they make `git log` and `gh run list` unreadable.
+# Enabled per clone with: git config core.hooksPath .githooks
+first=$(grep -v '^#' "$1" | sed '/^[[:space:]]*$/d' | head -n 1)
+if [ -z "$(printf '%s' "$first" | tr -d '.[:space:]')" ]; then
+  echo "commit-msg: say what changed (the first line has no words: '$first')." >&2
+  exit 1
+fi

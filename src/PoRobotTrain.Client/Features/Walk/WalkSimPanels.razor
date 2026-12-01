@@ -7,7 +7,7 @@
     <section class="walk-panel" aria-label="Physics, top-down">
         <div class="sec-hdr">
             <b>Physics (top-down)</b>
-            <RadzenButton class="@($"po-plain po-chip {(_overlay ? "active" : string.Empty)}")" aria-pressed="@_overlay" title="Draw the centre of mass, capture point, support polygon and contact forces on the 3D view" Click="ToggleOverlayAsync">Show on 3D view</RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_overlay ? "active" : string.Empty)}")" aria-pressed="@(_overlay ? "true" : "false")" title="Draw the centre of mass, capture point, support polygon and contact forces on the 3D view" Click="ToggleOverlayAsync">Show on 3D view</RadzenButton>
         </div>
         @if (Physics is null)
         {

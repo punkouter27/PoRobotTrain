@@ -29,27 +29,55 @@ public sealed class SimFeatureTests
         }
     }
 
-    [Theory]
-    [InlineData("ball", 1, 0, true)]
-    [InlineData("box", 8, 90, true)]
-    [InlineData("ball", 0.5, 0, false)]
-    [InlineData("ball", 8.5, 0, false)]
-    [InlineData("anvil", 4, 0, false)]
-    public void ThrowSpeedIsOneToEight(string kind, double speed, double fromDeg, bool valid)
+    [Fact]
+    public void ThrowSpeedIsOneToEight()
     {
-        Assert.Equal(valid, new WalkThrowRequestValidator().Validate(new WalkThrowRequest(kind, speed, fromDeg)).IsValid);
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (string kind, double speed, double fromDeg, bool valid)[] cases =
+        [
+            ("ball", 1, 0, true),
+            ("box", 8, 90, true),
+            ("ball", 0.5, 0, false),
+            ("ball", 8.5, 0, false),
+            ("anvil", 4, 0, false),
+        ];
+        foreach (var (kind, speed, fromDeg, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new WalkThrowRequestValidator().Validate(new WalkThrowRequest(kind, speed, fromDeg)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({kind}, {speed}, {fromDeg}, {valid}): {e.Message}");
+            }
+        }
     }
 
-    [Theory]
-    [InlineData(1.0, 0.1, true)]
-    [InlineData(10.0, 1.0, true)]
-    [InlineData(0.5, 0.25, false)]
-    [InlineData(11.0, 0.25, false)]
-    [InlineData(3.0, 0.05, false)]
-    [InlineData(3.0, 1.5, false)]
-    public void ReplayLengthAndSpeedAreBounded(double seconds, double speed, bool valid)
+    [Fact]
+    public void ReplayLengthAndSpeedAreBounded()
     {
-        Assert.Equal(valid, new WalkReplayRequestValidator().Validate(new WalkReplayRequest(seconds, speed)).IsValid);
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (double seconds, double speed, bool valid)[] cases =
+        [
+            (1.0, 0.1, true),
+            (10.0, 1.0, true),
+            (0.5, 0.25, false),
+            (11.0, 0.25, false),
+            (3.0, 0.05, false),
+            (3.0, 1.5, false),
+        ];
+        foreach (var (seconds, speed, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new WalkReplayRequestValidator().Validate(new WalkReplayRequest(seconds, speed)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({seconds}, {speed}, {valid}): {e.Message}");
+            }
+        }
     }
 
     [Fact]
@@ -59,27 +87,55 @@ public sealed class SimFeatureTests
         Assert.True(new WalkReplayRequestValidator().Validate(new WalkReplayRequest(AutoOnFall: false)).IsValid);
     }
 
-    [Theory]
-    [InlineData(0.0, true)]
-    [InlineData(1.0, true)]
-    [InlineData(-0.1, false)]
-    [InlineData(1.1, false)]
-    public void FilterAlphaIsZeroToOne(double alpha, bool valid)
+    [Fact]
+    public void FilterAlphaIsZeroToOne()
     {
-        Assert.Equal(valid, new WalkFilterRequestValidator().Validate(new WalkFilterRequest(alpha)).IsValid);
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (double alpha, bool valid)[] cases =
+        [
+            (0.0, true),
+            (1.0, true),
+            (-0.1, false),
+            (1.1, false),
+        ];
+        foreach (var (alpha, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new WalkFilterRequestValidator().Validate(new WalkFilterRequest(alpha)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({alpha}, {valid}): {e.Message}");
+            }
+        }
     }
 
-    [Theory]
-    [InlineData("procedural", "free_hold", 0L, 0.0, true)]
-    [InlineData("procedural", "policy", 123456L, 1.0, true)]
-    [InlineData("procedural", "hold", -1L, 0.5, false)]
-    [InlineData("procedural", "hold", 1L, 1.5, false)]
-    [InlineData("procedural", "hold", 1L, -0.1, false)]
-    [InlineData("moon", "hold", 1L, 0.5, false)]
-    [InlineData("flat", "dance", 1L, 0.5, false)]
-    public void WalkStartChecksCourseModeSeedAndDifficulty(string course, string mode, long seed, double difficulty, bool valid)
+    [Fact]
+    public void WalkStartChecksCourseModeSeedAndDifficulty()
     {
-        Assert.Equal(valid, new WalkStartRequestValidator().Validate(new WalkStartRequest(course, mode, seed, difficulty)).IsValid);
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (string course, string mode, long seed, double difficulty, bool valid)[] cases =
+        [
+            ("procedural", "free_hold", 0L, 0.0, true),
+            ("procedural", "policy", 123456L, 1.0, true),
+            ("procedural", "hold", -1L, 0.5, false),
+            ("procedural", "hold", 1L, 1.5, false),
+            ("procedural", "hold", 1L, -0.1, false),
+            ("moon", "hold", 1L, 0.5, false),
+            ("flat", "dance", 1L, 0.5, false),
+        ];
+        foreach (var (course, mode, seed, difficulty, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new WalkStartRequestValidator().Validate(new WalkStartRequest(course, mode, seed, difficulty)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({course}, {mode}, {seed}, {difficulty}, {valid}): {e.Message}");
+            }
+        }
     }
 
     [Fact]
@@ -88,27 +144,55 @@ public sealed class SimFeatureTests
         Assert.True(new WalkStartRequestValidator().Validate(new WalkStartRequest("loop", "policy")).IsValid);
     }
 
-    [Theory]
-    [InlineData("a.csv", "b.csv", 5, true)]
-    [InlineData("a.csv", "a.csv", 5, false)]
-    [InlineData("", "b.csv", 5, false)]
-    [InlineData("../a.csv", "b.csv", 5, false)]
-    [InlineData("a.csv", "b.csv", 0, false)]
-    public void GapNeedsTwoDifferentLogFileNames(string a, string b, double tol, bool valid)
+    [Fact]
+    public void GapNeedsTwoDifferentLogFileNames()
     {
-        Assert.Equal(valid, new GapRequestValidator().Validate(new GapRequest(a, b, tol)).IsValid);
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (string a, string b, double tol, bool valid)[] cases =
+        [
+            ("a.csv", "b.csv", 5, true),
+            ("a.csv", "a.csv", 5, false),
+            ("", "b.csv", 5, false),
+            ("../a.csv", "b.csv", 5, false),
+            ("a.csv", "b.csv", 0, false),
+        ];
+        foreach (var (a, b, tol, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new GapRequestValidator().Validate(new GapRequest(a, b, tol)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({a}, {b}, {tol}, {valid}): {e.Message}");
+            }
+        }
     }
 
-    [Theory]
-    [InlineData("look_at", null, 2, "lab_stress", true)]
-    [InlineData("look_at", 1, 2, "lab_calm", true)]
-    [InlineData("look_at", null, null, "lab_stress", false)]
-    [InlineData("look_at", 2, 2, "lab_stress", false)]
-    [InlineData("", 1, 2, "lab_stress", false)]
-    [InlineData("look_at", 1, 2, "", false)]
-    public void DuelNeedsSkillScenarioAndTwoVersions(string skill, int? a, int? b, string scenario, bool valid)
+    [Fact]
+    public void DuelNeedsSkillScenarioAndTwoVersions()
     {
-        Assert.Equal(valid, new DuelRequestValidator().Validate(new DuelRequest(skill, a, b, scenario)).IsValid);
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (string skill, int? a, int? b, string scenario, bool valid)[] cases =
+        [
+            ("look_at", null, 2, "lab_stress", true),
+            ("look_at", 1, 2, "lab_calm", true),
+            ("look_at", null, null, "lab_stress", false),
+            ("look_at", 2, 2, "lab_stress", false),
+            ("", 1, 2, "lab_stress", false),
+            ("look_at", 1, 2, "", false),
+        ];
+        foreach (var (skill, a, b, scenario, valid) in cases)
+        {
+            try
+            {
+                Assert.Equal(valid, new DuelRequestValidator().Validate(new DuelRequest(skill, a, b, scenario)).IsValid);
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({skill}, {a}, {b}, {scenario}, {valid}): {e.Message}");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ payloads
@@ -269,14 +353,28 @@ public sealed class SimFeatureTests
         Assert.Equal(["head_pitch_joint", "head_yaw_joint"], changed);
     }
 
-    [Theory]
-    [InlineData("cp_outside", "capture point left the feet")]
-    [InlineData("prop_hit", "hit by a thrown object")]
-    [InlineData(null, "unknown")]
-    [InlineData("new_cause", "new cause")]
-    public void FallCausesReadInPlainWords(string? cause, string text)
+    [Fact]
+    public void FallCausesReadInPlainWords()
     {
-        Assert.Equal(text, SimFeatureMath.FallCauseText(cause));
+        // table-driven (one test per rule keeps Unit under its cap as cases grow)
+        (string? cause, string text)[] cases =
+        [
+            ("cp_outside", "capture point left the feet"),
+            ("prop_hit", "hit by a thrown object"),
+            (null, "unknown"),
+            ("new_cause", "new cause"),
+        ];
+        foreach (var (cause, text) in cases)
+        {
+            try
+            {
+                Assert.Equal(text, SimFeatureMath.FallCauseText(cause));
+            }
+            catch (Xunit.Sdk.XunitException e)
+            {
+                throw new Xunit.Sdk.XunitException($"case ({cause}, {text}): {e.Message}");
+            }
+        }
     }
 
     [Fact]

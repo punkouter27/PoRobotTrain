@@ -12,7 +12,7 @@
    same status rows and the same action buttons in the same order, so a button's column says which robot it drives.
    Something that does not exist for one robot (motor temperature on the virtual robot, the no-power check, the
    pre-flight list) stays in place but greyed out. The real column keeps every gate the service enforces: played on the
-   virtual robot, a fresh no-power check, the pre-flight checklist and a confirmation; nothing here bypasses them.
+   virtual robot, a fresh no-power check, the automatic pre-flight checks and a confirmation; nothing here bypasses them.
    The old step routes (/step/1, 2, 4, 5) and /mission open this page.
    UI audit 2026-11-30: one stepper under the picker replaces the numbered headings, numbered buttons and a/b/c gates; the
    real column folds to STOP + "Look for the robot" while the R1 is not connected; joint jog is an Advanced tool. *@
@@ -75,25 +75,10 @@
             @foreach (var (id, label, done, now) in Steps)
             {
                 <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
-                    @if (id == "preflight")
-                    {
-                        <RadzenButton class="po-plain rc-steps__btn" Click="() => _preflightOpen = !_preflightOpen" aria-expanded="@_preflightOpen">
-                            <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
-                        </RadzenButton>
-                    }
-                    else
-                    {
-                        <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
-                    }
+                    <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
                 </li>
             }
         </ol>
-        @if (_preflightOpen)
-        {
-            <div class="rc-preflight-drawer" role="region" aria-label="Pre-flight checklist">
-                <PreflightChecklist OnChanged="PollOnceAsync" OnClose="() => _preflightOpen = false" />
-            </div>
-        }
     </section>
 
     <div class="rc-grid @(RealCompact ? "rc-grid--compact" : string.Empty)">
@@ -151,7 +136,6 @@
     private string _behaviour = "hold_centre";
     private double _amp = 10.0;
     private bool _ghost;
-    private bool _preflightOpen;
     private string? _confirm; // "run" | "move" (real robot only)
     private string? _toast;
     private bool _toastReal;
@@ -196,7 +180,6 @@
                 <p class="rc-compact__msg">Not connected. Look for it to read, check and play skills on the real R1. Reading never powers a motor.</p>
                 @Act("Look for the robot", "Reads all 26 joints, temperatures and battery. No motor power.", IsIdle, "po-btn--teal", ReadRealAsync, IsJob("snapshot"))
                 <div class="rc-compact__links">
-                    <RadzenButton class="po-plain po-chip" Click="() => _preflightOpen = !_preflightOpen">Pre-flight checklist @(PreflightOk ? "✓" : string.Empty)</RadzenButton>
                     <a class="rc-compact__link" href="/setup">Connection &amp; setup</a>
                 </div>
             }
@@ -251,10 +234,7 @@
                 {
                     <h2 class="rc-sec">PLAY ON THE REAL R1</h2>
                     <div class="rc-act">
-                        <RadzenButton class="po-plain po-btn rc-act__btn rc-act__link" Click="() => _preflightOpen = !_preflightOpen" aria-expanded="@_preflightOpen">
-                            @(PreflightOk ? "✓ Pre-flight checklist" : "Pre-flight checklist")
-                        </RadzenButton>
-                        <span class="rc-act__why @(PreflightOk ? "ok" : string.Empty)">@(PreflightOk ? "Complete (opens inline above)." : "Opens right here—no need to leave Operate.")</span>
+                        <span class="rc-act__why @(PreflightOk ? "ok" : "warn")">@(PreflightOk ? "✓ Pre-flight checks pass (automatic)." : $"Pre-flight checks: {PreflightReason}")</span>
                     </div>
                     @Act("Check (no motor power)", CheckMatched ? $"Checked {UiFormat.Age(_status?.CheckAgeS ?? 0)} (valid 5 min)." : "Play it on the virtual robot first, then this runs it read-only on the robot.", IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
                     @Act($"▶ Play {Info?.Label}{SizeText}", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, "po-btn--orange", AskRunAsync, IsJob("run"), big: true)
@@ -277,12 +257,12 @@
                                        Disabled="@(!IsIdle || (real && !RealConnected))" class="rc-move__deg" aria-label="Target degrees" />
                         <RadzenButton class="@($"po-plain po-btn {(real ? "po-btn--orange" : "po-btn--blue")}")" Disabled="@(!IsIdle || (real && !RealConnected))"
                                       Click="() => MoveAsync(real)">@(IsJob(real ? "move_real" : "move_virtual") ? "Moving…" : "Move joint")</RadzenButton>
-                        <span class="rc-act__why">@(real ? "Powers only this joint; asks to confirm; needs pre-flight." : "Moves the joint in simulation.")</span>
+                        <span class="rc-act__why">@(real ? "Powers only this joint; asks to confirm; needs the pre-flight checks to pass." : "Moves the joint in simulation.")</span>
                     </div>
                 }
                 @if (!IsIdle && !busyHere && _online)
                 {
-                    <div class="rc-act__why warn">Waiting: the @(real ? "virtual robot" : "real R1") is busy (@_status?.Job). One action runs at a time.</div>
+                    <div class="rc-act__why warn">Waiting: @BusyWhat(real) is running. One action runs at a time.</div>
                 }
             </div>
         </div>
@@ -298,7 +278,7 @@
                 ("choose", "Choose a move", Info is not null),
                 ("virtual", "Play on the virtual robot", PreviewMatched),
                 ("connect", "Connect the R1", RealConnected),
-                ("preflight", "Pre-flight checklist", PreflightOk),
+                ("preflight", "Pre-flight checks", PreflightOk),
                 ("check", "Check on the R1, no power", CheckMatched),
                 ("play", "Play on the R1", IsJob("run")),
             };
@@ -348,7 +328,15 @@
     private bool BusyOn(bool real) => _status?.Job is { Length: > 0 } j && (real ? RealJobs : VirtualJobs).Contains(j);
     private bool RealConnected => _status?.RealConnected ?? false;
     private bool Looking => IsJob("snapshot") && !RealConnected;
+    // what keeps this column waiting, named for what it is: the walk sandbox is simulation, not "the real R1"
+    private string BusyWhat(bool real) => _status?.Job switch
+    {
+        "walk" => "the walk sandbox (Sim Lab)",
+        "snapshot" => "a read of the real R1",
+        var j => $"{(real ? "the virtual robot" : "the real R1")} ({j})",
+    };
     private bool PreflightOk => _status?.Console?.Preflight?.Complete ?? false;
+    private string PreflightReason => _status?.Console?.Preflight?.Reason ?? "checking…";
     private bool PreviewMatched => _status?.Previewed is { } p && p.Behaviour == _behaviour && Math.Abs(p.Amplitude - _amp) < 0.01;
     private bool CheckMatched => _status?.Checked is { } c && c.Behaviour == _behaviour && Math.Abs(c.Amplitude - _amp) < 0.01
         && _status.CheckAgeS is >= 0 and < 300.0;
@@ -386,7 +374,7 @@
             }
             return !PreviewMatched ? "Play it on the virtual robot first (left)."
                 : !CheckMatched ? "Run the no-power check first."
-                : !PreflightOk ? "Complete the pre-flight checklist first."
+                : !PreflightOk ? $"Pre-flight checks not passing: {PreflightReason}"
                 : CanRunRobot ? $"Asks to confirm, then powers only {PoweredText}."
                 : _status?.WhyNotRun ?? "Not ready.";
         }

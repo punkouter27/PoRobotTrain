@@ -1,5 +1,4 @@
 @page "/skills"
-@page "/library"
 @using System.Globalization
 @using PoRobotTrain.Client.Features.Skills
 @implements IDisposable
@@ -28,10 +27,10 @@
             <span class="po-pill @(Training ? "po-pill--blue" : Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Training ? "TRAINING" : Ui.Online ? "READY" : "OFFLINE")</span>
         </div>
         <div class="lib-tabs" role="tablist" aria-label="Skills views">
-            <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@(_view == "trained")" Click='() => _view = "trained"'>Trained skills (@Skills.Count)</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_view == "teach" ? "active" : string.Empty)}")" role="tab" aria-selected="@(_view == "teach")" Click='() => _view = "teach"'>Teach a pose</RadzenButton>
-            <a class="po-chip" href="/lab/compare">Compare &amp; gap check →</a>
+            <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Trained skills (@Skills.Count)</RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_view == "teach" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "teach") ? "true" : "false")" Click='() => _view = "teach"'>Teach a pose</RadzenButton>
         </div>
+        <a class="po-chip lib-compare-link" href="/lab/compare">Compare &amp; gap check →</a>
         <div class="btn-row">
             <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)"
                           title="Trains every skill that can be trained here (UNITE brains: 131 inputs → 28 outputs, policy.onnx + policy.json), one after another"
@@ -111,7 +110,7 @@
     <div class="lib-kinds" role="group" aria-label="Show behaviours">
         @foreach (var (id, label) in KindFilters)
         {
-            <RadzenButton class="@($"po-plain po-chip {(_kind == id ? "active" : string.Empty)}")" aria-pressed="@(_kind == id)" Click="() => _kind = id">@label (@KindCount(id))</RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_kind == id ? "active" : string.Empty)}")" aria-pressed="@((_kind == id) ? "true" : "false")" Click="() => _kind = id">@label (@KindCount(id))</RadzenButton>
         }
     </div>
     @if (!Ui.Online && Skills.Count == 0)
@@ -126,11 +125,12 @@
     {
         <div class="po-muted lib-note">Legacy skills keep running here, but cannot be retrained yet: they need a target or a rhythm, and the UNITE R1 format has no input for one.</div>
     }
+    <div class="lib-cards">
     @foreach (var s in ShownSkills)
     {
         var count = (s.Versions ?? []).Count;
         var open = _sessions.Contains(s.Id);
-        <section class="po-card lib-skill">
+        <section class="@($"po-card lib-skill {(open ? "lib-skill--open" : string.Empty)}")">
             <div class="ctrl-top">
                 <div>
                     <h2 class="lib-title">@s.Label <span class="po-muted">@(s.Version is int av ? $"v{av}" : "not trained")</span></h2>
@@ -177,7 +177,7 @@
                 }
                 @if (count > 0)
                 {
-                    <RadzenButton class="po-plain lib-link lib-sessions-toggle" aria-expanded="@open" Click="() => ToggleSessions(s.Id)">@(open ? "Hide sessions" : $"Sessions ({count})")</RadzenButton>
+                    <RadzenButton class="po-plain lib-link lib-sessions-toggle" aria-expanded="@(open ? "true" : "false")" Click="() => ToggleSessions(s.Id)">@(open ? "Hide sessions" : $"Sessions ({count})")</RadzenButton>
                 }
             </div>
 
@@ -260,6 +260,7 @@
             }
         </section>
     }
+    </div>
     }
     else
     {

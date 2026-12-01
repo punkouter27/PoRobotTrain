@@ -9,7 +9,8 @@
 
 <SectionTabs Group="system" />
 
-<div class="po-card" style="max-width:860px">
+<div class="diag-page">
+<div class="po-card diag-app">
     <h1 class="dash-h1">APP &amp; BROWSER CHECK</h1>
     @if (_diag is null)
     {
@@ -29,7 +30,7 @@
     }
 </div>
 
-<div class="po-card" style="max-width:860px;margin-top:12px">
+<div class="po-card diag-run">
     <div class="sec-hdr">
         <h2 class="tel-title">BROWSER RUNTIME (3D VIRTUAL ROBOT, CHECKS, LOCAL AI)</h2>
         <span class="po-pill @(Overall switch { true => "po-pill--ok", false => "po-pill--bad", _ => string.Empty })">
@@ -40,6 +41,7 @@
     @foreach (var section in new[] { "GPU", "Data", "Services", "Checks", "Sandbox" })
     {
         var rows = _rows.Where(r => r.Section == section).ToList();
+        <div class="diag-block">
         <h3 class="diag-sec">@SectionTitle(section)</h3>
         @if (rows.Count == 0)
         {
@@ -56,7 +58,9 @@
                 </tr>
             }
         </table>
+        </div>
     }
+</div>
 </div>
 
 @code {
@@ -75,7 +79,7 @@
     {
         "GPU" => "GPU (WebGPU is optional: WebGL2 + CPU fallbacks are used without it)",
         "Data" => "Data (virtual robot assets, decoders)",
-        "Services" => "Services (CDN modules)",
+        "Services" => "Services (bundled browser libraries)",
         "Sandbox" => "Voice, robustness explorer, walk sandbox (speech, model files, live API calls)",
         _ => "Checks (contracts verified in the browser)",
     };

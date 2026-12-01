@@ -3,26 +3,27 @@
    look entirely (back to the browser default) and keeps the app's own po-chip / po-btn / ... styling. */
 @layer radzen, po-reset;
 @import url("../_content/Radzen.Blazor/css/material-dark-base.css") layer(radzen);
+@import url("../brand/brand.css");
 @layer po-reset {
   .rz-button.po-plain { all: revert; }
   .rz-button.po-plain > .rz-button-box { all: revert; display: contents; }
 }
 
 :root {
-  --po-bg: #0b0d12;
-  --po-surface: #131720;
-  --po-card: #191f2c;
-  --po-border: rgba(255, 255, 255, 0.09);
-  --po-text: #eef1f7;
-  --po-muted: #8b94a8;
-  --po-blue: #2770e0;
+  --po-bg: var(--brand-bg);
+  --po-surface: var(--brand-surface);
+  --po-card: var(--brand-card);
+  --po-border: var(--brand-line);
+  --po-text: var(--brand-text);
+  --po-muted: var(--brand-muted);
+  --po-blue: var(--brand-accent);
   --po-teal: #2c7a86;
   --po-orange: #e07214;
   --po-soft-orange: #7d4a1b;
   --po-danger: #c72824;
-  --po-ok: #52d984;
-  --po-warn: #ffbd42;
-  --po-bad: #ff5c57;
+  --po-ok: var(--brand-ok);
+  --po-warn: var(--brand-warn);
+  --po-bad: var(--brand-bad);
 }
 * { box-sizing: border-box; }
 body {
@@ -39,7 +40,7 @@ body {
 .po-header__brand { display: flex; align-items: center; gap: 12px; }
 .po-logo {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; border-radius: 8px; background: #4f46e5;
+  width: 34px; height: 34px; border-radius: 8px; background: var(--brand-mark);
   color: #fff; font-weight: 800; letter-spacing: .04em;
 }
 .po-title { font-weight: 700; font-size: 16px; }
@@ -771,17 +772,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 .po-main .sub-tabs__link:hover { color: var(--po-text); background: rgba(255,255,255,.06); }
 .po-main .sub-tabs__link.active { background: #e6ebf5; color: #0e1118; }
-.rc-steps__btn {
-  display: inline-flex; align-items: center; gap: 6px; padding: 0; margin: 0;
-  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
-}
-.rc-steps__btn:hover { text-decoration: underline; }
-.rc-preflight-drawer {
-  margin-top: 8px; padding: 14px; border-radius: 8px;
-  background: var(--po-card); border: 1px solid rgba(255, 177, 112, 0.45);
-}
 .rc-compact__links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.pf-panel { display: flex; flex-direction: column; gap: 10px; }
 .motions-hero {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 14px; align-items: start;
 }
@@ -796,3 +787,130 @@ h1[tabindex="-1"]:focus { outline: none; }
 .hist-stage { position: relative; min-width: 0; }
 .hist-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center;
   font-size: 13px; color: var(--po-muted); pointer-events: none; }
+
+/* ===================================================================================== fit to one screen (desktop)
+   A maximized browser on a common desktop (1920x1080, viewport ~1920x945; also 1366x768 laptops where possible) shows
+   every page whole, with no page scroll bar. The shell is exactly the viewport; .po-main takes what the header and the
+   stamp leave, each page fills it with a full-width grid, and 3D views flex into the space that is left. Phones and
+   small windows keep the normal scrolling layout (nothing here applies below 1200x700). EveryRouteTests checks it. */
+@media (min-width: 1200px) and (min-height: 600px) {
+  .po-shell { height: 100dvh; min-height: 0; }
+  .po-header { padding: 6px 20px; }
+  .po-main { flex: 1 1 auto; min-height: 0; max-width: none; padding: 10px 20px 4px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+  .po-main > * { flex: 0 0 auto; }
+  .po-foot { padding: 0 20px 4px; }
+  .po-main .po-card { padding: 12px 16px; }
+  .po-main .sub-tabs { padding-block: 6px; }
+
+  /* Operate: picker on top, the two robot columns take the rest; the virtual robot's 3D view flexes */
+  .rc-page { flex: 1 1 auto; min-height: 0; gap: 10px; }
+  .rc-pick { gap: 6px; padding-block: 12px; }
+  .rc-grid { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+  .rc-col { min-height: 0; overflow: auto; gap: 6px; }
+  .rc-col .twin-stage { flex: 1 1 0; height: auto; min-height: 160px; }
+  .rc-col .vstop__btn, .rc-col .estop { min-height: 40px; }
+  .rc-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 8px; }
+  .rc-rows .rc-row { display: grid; grid-template-columns: 20px minmax(90px, auto) minmax(0, 1fr); align-items: center; gap: 10px; padding-block: 5px; }
+  .rc-sec { margin: 2px 0 0; }
+  .rc-actions { gap: 6px; }
+  .rc-act { min-height: 40px; }
+}
+
+.walk-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.walk-tool-off { display: none !important; }
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Sim Lab · walk sandbox: controls | 3D stage; one tool tab at a time; telemetry panels in one row under the stage */
+  .walk-grid { flex: 1 1 auto; min-height: 0; grid-template-columns: 380px minmax(0, 1fr); gap: 12px; align-items: stretch; }
+  .walk-controls { min-height: 0; overflow: auto; gap: 8px; }
+  .walk-controls .po-muted { font-size: 12px; }
+  .walk-drive { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+  .walk-drive > :not(.walk-pad):not(.sticks) { grid-column: 1 / -1; }
+  .walk-drive .sticks { margin: 0; }
+  .walk-stage-card { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+  .walk-stage { flex: 1 1 0; height: auto; min-height: 240px; }
+  .walk-panels { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .walk-panel--wide { grid-column: auto; }
+}
+.lib-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.lib-skill--open { grid-column: 1 / -1; }
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Skills: header strip, then the skill cards as a grid */
+  .lib-page--stack { gap: 10px; }
+  .lib-skill { gap: 6px; padding-block: 12px; }
+  .lib-skill .lib-title { font-size: 19px; }
+  .lib-skill .lib-actions .po-btn { min-height: 36px; }
+}
+.diag-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.diag-block { break-inside: avoid; }
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Diag: app facts beside the browser runtime; the runtime's sections flow in two columns */
+  .diag-page { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; }
+  /* sections: GPU, Data, Services, Checks, Voice -> left: GPU + Data + Checks, right: Services + Voice */
+  .diag-run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-content: start; }
+  .diag-run > .sec-hdr, .diag-run > p { grid-column: 1 / -1; }
+  .diag-run > .diag-block:nth-of-type(2) { grid-column: 1; grid-row: 3; }
+  .diag-run > .diag-block:nth-of-type(3) { grid-column: 1; grid-row: 4; }
+  .diag-run > .diag-block:nth-of-type(4) { grid-column: 2; grid-row: 3 / span 2; }
+  .diag-run > .diag-block:nth-of-type(5) { grid-column: 1; grid-row: 5; }
+  .diag-run > .diag-block:nth-of-type(6) { grid-column: 2; grid-row: 5; }
+  .diag-app .diag-list { grid-template-columns: minmax(0, 140px) minmax(0, 1fr); }
+  .diag-run .diag-table td { padding: 2px 6px; }
+  .diag-block .diag-sec { margin: 8px 0 2px; }
+
+  /* System · health: a dashboard; the camera shrinks to the room it has */
+  .ops-grid--health { flex: 1 1 auto; min-height: 0; gap: 10px; align-items: stretch;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "health health cam" "diag diag cam" "temps imu power" "log log power" "versions versions versions";
+    grid-template-rows: auto auto minmax(0, auto) minmax(0, 1fr); }
+  .hp-health { grid-area: health; } .hp-diag { grid-area: diag; } .hp-cam { grid-area: cam; } .hp-power { grid-area: power; }
+  .hp-temps { grid-area: temps; } .hp-imu { grid-area: imu; } .hp-log { grid-area: log; } .hp-versions { grid-area: versions; }
+  .ops-grid--health > .po-card { min-height: 0; overflow: auto; }  /* a long alarm log scrolls in its card */
+  .hp-cam .cam-img { max-height: 30vh; width: auto; max-width: 100%; }
+
+  /* Sim Lab · motions: library + quick poses on the left, the live 3D view on the right */
+  .ops-grid--motions { flex: 1 1 auto; min-height: 0; gap: 10px; align-items: stretch;
+    grid-template-columns: minmax(0, 1fr) minmax(420px, 36%);
+    grid-template-areas: "lib hero" "poses hero" "modes limits" "editor editor";
+    grid-template-rows: auto minmax(0, 1fr); }
+  .mo-hero { grid-area: hero; display: flex; flex-direction: column; min-height: 0; }
+  .mo-lib { grid-area: lib; } .mo-poses { grid-area: poses; } .mo-modes { grid-area: modes; } .mo-limits { grid-area: limits; } .mo-editor { grid-area: editor; }
+  .mo-hero .motions-hero { grid-template-columns: minmax(0, 1fr); flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .mo-hero .motions-hero__twin { display: flex; min-height: 0; }
+  .mo-hero .twin-stage { flex: 1 1 auto; height: auto; min-height: 260px; }
+  .mo-poses .pose-grid, .mo-poses > div:last-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* walk sandbox while running: pad and sticks side by side, a smaller physics inset, the 3D stage keeps the room */
+  .walk-grid { grid-template-columns: 440px minmax(0, 1fr); }
+  .walk-drive .walk-pad { grid-template-columns: repeat(3, 46px); }
+  .walk-drive .walk-pad__btn { height: 38px; }
+  .walk-drive .sticks { justify-content: center; gap: 10px; margin-bottom: 18px; }
+  .walk-drive .stick { flex: 0 0 auto; width: 84px; height: 84px; }
+  .walk-drive .stick__knob { width: 36px; height: 36px; }
+  .walk-panels .walk-inset { max-height: 150px; width: auto; margin-inline: auto; display: block; }
+  .walk-stage { min-height: 300px; }
+  .walk-controls .size-row .po-chip, .walk-controls .btn-row .po-btn { padding-block: 4px; }
+}
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Operate: an expanded robot column uses its width: 3D view on the left, status and actions beside it */
+  .rc-col:not(.rc-col--compact) { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, 1fr);
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto; column-gap: 14px; row-gap: 6px; align-content: stretch; }
+  .rc-col:not(.rc-col--compact) > .rc-col__hdr, .rc-col:not(.rc-col--compact) > .vstop, .rc-col:not(.rc-col--compact) > .estop { grid-column: 1 / -1; }
+  .rc-col:not(.rc-col--compact) .rc-col__body > .twin-stage { grid-column: 1; grid-row: 3 / 6; }
+  .rc-col:not(.rc-col--compact) .rc-col__body > .mc-readout, .rc-col:not(.rc-col--compact) .rc-col__body > .po-muted { grid-column: 1; grid-row: 6; min-height: 0; }
+  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-ghost { grid-column: 1; grid-row: 7; }
+  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-sec { grid-column: 2; grid-row: 3; }
+  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-rows { grid-column: 2; grid-row: 4; grid-template-columns: minmax(0, 1fr); }
+  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-actions { grid-column: 2; grid-row: 5 / 8; align-content: start; }
+  .rc-col .vstop, .rc-col .estop--real { margin: 2px 0; }
+  .rc-act__btn--big { min-height: 42px; }
+}
+@media (min-width: 1200px) and (min-height: 600px) {
+  .rc-col:not(.rc-col--compact) { grid-template-columns: minmax(0, 1fr) minmax(420px, 1.05fr); }
+  .rc-actions > * { flex-shrink: 0; }  /* rows keep their height (a squeezed flex column drew them over each other) */
+  .rc-col:not(.rc-col--compact) .rc-act { flex-wrap: nowrap; min-height: 0; gap: 10px; }
+  .rc-col:not(.rc-col--compact) .rc-act__btn { flex: 0 0 190px; min-width: 0; width: 190px; min-height: 34px; }
+  .rc-col:not(.rc-col--compact) .rc-act__why { flex: 1 1 auto; font-size: 12px; }
+  .rc-rows .rc-row { padding-block: 3px; }
+  .rc-pick .mc-group .chip-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content; }
+}

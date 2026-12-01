@@ -17,11 +17,12 @@ public sealed class EveryRouteTests(BrowserFixture fx)
           const stamp = document.querySelector('.po-stamp');
           const ui = document.getElementById('blazor-error-ui');
           const blazorError = !!ui && getComputedStyle(ui).display !== 'none';
-          const cw = document.documentElement.clientWidth;
+          const de = document.documentElement, m = document.querySelector('.po-main');
+          const cw = de.clientWidth;
           const wide = [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > cw + 0.5)
             .slice(-4).map(e => `${e.tagName.toLowerCase()}.${String(e.className).trim().replace(/\s+/g, '.')} (right ${Math.round(e.getBoundingClientRect().right)})`);
           return { title: r('.po-title'), stamp: r('.po-stamp'), main: r('.po-main'), stampText: stamp ? stamp.textContent : '',
-                   h1: document.querySelectorAll('h1').length, footerStamp: !!document.querySelector('footer .po-stamp'), blazorError, wide: wide.join(' | '),
+                   h1: document.querySelectorAll('h1').length, footerStamp: !!document.querySelector('footer .po-stamp'), blazorError, wide: wide.join(' | '), scrollHeight: de.scrollHeight, clientHeight: de.clientHeight, mainOver: m ? m.scrollHeight - m.clientHeight : 0,
                    scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, raw: raw.join(' | ') };
         }
         """;
@@ -29,7 +30,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/library", "/lab", "/lab/compare", "/motions", "/walk", "/system", "/robot-health", "/setup", "/diag", "/robustness", "/skills", "/no-such-page" })
+        foreach (var route in new[] { "/", "/skills", "/lab", "/lab/compare", "/motions", "/robustness", "/system", "/setup", "/diag", "/no-such-page" })
         {
             data.Add(route);
         }
@@ -40,9 +41,11 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     [MemberData(nameof(Routes))]
     public async Task RouteHasChromeNoOverlapNoRawControlsAndPassesContrast(string route)
     {
-        foreach (var width in new[] { 1366, 390 })
+        // 1366 and 390 with Advanced on (every panel); 1920x945 = a maximized browser on a 1080p screen, default view:
+        // the whole page fits with no scroll bar (owner request 2026-12-01).
+        foreach (var (width, height, advanced) in new[] { (1366, 800, true), (390, 844, true), (1920, 945, false) })
         {
-            var (ctx, page, errors) = await fx.OpenAsync(width, width > 500 ? 800 : 844, advanced: true);
+            var (ctx, page, errors) = await fx.OpenAsync(width, height, advanced);
             try
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + route, new() { WaitUntil = WaitUntilState.NetworkIdle });
@@ -63,6 +66,11 @@ public sealed class EveryRouteTests(BrowserFixture fx)
                 Assert.True(m.H1 == 1, $"[{route}@{width}] expected exactly one h1, found {m.H1}");
                 Assert.True(m.FooterStamp, $"[{route}@{width}] the version stamp must sit in the <footer>");
                 Assert.False(m.BlazorError, $"[{route}@{width}] #blazor-error-ui is showing (unhandled WASM exception)");
+                if (width == 1920)
+                {
+                    Assert.True(m.ScrollHeight <= m.ClientHeight && m.MainOver <= 1,
+                        $"[{route}@1920x945] does not fit one screen: page {m.ScrollHeight}/{m.ClientHeight}, main overflows {m.MainOver}px");
+                }
                 if (BrowserFixture.ShotDir is { } dir)
                 {
                     var name = route.Trim('/').Replace('/', '-') is { Length: > 0 } n ? n : "home";
@@ -78,6 +86,27 @@ public sealed class EveryRouteTests(BrowserFixture fx)
             {
                 await ctx.CloseAsync();
             }
+        }
+    }
+
+    /// <summary>Old addresses (before the 4-tab layout) land on the page's one route, keeping the query.</summary>
+    [Fact]
+    public async Task OldAddressesRedirectToTheirPage()
+    {
+        var (ctx, page, errors) = await fx.OpenAsync(1366, 800);
+        try
+        {
+            foreach (var (from, to) in new[] { ("/library?x=1", "/skills?x=1"), ("/robot-health", "/system"), ("/walk", "/lab") })
+            {
+                await page.GotoAsync(BrowserFixture.BaseUrl + from);
+                await page.WaitForURLAsync(BrowserFixture.BaseUrl + to, new() { Timeout = 30000 });
+                await page.Locator(".po-main h1").First.WaitForAsync(new() { Timeout = 30000 });
+            }
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
+        }
+        finally
+        {
+            await ctx.CloseAsync();
         }
     }
 
@@ -151,6 +180,9 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         public bool FooterStamp { get; set; }
         public bool BlazorError { get; set; }
         public string Wide { get; set; } = "";
+        public double ScrollHeight { get; set; }
+        public double ClientHeight { get; set; }
+        public double MainOver { get; set; }
         public double ScrollWidth { get; set; }
         public double ClientWidth { get; set; }
         public string Raw { get; set; } = "";

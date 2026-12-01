@@ -168,7 +168,7 @@
                 <span class="po-muted" style="margin-left:8px">@(_wantReal ? (PracticeActive ? "Virtual robot pose" : "Real robot pose") : "Virtual robot preview run")</span>
             </div>
             <div class="size-row">
-                <RadzenButton class="@($"po-plain po-chip {(_showTwin ? "active" : string.Empty)}")" aria-pressed="@_showTwin" Click="() => _showTwin = !_showTwin">@(_showTwin ? "Hide 3D view" : "Show 3D view")</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_showTwin ? "active" : string.Empty)}")" aria-pressed="@(_showTwin ? "true" : "false")" Click="() => _showTwin = !_showTwin">@(_showTwin ? "Hide 3D view" : "Show 3D view")</RadzenButton>
                 @if (_showTwin)
                 {
                 <RadzenButton class="@($"po-plain po-chip {(_cam == "iso" ? "active" : string.Empty)}")" Click='() => _cam = "iso"'>3/4 Iso</RadzenButton>

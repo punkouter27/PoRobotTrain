@@ -1,0 +1,17 @@
+/* PoRobotTrain brand tokens: the one palette for the Blazor console (css/app.css) and the public showcase (web/,
+   copied by web/build.py). Change a colour here and both follow. */
+:root {
+  --brand-bg: #0b0d12;
+  --brand-surface: #131720;
+  --brand-card: #191f2c;
+  --brand-line: rgba(255, 255, 255, 0.09);
+  --brand-text: #eef1f7;
+  --brand-muted: #8b94a8;
+  --brand-mark: #4f46e5;      /* the "R1" logo and favicon */
+  --brand-accent: #2770e0;
+  --brand-accent-text: #8fb6f5;
+  --brand-ok: #52d984;
+  --brand-warn: #ffbd42;
+  --brand-bad: #ff5c57;
+  --brand-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

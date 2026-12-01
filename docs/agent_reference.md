@@ -93,9 +93,8 @@ observation to make an old brain load, or invent a creature contract: stop and r
 
 - Preserve existing local work. Do not commit, push, or deploy unless explicitly
   requested.
-- Checks before a push: `ruff check .`, `ruff format --check .`, `pytest` (repo root; collects
-  `RobotControl/tests`), and `python web/build.py`. Run the smallest relevant
-  validation scripts for changed code.
+- Checks before a push: the list in [§3 Verify the repo](#3-verify-the-repo-exact-commands) (the one copy). Run the
+  smallest relevant validation scripts for changed code.
   Report skipped device and hardware gates explicitly; the mock bridge is not evidence that the robot is driven.
 - For UI changes, document before/after screenshots and an HTML report under `SCREENSHOTS/`.
 - Radzen is the only component library (`Radzen.Blazor` pinned in `Directory.Packages.props`; owner decision, Radzen
@@ -217,33 +216,37 @@ every publish. Tests never write into tracked files.
 
 - Preserve existing local work. Do not commit, push, or deploy unless explicitly requested.
 - One headless browser at a time on this PC.
-- `scripts/run-e2eui.ps1` owns ports 5080 (published app) and 8765 (behaviour service, only if nothing answers there);
-  stop your own app / service first. It stops everything it started.
+- `scripts/run-e2eui.ps1` picks free ports and starts its own behaviour service, so it runs beside a dev session on
+  5080/8765 (`-Port` / `-ServicePort` pin them). It stops everything it started.
 - Report skipped device and hardware gates explicitly; the mock bridge is not evidence that the robot is driven.
   Never start a real-robot session from tests.
 - For UI changes, document before/after screenshots and an HTML report under `SCREENSHOTS/`.
 
 ## 3. Verify the repo (exact commands)
 
-The sequence below verifies the repo; in one line:
-`.venv\Scripts\python.exe -m ruff check . && .venv\Scripts\python.exe -m pytest && dotnet build PoRobotTrain.slnx -c Release && dotnet test tests\PoRobotTrain.Unit -c Release --no-build && dotnet test tests\PoRobotTrain.Integration -c Release --no-build && powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1`.
-Last full run (2026-11-23): pytest 243 passed / 1 skipped (the montage test needs torch); Release build 0 warnings;
-Unit 88/88; Integration 31/31; E2EUI 36/36 (3 runs in a row). That run predates the Unreal client's removal (2026-11-30).
-Pillow is a dev dependency (training montage, synthetic camera and their tests): `uv pip install --python .venv\Scripts\python.exe pillow`.
+This is the one list of checks; AGENTS.md, README and CI (`.github/workflows/deploy.yml`) follow it. CI runs the
+same commands on Linux and also fails when a test tier is over its cap (Unit 100, Integration 50, E2E UI 25; pytest
+splits by the `integration` marker). Once per clone: `git config core.hooksPath .githooks` (rejects commit messages
+without words) and `git config core.autocrlf false` (`.gitattributes` keeps LF everywhere).
 
 ```powershell
 # Python (repo root; .venv as in README)
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m ruff format --check .
-.venv\Scripts\python.exe -m pytest
-.venv\Scripts\python.exe web\build.py --check
+.venv\Scripts\python.exe -m pytest                       # -m integration / -m "not integration" for one tier
+.venv\Scripts\python.exe webuild.py --check
+.venv\Scripts\python.exe scripts\gen_joint_catalog.py --check   # C# joint table == r1_joint_map.yaml
 # .NET control UI
 dotnet format PoRobotTrain.slnx --verify-no-changes
 dotnet build PoRobotTrain.slnx -c Release            # 0 warnings (TreatWarningsAsErrors)
 dotnet test tests\PoRobotTrain.Unit -c Release --no-build
 dotnet test tests\PoRobotTrain.Integration -c Release --no-build
-powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1   # browser tier on the trimmed Release publish
+powershell -ExecutionPolicy Bypass -File scriptsun-e2eui.ps1   # browser tier; add -Headed for hardware WebGPU
 ```
+
+Last full run (2026-12-01): pytest 59 groups (30 unit + 29 integration, 317 checks) passed / 1 skipped; Release build
+0 warnings; Unit 48/48; Integration 34/34; E2E UI 19/19 headless. Pillow is a dev dependency (training montage,
+synthetic camera and their tests): `uv pip install --python .venv\Scripts\python.exe pillow`.
 
 UI changes: the before/after report under `SCREENSHOTS/` is one command. It Release-publishes this tree and the
 `-Before` ref (default `HEAD~1`, a temporary worktree), runs each with the behaviour service in simulation, shoots `/`,

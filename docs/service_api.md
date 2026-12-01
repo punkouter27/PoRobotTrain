@@ -224,7 +224,7 @@ Safety contract, which the client must keep:
 - Read-only features (health, events, history, power, IMU, camera, versions, network, docs, chat) never command a motor.
 - Motions, poses and modes power several joints at once, so they run **only** on the simulated stand twin: target
   `practice` (practice twin) or `sim` (headless, shown as the virtual robot). Target `real` is refused with HTTP 400 and a reason. Never offer it as a choice.
-- The pre-flight checklist and the session limits only add restrictions to the robot gates; they never remove one.
+- The pre-flight checks and the session limits only add restrictions to the robot gates; they never remove one.
 - `POST /estop` is the software STOP for the real robot only. The remote (L2+B for 5 s) stays the hardware emergency stop; clients say so next to the button.
 
 `GET /status` gains a `console` object, so clients can show these without extra polling:
@@ -236,12 +236,12 @@ Safety contract, which the client must keep:
   "event_counts": {"info": 3, "warn": 1, "critical": 0},       // last 10 min
   "recording": {"active": false, "source": null, "samples": 0, "elapsed_s": 0.0},
   "player": {"running": false, "kind": null, "name": null, "t": null},
-  "preflight": {"complete": false, "open": 3, "reason": "3 item(s) to tick"}  // manual ticks, then cached checks
+  "preflight": {"complete": false, "open": 1, "reason": "Robot reachable (192.168.123.164:22)"}  // cached checks
 }
 ```
 
-`/run` and `/move_joint` (target `real`) now also need a complete pre-flight checklist; the refusal reason is
-`"complete the pre-flight checklist (N item(s) open)"`. Practice runs do not need it. `/preview`, `/check` and
+`/run` and `/move_joint` (target `real`) now also need the pre-flight checks to pass; the refusal reason is
+`"pre-flight checks not passing: <first failing checks>"`. Practice runs do not need it. `/preview`, `/check` and
 `/run` refuse params above the session caps (HTTP 400, reason names the cap). `/move_joint` clamps its target to
 the session's joint range fraction. `/walk/command` is scaled by `walk_speed_scale`.
 
@@ -264,7 +264,7 @@ the session's joint range fraction. `/walk/command` is scaled by `walk_speed_sca
 | 15 | Calibration wizard | `POST /calibration/capture`, `POST /calibration/save`, `GET /calibration/offsets` |
 | 16 | IMU check | `GET /imu?source=&window=` |
 | 17 | Network | `GET /network`, `POST /network/test`, `POST /network/profiles`, `POST /network/profiles/delete`, `POST /network/active` |
-| 18 | Pre-flight checklist | `GET /preflight`, `POST /preflight`, `POST /preflight/reset` |
+| 18 | Pre-flight checks (automatic; manual ticks removed 2026-12-01) | `GET /preflight`, `POST /preflight/reset` |
 | 19 | Docs | `GET /docs`, `GET /docs/{name}` |
 | 20 | Chat assistant | `POST /assistant/chat`, `GET /assistant/chat/history?session=`, `POST /assistant/chat/reset` |
 
@@ -481,18 +481,18 @@ adds or replaces a profile. `/network/profiles/delete {"name"}` and `/network/ac
 choose the active one. A profile is information only (which interface to pass to `--network`). It does not
 reconfigure the service.
 
-### Pre-flight checklist
+### Pre-flight checks
 
 `GET /preflight`:
 
 ```json
-{"ok": true, "complete": false, "valid_for_s": null, "missing": ["Robot hangs on its stand, feet clear of the floor"],
- "items": [{"id": "on_stand", "label": "…", "kind": "manual", "ok": false, "detail": ""},
-           {"id": "robot_reachable", "label": "Robot reachable (192.168.123.164:22)", "kind": "auto", "ok": false, "detail": "…"}]}
+{"ok": true, "complete": false, "valid_for_s": null, "missing": ["Robot reachable (192.168.123.164:22)"],
+ "items": [{"id": "robot_reachable", "label": "Robot reachable (192.168.123.164:22)", "kind": "auto", "ok": false, "detail": "…"}]}
 ```
 
-Manual items: `on_stand`, `estop_tested`, `area_clear`, `head_forward`, `battery_checked`. Each tick lasts
-30 min. Automatic items:
+Owner decision 2026-12-01: the manual checklist (`on_stand`, `estop_tested`, `area_clear`, `head_forward`,
+`battery_checked`) and its UI were removed; the gate is the automatic items below. `POST /preflight` (tick) now
+answers 400 for any item. Automatic items:
 
 - the Level 0 validation report passed
 - the brain of the behaviour about to run (the one previewed for the run) passed validation for its exact file and
@@ -514,7 +514,7 @@ Response: `{"ok": true, "overall": "warn", "passed": true, "at": ..., "stamp": "
 - motor temperatures are under 55 C
 - there were no critical events in the last 10 min
 
-`POST /preflight {"item": "on_stand", "checked": true}` and `POST /preflight/reset {}` return the same shape.
+`POST /preflight/reset {}` returns the same shape (there are no ticks to clear).
 
 ---
 

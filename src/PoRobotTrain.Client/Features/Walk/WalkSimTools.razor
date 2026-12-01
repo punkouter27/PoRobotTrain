@@ -7,14 +7,14 @@
 
 @* Simulation-only tools for the walk sandbox (docs/sim_features.md): throw objects (#9), slow-motion replay (#12),
    action filter (#15) and scenario scripts (#18). Each one only talks to the headless MuJoCo walk sandbox. *@
-<div class="sub-section sub-section--virtual walk-tools @(Running ? string.Empty : "walk-idle-hide")">
+<div class="sub-section sub-section--virtual walk-tools @(Running ? Off("throw") : "walk-idle-hide")">
     <div class="sec-hdr">
         <span class="sub-title sub-title--virtual">THROW</span>
         <span class="po-muted">balls and boxes at the robot</span>
     </div>
     <div class="size-row">
-        <RadzenButton class="@($"po-plain po-chip {(_throwKind == "ball" ? "active" : string.Empty)}")" aria-pressed="@(_throwKind == "ball")" Click='() => _throwKind = "ball"'>Ball (0.45 kg)</RadzenButton>
-        <RadzenButton class="@($"po-plain po-chip {(_throwKind == "box" ? "active" : string.Empty)}")" aria-pressed="@(_throwKind == "box")" Click='() => _throwKind = "box"'>Box (2 kg)</RadzenButton>
+        <RadzenButton class="@($"po-plain po-chip {(_throwKind == "ball" ? "active" : string.Empty)}")" aria-pressed="@((_throwKind == "ball") ? "true" : "false")" Click='() => _throwKind = "ball"'>Ball (0.45 kg)</RadzenButton>
+        <RadzenButton class="@($"po-plain po-chip {(_throwKind == "box" ? "active" : string.Empty)}")" aria-pressed="@((_throwKind == "box") ? "true" : "false")" Click='() => _throwKind = "box"'>Box (2 kg)</RadzenButton>
     </div>
     <div class="size-row">
         @foreach (var (deg, label) in Directions)
@@ -29,7 +29,7 @@
     <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!Running || _busy)" Click="ThrowAsync">Throw @_throwKind</RadzenButton>
 </div>
 
-<div class="sub-section sub-section--virtual walk-tools @(Running ? string.Empty : "walk-idle-hide")">
+<div class="sub-section sub-section--virtual walk-tools @(Running ? Off("replay") : "walk-idle-hide")">
     <div class="sec-hdr">
         <span class="sub-title sub-title--virtual">REPLAY</span>
         <span class="po-pill @(ReplayActive ? "po-pill--blue" : string.Empty)">@(ReplayActive ? "REPLAYING" : "LIVE")</span>
@@ -49,7 +49,7 @@
     <div class="po-muted">The simulation pauses while it replays and carries on afterwards.</div>
 </div>
 
-<div class="sub-section sub-section--virtual walk-tools @(Running ? string.Empty : "walk-idle-hide")">
+<div class="sub-section sub-section--virtual walk-tools @(Running ? Off("filter") : "walk-idle-hide")">
     <div class="sec-hdr">
         <span class="sub-title sub-title--virtual">ACTION FILTER</span>
         <span class="po-pill @(State?.ActionFilter?.Apply == true ? "po-pill--orange" : string.Empty)">@(State?.ActionFilter?.Apply == true ? "APPLIED" : "VIEW ONLY")</span>
@@ -62,7 +62,7 @@
     <div class="po-muted">Low-pass (EMA) of the policy action. The shipped policies were trained without it, so applying it can change how they walk.</div>
 </div>
 
-<div class="sub-section sub-section--virtual walk-tools">
+<div class="sub-section sub-section--virtual walk-tools @Off("scenario")">
     <div class="sec-hdr">
         <span class="sub-title sub-title--virtual">SCENARIO</span>
         <span class="po-pill @(ScenarioRunning ? "po-pill--blue" : string.Empty)">@(ScenarioRunning ? "PLAYING" : State?.Scenario is { Done: true } ? "DONE" : "OFF")</span>
@@ -111,6 +111,11 @@
     [Parameter] public bool Online { get; set; }
     [Parameter] public EventCallback<string?> OnToast { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
+
+    /// <summary>The tool tab the walk page shows while the sandbox runs (null: show every tool, the idle layout).</summary>
+    [Parameter] public string? Tool { get; set; }
+
+    private string Off(string id) => Tool is null || Tool == id ? string.Empty : "walk-tool-off";
 
     private string _throwKind = "ball";
     private double _throwSpeed = 4.0;

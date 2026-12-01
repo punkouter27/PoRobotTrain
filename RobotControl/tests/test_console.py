@@ -162,22 +162,19 @@ def check_run_needs_preflight(svc, monkeypatch):
         svc.console.preflight, "auto_checks", lambda: [{"id": "x", "label": "a", "ok": True, "detail": ""}]
     )
     pf = svc.console.preflight
-    for item, _ in pf.MANUAL:
-        st = pf.tick(item, True)
-    assert st["complete"] and st["valid_for_s"] > 0
+    assert (
+        pf.MANUAL == () and pf.state()["complete"]
+    )  # owner decision 2026-12-01: no manual ticks, automatic checks only
     assert svc.run(p, confirm=True) == {"ok": True}
     with pytest.raises(ValueError):
-        pf.tick("nope", True)
-    assert pf.reset()["complete"] is False
+        pf.tick("on_stand", True)
 
 
 def check_preflight_auto_check_failure_blocks(svc, monkeypatch):
     monkeypatch.setattr(
         svc.console.preflight, "auto_checks", lambda: [{"id": "x", "label": "r", "ok": False, "detail": ""}]
     )
-    for item, _ in svc.console.preflight.MANUAL:
-        svc.console.preflight.tick(item, True)
-    assert "pre-flight" in svc.console.preflight_why_not()
+    assert "pre-flight checks not passing: r" in svc.console.preflight_why_not()
 
 
 # --------------------------------------------------------------------------------------- motions (#11-#14)
@@ -452,8 +449,8 @@ def check_console_http_routes(svc):
         wait_idle(svc)
         assert post("/estop", {})["ok"]
         assert get("/events?level=critical")["events"][0]["kind"] == "estop"
-        assert get("/preflight")["complete"] is False
-        assert post("/preflight", {"item": "on_stand", "checked": True})["items"][0]["ok"]
+        assert get("/preflight")["complete"] is False and all(i["kind"] == "auto" for i in get("/preflight")["items"])
+        assert post("/preflight", {"item": "on_stand", "checked": True})["_http"] == 400  # no manual items any more
         assert get("/docs")["docs"] and get("/docs/service_api")["ok"]
         assert post("/assistant/chat", {"text": "help?"})["kind"] == "answer"
         assert get("/imu?source=practice")["ok"]
@@ -468,10 +465,8 @@ def check_console_http_routes(svc):
 
 
 def check_preflight_brief_in_status_is_cheap(svc):
-    brief = svc.status()["console"]["preflight"]
-    assert brief == {"complete": False, "open": 5, "reason": "5 item(s) to tick"}
-    for item, _ in svc.console.preflight.MANUAL:
-        svc.console.preflight.tick(item, True)
+    svc.console._auto_cache = (time.time(), [])
+    assert svc.status()["console"]["preflight"]["reason"] == "checking the automatic items…"
     svc.console._auto_cache = (time.time(), [{"id": "x", "label": "robot", "ok": True, "detail": ""}])
     assert svc.status()["console"]["preflight"]["complete"] is True
     svc.console._auto_cache = (time.time(), [{"id": "x", "label": "Robot reachable", "ok": False, "detail": ""}])

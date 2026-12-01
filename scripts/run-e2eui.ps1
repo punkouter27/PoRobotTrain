@@ -4,9 +4,10 @@
 
 .DESCRIPTION
     1. dotnet publish src/PoRobotTrain.Api -c Release into a temp folder: the trimmed Release WebAssembly build.
-    2. Starts the behaviour service (python -m robotcontrol.behaviours.service, simulation only; it never
-       moves a robot) unless something already answers on 8765, using .venv\Scripts\python.exe (or PYTHON).
-    3. Starts the published app on http://127.0.0.1:5080 and waits until its /api/diag reaches the service.
+    2. Starts a fresh behaviour service (python -m robotcontrol.behaviours.service, simulation only; it never
+       moves a robot) on a free port, using the repo .venv's Python (or PYTHON). -ServicePort reuses a running one.
+    3. Starts the published app on a free port (or -Port) and waits until its /api/diag reaches the service.
+    Windows PowerShell 5.1 and pwsh on Linux (CI) both work.
     4. Runs tests/PoRobotTrain.E2EUI (Release, headless unless -Headed); installs the Playwright Chromium if missing.
     5. Stops the app and the service it started. Exit code = the test run's.
 
@@ -17,19 +18,29 @@
 param(
     [switch]$Headed,
     [string]$Filter,
-    [int]$Port = 5080,  # another port lets it run beside a dev app already on 5080
-    [int]$ServicePort = 8765  # another port starts a fresh service beside a dev one (the app is pointed at it)
+    [int]$Port = 0,        # 0 = a free port, so it never collides with a dev session on 5080
+    [int]$ServicePort = 0  # 0 = a free port and a fresh behaviour service; give one to reuse a running service
 )
 
 $ErrorActionPreference = 'Stop'
+$onWindows = $env:OS -eq 'Windows_NT'  # also true in Windows PowerShell 5.1, where $IsWindows does not exist
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path ([IO.Path]::GetTempPath()) 'porobottrain-e2eui-publish'
-$baseUrl = "http://127.0.0.1:$Port"
 
 function Test-Port([int]$port) {
     $client = [Net.Sockets.TcpClient]::new()
     try { $client.ConnectAsync('127.0.0.1', $port).Wait(1000) -and $client.Connected } catch { $false } finally { $client.Dispose() }
 }
+
+function Get-FreePort {
+    $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try { $l.Start(); $l.LocalEndpoint.Port } finally { $l.Stop() }
+}
+
+if ($Port -eq 0) { $Port = Get-FreePort }
+if ($ServicePort -eq 0) { $ServicePort = Get-FreePort }
+$baseUrl = "http://127.0.0.1:$Port"
+Write-Host "App port $Port, behaviour service port $ServicePort"
 
 if (Test-Port $Port) { throw "Something already listens on $Port. Stop it or pass -Port: this script starts its own app there." }
 
@@ -40,7 +51,7 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 $service = $null
 if (-not (Test-Port $ServicePort)) {
-    $python = if ($env:PYTHON) { $env:PYTHON } else { Join-Path $repoRoot '.venv\Scripts\python.exe' }
+    $python = if ($env:PYTHON) { $env:PYTHON } elseif ($onWindows) { Join-Path $repoRoot '.venv\Scripts\python.exe' } else { Join-Path $repoRoot '.venv/bin/python' }
     if (-not (Test-Path $python)) { throw "No Python at ${python}: create .venv (README) or set PYTHON" }
     Write-Host "Starting the behaviour service with $python"
     $service = Start-Process $python -ArgumentList '-m', 'robotcontrol.behaviours.service', '--port', $ServicePort -WorkingDirectory $repoRoot `
@@ -50,13 +61,13 @@ if (-not (Test-Port $ServicePort)) {
 $env:ASPNETCORE_URLS = $baseUrl
 $env:ASPNETCORE_ENVIRONMENT = 'Production'
 $env:RobotControl__BaseUrl = "http://127.0.0.1:$ServicePort"
-$app = Start-Process (Join-Path $publishDir 'PoRobotTrain.Api.exe') -WorkingDirectory $publishDir -PassThru -NoNewWindow `
+$app = Start-Process dotnet -ArgumentList (Join-Path $publishDir 'PoRobotTrain.Api.dll') -WorkingDirectory $publishDir -PassThru -NoNewWindow `
     -RedirectStandardOutput (Join-Path $publishDir 'app.log') -RedirectStandardError (Join-Path $publishDir 'app.err.log')
 $exit = 1
 try {
     $up = $false
     foreach ($i in 1..60) {
-        if ($app.HasExited) { throw "The app exited during startup; see $publishDir\app.log" }
+        if ($app.HasExited) { throw "The app exited during startup; see $(Join-Path $publishDir app.log)" }
         # ready = the published app answers AND reaches the behaviour service (its /api/diag says so)
         try { if ((Invoke-WebRequest "$baseUrl/api/diag" -UseBasicParsing -TimeoutSec 10).Content -match '"upstreamReachable":true') { $up = $true; break } } catch { }
         Start-Sleep -Seconds 1
@@ -68,7 +79,8 @@ try {
     dotnet build $testProject -c Release --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw 'E2EUI build failed' }
     $playwright = Join-Path $testProject 'bin/Release/net10.0/playwright.ps1'
-    powershell -ExecutionPolicy Bypass -File $playwright install chromium | Out-Null
+    # Linux runners also need Chromium's system libraries
+    if ($onWindows) { & $playwright install chromium | Out-Null } else { & $playwright install --with-deps chromium | Out-Null }
 
     $env:BASE_URL = $baseUrl
     if (-not $env:SHOT_DIR) { $env:SHOT_DIR = Join-Path $repoRoot 'logs/e2eui' }  # screenshots + gpu.txt
@@ -80,7 +92,9 @@ try {
 }
 finally {
     if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
-    # the venv python.exe is a launcher with a child interpreter: stop the whole tree
-    if ($service -and -not $service.HasExited) { taskkill /T /F /PID $service.Id | Out-Null }
+    if ($service -and -not $service.HasExited) {
+        # on Windows the venv python.exe is a launcher with a child interpreter: stop the whole tree
+        if ($onWindows) { taskkill /T /F /PID $service.Id | Out-Null } else { Stop-Process -Id $service.Id -Force }
+    }
 }
 exit $exit

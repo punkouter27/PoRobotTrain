@@ -140,7 +140,7 @@ The contract is in `docs/service_api.md` sections 4-7 and the code is in `RobotC
 |---|---|
 | Monitoring (read-only) | Health summary, alarm and fault log (CSV export), battery estimate, motor temperature trends, head camera (twin view), versions and policy gates, IMU check |
 | Control (simulation only) | Modes (damp / hold / zero torque), named poses, record and replay (teach mode), timeline editor, local motion store (checksummed import/export), session limits that can only tighten, touch thumbsticks for the walk sandbox |
-| Setup | Pre-flight checklist (an extra gate before any real-robot run), joint zero-offset wizard (stored, never applied), network and connection profiles |
+| Setup | Joint zero-offset wizard (stored, never applied), network and connection profiles |
 | Help | `docs/*.md` per page, and a local chat assistant with memory that answers status questions and stays suggest-only |
 
 Poses, motions and modes power several joints at once, so they run only on the simulated stand twin (practice,

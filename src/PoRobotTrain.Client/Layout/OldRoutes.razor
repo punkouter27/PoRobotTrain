@@ -1,0 +1,23 @@
+@page "/library"
+@page "/robot-health"
+@page "/walk"
+@inject NavigationManager Nav
+
+@* Old addresses from before the 4-tab layout: each page has one route now; bookmarks land on it. *@
+
+@code {
+    private static readonly Dictionary<string, string> Moved = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["library"] = "/skills",
+        ["robot-health"] = "/system",
+        ["walk"] = "/lab",
+    };
+
+    protected override void OnInitialized()
+    {
+        var rel = Nav.ToBaseRelativePath(Nav.Uri);
+        var cut = rel.IndexOfAny(['?', '#']);
+        var (page, rest) = cut < 0 ? (rel, string.Empty) : (rel[..cut], rel[cut..]);
+        Nav.NavigateTo(Moved.GetValueOrDefault(page.Trim('/'), "/") + rest, replace: true);
+    }
+}

@@ -1,4 +1,3 @@
-@page "/robot-health"
 @page "/system"
 @implements IAsyncDisposable
 @inject RobotApiClient Console
@@ -11,8 +10,8 @@
 
 <SectionTabs Group="system" />
 
-<div class="ops-grid">
-    <section class="po-card ops-span2">
+<div class="ops-grid ops-grid--health">
+    <section class="po-card hp-health ops-span2">
         <div class="sec-hdr">
             <h1 class="dash-h1">ROBOT HEALTH</h1>
             <span class="po-pill @(_health?.Overall == "ok" ? "po-pill--ok" : _health is null ? string.Empty : "po-pill--bad")">
@@ -34,7 +33,7 @@
             {
                 <RadzenButton class="@($"po-plain po-chip {(_source == s ? " active" : string.Empty)}")" Click="() => SetSource(s)">@SourceLabel(s)</RadzenButton>
             }
-            <RadzenButton class="po-plain po-chip" Click="() => _showDetails = !_showDetails" aria-expanded="@_showDetails">@(_showDetails ? "Hide details" : "Show details")</RadzenButton>
+            <RadzenButton class="po-plain po-chip" Click="() => _showDetails = !_showDetails" aria-expanded="@(_showDetails ? "true" : "false")">@(_showDetails ? "Hide details" : "Show details")</RadzenButton>
             <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears after "Read pose" on Operate.</span>
         </div>
         @if (_healthError is not null)
@@ -66,7 +65,7 @@
     </section>
 
     @* docs/prd.md C1: every read-only diagnostics run of the real R1, saved with its date (run it from the Robots page) *@
-    <section class="po-card ops-span2">
+    <section class="po-card hp-diag ops-span2">
         <div class="sec-hdr"><h2 class="tel-title">DIAGNOSTICS HISTORY (REAL R1)</h2>
             <span class="po-pill @(_diag?.Today is null ? "po-pill--bad" : "po-pill--ok")">@(_diag?.Today is null ? "not passed today" : "passed today")</span></div>
         @if (_diag is null || _diag.Runs.Count == 0)
@@ -91,13 +90,13 @@
         }
     </section>
 
-    <section class="po-card">
+    <section class="po-card hp-cam">
         <div class="sec-hdr"><h2 class="tel-title">HEAD CAMERA (VIRTUAL ROBOT VIEW)</h2><span class="po-pill">~4 FPS</span></div>
         <img class="cam-img" src="@_camUrl" alt="What the R1 head camera sees on the virtual robot at the current pose" />
         <p class="po-muted">Rendered from the virtual robot's <code>head_rgbd</code> camera at the virtual pose. The physical robot's camera stream is not available yet: the robot has no video streamer (planned with Level 3).</p>
     </section>
 
-    <section class="po-card">
+    <section class="po-card hp-power">
         <div class="sec-hdr"><h2 class="tel-title">BATTERY & POWER</h2>
             @if (_power?.Available == true)
             {
@@ -120,7 +119,7 @@
         }
     </section>
 
-    <section class="po-card ops-span2">
+    <section class="po-card hp-temps ops-span2">
         <div class="sec-hdr"><h2 class="tel-title">MOTOR TEMPERATURES (LAST 10 MIN)</h2>
             @if (_temps?.Hottest is { } h)
             {
@@ -158,7 +157,7 @@
         }
     </section>
 
-    <section class="po-card">
+    <section class="po-card hp-imu">
         <div class="sec-hdr"><h2 class="tel-title">IMU CHECK (LAST 60 S)</h2>
             @if (_imu is not null)
             {
@@ -186,7 +185,7 @@
 
     @if (Ui.Advanced)
     {
-    <section class="po-card">
+    <section class="po-card hp-versions">
         <div class="sec-hdr"><h2 class="tel-title">VERSIONS</h2>
             @if (_versions is not null)
             {
@@ -220,7 +219,7 @@
     </section>
     }
 
-    <section class="po-card ops-span2">
+    <section class="po-card hp-log ops-span2">
         <div class="sec-hdr"><h2 class="tel-title">ALARM & FAULT LOG</h2>
             <span class="po-muted">@(_events?.Counts is { } c ? $"{c.GetValueOrDefault("critical")} critical · {c.GetValueOrDefault("warn")} warnings · {c.GetValueOrDefault("info")} info" : string.Empty)</span>
         </div>

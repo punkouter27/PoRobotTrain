@@ -16,4 +16,4 @@ PoRobotTrain is an RL-trained Unitree R1 digital twin and sim-to-real pipeline. 
 
 ## Workflow & Verification
 - Preserve local work; do not commit, push, or deploy unless requested. One headless browser at a time. Never run test suites against the live site.
-- Verify: `ruff check .`, `ruff format --check .`, `pytest`, `python web/build.py --check`, `dotnet format PoRobotTrain.slnx --verify-no-changes`, `dotnet build PoRobotTrain.slnx -c Release`, `dotnet test` (Unit, Integration), and `scripts/run-e2eui.ps1`.
+- Verify with the one command list in `docs/agent_reference.md` §3 (CI runs the same, plus test-tier caps).

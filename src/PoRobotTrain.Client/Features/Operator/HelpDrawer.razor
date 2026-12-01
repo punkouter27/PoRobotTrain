@@ -7,7 +7,7 @@
 @inject IWebAssemblyHostEnvironment HostEnv
 
 @* Feature #19: the repo's docs/*.md in a drawer, opened on the document for the current page. *@
-<RadzenButton class="po-plain po-nav__link help-btn" Click="ToggleAsync" aria-expanded="@_open" aria-controls="help-drawer" title="Help for this page">? Help</RadzenButton>
+<RadzenButton class="po-plain po-nav__link help-btn" Click="ToggleAsync" aria-expanded="@(_open ? "true" : "false")" aria-controls="@(_open ? "help-drawer" : null)" title="Help for this page">? Help</RadzenButton>
 
 @if (_open)
 {

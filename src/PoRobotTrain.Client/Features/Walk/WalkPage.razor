@@ -1,4 +1,3 @@
-@page "/walk"
 @page "/lab"
 @using System.Globalization
 @using System.Text.Json
@@ -45,18 +44,18 @@
         <div class="ctrl-row">
             <span class="ctrl-label">Mode</span>
             <div class="size-row">
-                <RadzenButton class="@($"po-plain po-chip {(_mode == "policy" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@(_mode == "policy")" Click='() => _mode = "policy"'>Walking policy</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_mode == "hold" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@(_mode == "hold")" Click='() => _mode = "hold"'>Hold pose (test)</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_mode == "free_hold" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@(_mode == "free_hold")" title="Every joint PD-held at its default angle, without the virtual harness: the robot tips over in about a second" Click='() => _mode = "free_hold"'>Hold without harness (topples)</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_mode == "policy" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@((_mode == "policy") ? "true" : "false")" Click='() => _mode = "policy"'>Walking policy</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_mode == "hold" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@((_mode == "hold") ? "true" : "false")" Click='() => _mode = "hold"'>Hold pose (test)</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_mode == "free_hold" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@((_mode == "free_hold") ? "true" : "false")" title="Every joint PD-held at its default angle, without the virtual harness: the robot tips over in about a second" Click='() => _mode = "free_hold"'>Hold without harness (topples)</RadzenButton>
             </div>
             <FieldError Message="@StartError("Mode")" />
         </div>
         <div class="ctrl-row">
             <span class="ctrl-label">Course</span>
             <div class="size-row">
-                <RadzenButton class="@($"po-plain po-chip {(_course == "loop" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@(_course == "loop")" Click='() => _course = "loop"'>Loop (checkpoints + obstacles)</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_course == "flat" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@(_course == "flat")" Click='() => _course = "flat"'>Flat</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_course == "procedural" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@(_course == "procedural")" title="Seeded terrain (stairs, ramps, stepping stones, clutter, planks), the same generator training uses" Click='() => _course = "procedural"'>Procedural terrain</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_course == "loop" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@((_course == "loop") ? "true" : "false")" Click='() => _course = "loop"'>Loop (checkpoints + obstacles)</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_course == "flat" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@((_course == "flat") ? "true" : "false")" Click='() => _course = "flat"'>Flat</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_course == "procedural" ? "active" : string.Empty)}")" Disabled="@Running" aria-pressed="@((_course == "procedural") ? "true" : "false")" title="Seeded terrain (stairs, ramps, stepping stones, clutter, planks), the same generator training uses" Click='() => _course = "procedural"'>Procedural terrain</RadzenButton>
             </div>
             @if (_course == "procedural")
             {
@@ -87,7 +86,17 @@
         {
             <div class="po-muted walk-idle-note">Drive, throw, replay, action filter and voice appear once the sandbox runs.</div>
         }
-        <div class="sub-section sub-section--virtual @(Running ? string.Empty : "walk-idle-hide")">
+        else
+        {
+            @* one tool at a time keeps the sandbox on one screen; hidden tools stay in the page (the sticks hold JS refs) *@
+            <div class="walk-tabs" role="tablist" aria-label="Sandbox tools">
+                @foreach (var (id, label) in ToolTabs)
+                {
+                    <RadzenButton class="@($"po-plain po-chip {(_tool == id ? "active" : string.Empty)}")" role="tab" aria-selected="@(_tool == id ? "true" : "false")" Click="() => _tool = id">@label</RadzenButton>
+                }
+            </div>
+        }
+        <div class="sub-section sub-section--virtual walk-drive @(Running ? ToolOff("drive") : "walk-idle-hide")">
             <div class="sec-hdr">
                 <span class="sub-title sub-title--virtual">DRIVE</span>
                 <span class="po-pill @(DriveEnabled ? "po-pill--blue" : string.Empty)">@(DriveEnabled ? "ACTIVE" : "LOCKED")</span>
@@ -128,9 +137,9 @@
             <div class="po-muted">Release everything and the command returns to zero. The service also zeroes it 0.5 s after the last command.</div>
         </div>
 
-        <WalkSimTools State="_state" Online="_online" OnToast="t => _toast = t" OnRefresh="RefreshAsync" />
+        <WalkSimTools State="_state" Online="_online" OnToast="t => _toast = t" OnRefresh="RefreshAsync" Tool="@(Running ? _tool : null)" />
 
-        <div class="ctrl-row @(Running ? string.Empty : "walk-idle-hide")">
+        <div class="ctrl-row @(Running ? ToolOff("voice") : "walk-idle-hide")">
             <span class="ctrl-label">Voice</span>
             <VoiceInput @ref="_voice" Disabled="@(!DriveEnabled)" OnPartial="t => _heard = t" OnFinal="OnVoiceAsync"
                         IdleHint="Say: walk forward, turn left, faster, stop. A spoken command is held until stop or a key." />
@@ -197,6 +206,14 @@
         ("vy+", "◀", "Sidestep left (hold)"), ("vx-", "▼", "Back (hold)"), ("vy-", "▶", "Sidestep right (hold)"),
     ];
 
+    private static readonly (string Id, string Label)[] ToolTabs =
+        [("drive", "Drive"), ("throw", "Throw"), ("replay", "Replay"), ("filter", "Action filter"), ("scenario", "Scenario"), ("voice", "Voice")];
+
+    private string _tool = "drive";
+    private bool _gotFrame;  // until the first state arrives the pill says CONNECTING, not OFFLINE
+
+    private string ToolOff(string id) => _tool == id ? string.Empty : "walk-tool-off";
+
     private ElementReference _canvas;
     private IJSObjectReference? _module;
     private ElementReference _stickL, _stickR;
@@ -225,7 +242,7 @@
 
     private string? StartError(string field) => _startErrors.GetValueOrDefault(field);
 
-    private string StatePill => !_online ? "OFFLINE"
+    private string StatePill => !_gotFrame ? "CONNECTING…" : !_online ? "OFFLINE"
         : Running ? (_state!.Mode switch { "hold" => "HOLD POSE", "free_hold" => "NO HARNESS", _ => "WALKING" })
         : _state is { PolicyAvailable: false } ? "NO POLICY" : "IDLE";
 
@@ -271,6 +288,7 @@
             var (state, err) = await Api.GetWalkStateAsync();
             _state = state;
             _online = state is not null;
+            _gotFrame = true;
             _error = err;
         }
         StateHasChanged();
@@ -282,6 +300,7 @@
         _state = string.IsNullOrEmpty(stateJson) ? null : JsonSerializer.Deserialize(stateJson, RobotJsonContext.Default.WalkStateDto);
         _input = JsonSerializer.Deserialize(inputJson, TwinInteropJsonContext.Default.WalkDriveInput);
         _online = _state is not null;
+        _gotFrame = true;
         _error = string.IsNullOrEmpty(error) ? null : error;
         if (_driver is not null && DriveEnabled != _driveEnabled)
         {

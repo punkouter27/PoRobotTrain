@@ -14,7 +14,7 @@
     private string Title => !Ui.Online
         ? "The behaviour service is not reachable: start python -m robotcontrol.behaviours.service"
         : Ui.RealConnected
-            ? "The physical R1 is streaming state. Before it plays: virtual play, no-power check, pre-flight and confirmation."
+            ? "The physical R1 is streaming state. Before it plays: virtual play, no-power check, automatic pre-flight checks and confirmation."
             : "No physical robot connected: only the virtual robot (left column) can play.";
 
     protected override void OnInitialized() => Ui.Changed += OnChanged;

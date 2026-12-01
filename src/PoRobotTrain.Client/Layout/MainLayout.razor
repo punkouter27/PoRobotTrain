@@ -23,7 +23,7 @@
             <NavLink href="/lab" class="@LabLinkClass">Sim Lab</NavLink>
             <NavLink href="/system" class="@SystemLinkClass">System</NavLink>
             <RadzenButton class="@($"po-plain po-nav__link {(_askOpen ? "active" : string.Empty)}")"
-                          aria-expanded="@_askOpen" aria-controls="po-ask-panel"
+                          aria-expanded="@(_askOpen ? "true" : "false")" aria-controls="@(_askOpen ? "po-ask-panel" : null)"
                           title="Ask status questions or suggest moves"
                           Click="() => _askOpen = !_askOpen">Ask R1</RadzenButton>
             <HelpDrawer />
@@ -31,7 +31,8 @@
         <div class="po-header__right">
             <RobotBadge />
             <label class="adv-toggle" title="Show engineering detail: raw error metrics, joint jog, ghost overlay, modes, session limits, calibration and versions">
-                <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" /> Advanced
+                <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" aria-label="Advanced: show engineering detail"
+                                InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Advanced: show engineering detail" })" /> Advanced
             </label>
             @* No STOP here: the red STOP lives in the real-robot column of the Operate page (docs/prd.md B1). *@
         </div>
@@ -73,9 +74,9 @@
 
     private string Page => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
     private string OperateLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
-    private string SkillsLinkClass => Page is "skills" or "library" ? "po-nav__link active" : "po-nav__link";
-    private string LabLinkClass => Page is "lab" or "lab/compare" or "walk" or "motions" or "robustness" ? "po-nav__link active" : "po-nav__link";
-    private string SystemLinkClass => Page is "system" or "robot-health" or "setup" or "diag" ? "po-nav__link active" : "po-nav__link";
+    private string SkillsLinkClass => Page is "skills" ? "po-nav__link active" : "po-nav__link";
+    private string LabLinkClass => Page is "lab" or "lab/compare" or "motions" or "robustness" ? "po-nav__link active" : "po-nav__link";
+    private string SystemLinkClass => Page is "system" or "setup" or "diag" ? "po-nav__link active" : "po-nav__link";
 
     protected override async Task OnInitializedAsync()
     {

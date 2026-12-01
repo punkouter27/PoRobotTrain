@@ -24,8 +24,11 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
-STATIC = ["style.css", "favicon.svg", "diag.js", "showcase_twin.js", "staticwebapp.config.json"]
+STATIC = ["style.css", "diag.js", "showcase_twin.js", "staticwebapp.config.json"]
 TWIN_SRC = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "twin"
+# The console's favicon and brand tokens, so the two sites cannot drift (one copy of each, in the client's wwwroot).
+CLIENT_WWW = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot"
+SHARED = {"favicon.svg": CLIENT_WWW / "favicon.svg", "brand.css": CLIENT_WWW / "brand" / "brand.css"}
 TWIN_FILES = ("r1_stand.glb", "twin_manifest.json")
 # Self-hosted three.js for the showcase twin: the subset it imports, copied from the Blazor client's wwwroot/lib (one
 # source, nothing from a CDN). The importmap goes inline into index.html and its sha256 into the CSP.
@@ -162,6 +165,8 @@ def build(dist: Path) -> str:
         shots.append({"url": f"screenshots/{src.name}", "caption": s["caption"], "width": w, "height": h})
     for name in STATIC:
         shutil.copyfile(WEB / name, dist / name)
+    for name, src in SHARED.items():
+        shutil.copyfile(src, dist / name)
     if TWIN_SRC.is_dir():
         (dist / "twin").mkdir(exist_ok=True)
         for tf in TWIN_FILES:
