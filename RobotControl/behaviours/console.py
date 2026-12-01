@@ -22,7 +22,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
 from .. import CONFIGS_DIR, LOGS_DIR, MODELS_DIR, PACKAGE_DIR
-from . import diagnostics, ops
+from . import diagnostics, head_skills, ops
 from .chat import ChatAssistant
 from .mirror import ROBOT
 from .motions import MODES, MotionLibrary, Recorder, SimPlayer, validate_clip
@@ -236,6 +236,29 @@ class Console:
                 " (with warnings)" if rep["overall"] == "warn" else "")  # fmt: skip
         return False, "press Run diagnostics in the real R1 column (read-only)"
 
+    def _selected_brain_check(self) -> tuple:
+        """Pre-flight: the brain of the behaviour about to run (the one previewed for the run), not Level 0 (owner
+        decision 2026-11-30). A trained skill must have passed validation for its exact file and have been trained on
+        today's joint map; a coded move has no brain."""
+        p = self.svc.previewed or self.svc.checked
+        sid = (p or {}).get("behaviour")
+        if not sid:
+            return False, "play the behaviour on the virtual robot first"
+        sk = head_skills.SKILLS.get(sid)
+        if sk is None:
+            return True, f"{sid}: coded move, no trained brain"
+        st = head_skills.skill_status(sid)
+        if st["state"] != "ready":
+            return False, f"{sk.label}: {st['reason']}"
+        meta = head_skills._load_yaml(Path(st["dir"]) / "deploy.yaml").get("metadata") or {}
+        trained = str(meta.get("joint_map_sha256") or "")
+        current = ops.sha256_file(PACKAGE_DIR / "configs/r1_joint_map.yaml")[:16]
+        if not trained:
+            return False, f"{sk.label}: its export does not say which joint map it was trained on"
+        if trained != current[: len(trained)]:
+            return False, f"{sk.label}: trained on joint map {trained[:8]}, this robot uses {current[:8]}: retrain it"
+        return True, f"{sk.label}: validated, joint map {current[:8]}"
+
     # ------------------------------------------------------------------ pre-flight (#18)
     def _preflight_auto(self) -> list[dict]:
         now = time.time()
@@ -246,9 +269,7 @@ class Console:
         robot_host = ROBOT.split("@", 1)[-1]
         rows = [
             ("l0_validated", "Level 0 validation report passed", lambda: ops.level0_validation_passed()),
-            ("policies", "Policies validated and trained on this joint map",
-             lambda: (all(p["ok"] and p["joint_map_matches"] is not False for p in ops.policy_versions()
-                          if p["name"] == "r1_level0_upperbody"), "r1_level0_upperbody")),
+            ("policies", "Selected behaviour's brain validated on this joint map", self._selected_brain_check),
             ("robot_reachable", f"Robot reachable ({robot_host}:22)", lambda: ops.tcp_probe(robot_host, 22, 0.5)[::2]),
             ("fresh_state", "Robot state read in the last 60 s (Snapshot)",
              lambda: (age is not None and age < 60.0, f"{age:.0f} s ago" if age is not None else "take a Snapshot")),

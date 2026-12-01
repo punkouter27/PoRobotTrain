@@ -501,7 +501,8 @@ Manual items: `on_stand`, `estop_tested`, `area_clear`, `head_forward`, `battery
 30 min. Automatic items:
 
 - the Level 0 validation report passed
-- the policy matches the joint map
+- the brain of the behaviour about to run (the one previewed for the run) passed validation for its exact file and
+  was trained on this joint map; a coded move has no brain (owner decision 2026-11-30: this used to check Level 0 only)
 - the robot is reachable
 - robot state was read in the last 60 s
 - **diagnostics passed today** (`diagnostics`): today's newest saved diagnostics run passed (owner decision

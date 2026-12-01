@@ -348,6 +348,13 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
 .estop { position: relative; z-index: 80; } /* above the help drawer: STOP is always reachable */
 .estop--real { margin: 10px 0 4px; }
 .estop--real .estop__btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px; }
+/* the virtual card's Stop: same size and place as the red STOP (cards line up), plain blue: red means hardware */
+.estop--virtual { margin: 10px 0 4px; }
+.estop--virtual .estop__btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px;
+  background: rgba(39,112,224,.24); border-color: #4a7fd0; color: #cfe0ff; }
+.estop--virtual .estop__btn:hover { background: rgba(39,112,224,.4); }
+.estop--virtual .estop__btn[disabled] { opacity: .45; cursor: default; }
+.rc-move__n { font-weight: 700; color: var(--po-muted); }
 .estop__btn {
   display: inline-flex; align-items: center; gap: 6px; border: 2px solid #ff8a85; border-radius: 8px; cursor: pointer;
   background: var(--po-danger); color: #fff; font: inherit; font-weight: 800; letter-spacing: .04em; padding: 6px 12px; min-height: 36px;

@@ -475,3 +475,8 @@ def test_preflight_brief_in_status_is_cheap(svc):
     assert svc.status()["console"]["preflight"]["complete"] is True
     svc.console._auto_cache = (time.time(), [{"id": "x", "label": "Robot reachable", "ok": False, "detail": ""}])
     assert svc.status()["console"]["preflight"] == {"complete": False, "open": 1, "reason": "Robot reachable"}
+
+
+def test_service_server_accepts_bursts_of_connections():
+    """Review 2026-11-30: the stdlib default backlog of 5 refused /diag's parallel probes on Windows."""
+    assert S.ServiceHTTPServer.request_queue_size >= 64

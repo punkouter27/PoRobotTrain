@@ -433,3 +433,21 @@ def test_skills_report_labels_every_skill_and_version():
         assert row["portable"] is False or row["kind"] == "world"
         for v in row["versions"]:
             assert v["kind"] in hs.BRAIN_KINDS + (None,) and isinstance(v["portable"], bool)
+
+
+def test_skill_detail_reads_both_training_log_formats(tmp_path, monkeypatch):
+    """The stand trainer and the UNITE floor trainer write different train_log.csv columns (review 2026-11-30)."""
+    from robotcontrol.behaviours import skill_versions
+
+    stand, floor = tmp_path / "v1", tmp_path / "v2"
+    for d in (stand, floor):
+        d.mkdir()
+        (d / "deploy.yaml").write_text("metadata: {}\n", encoding="utf-8")
+    (stand / "train_log.csv").write_text("iter,time_s,reward_mean,track_err_deg\n1,1.0,0.5,9.0\n2,2.0,0.7,3.0\n")
+    (floor / "train_log.csv").write_text("iter,env_steps,wall_s,mean_return\n1,10,31.0,0.0\n2,20,59.6,-69.2\n")
+    monkeypatch.setattr(skill_versions, "versions_dir", lambda sid: tmp_path)
+    s = S.skill_detail("hold_centre", 1)["curve"]
+    assert s["track_err_deg"] == [9.0, 3.0] and s["reward"] == [0.5, 0.7]
+    f = S.skill_detail("hold_centre", 2)
+    assert f["ok"] and f["curve"]["iter"] == [1, 2] and f["curve"]["track_err_deg"] == []
+    assert f["curve"]["time_s"] == [31.0, 59.6] and f["curve"]["reward"] == [0.0, -69.2]

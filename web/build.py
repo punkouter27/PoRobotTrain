@@ -22,7 +22,9 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
-STATIC = ["style.css", "diag.js", "staticwebapp.config.json"]
+STATIC = ["style.css", "diag.js", "showcase_twin.js", "staticwebapp.config.json"]
+TWIN_SRC = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "twin"
+TWIN_FILES = ("r1_stand.glb", "twin_manifest.json", "policy.onnx", "policy_golden.json")
 GROUPS = ("api", "data", "service")
 KINDS = ("files", "version", "none")
 
@@ -47,6 +49,15 @@ def render_content(site: dict, shots: list[dict]) -> str:
     parts.append('<ul class="facts">')
     parts += [f"<li><b>{e(k)}</b>{e(v)}</li>" for k, v in site["facts"]]
     parts.append("</ul>")
+    parts.append(
+        '<section class="playground" aria-label="Interactive 3D Unitree R1 digital twin">'
+        '<canvas id="showcase-twin-canvas" class="playground__canvas"></canvas>'
+        '<div class="playground__bar">'
+        '<label>Head yaw <input id="showcase-yaw" type="range" min="-30" max="30" value="0"></label>'
+        '<label>Right shoulder <input id="showcase-arm" type="range" min="-30" max="30" value="0"></label>'
+        '<span id="showcase-twin-status" class="playground__status">Loading 3D twin…</span>'
+        '</div></section><script type="module" src="showcase_twin.js"></script>'
+    )
     parts.append('<h2 id="screenshots">Screenshots</h2><div class="shots">')
     for s in shots:
         parts.append(
@@ -120,6 +131,12 @@ def build(dist: Path) -> str:
         shots.append({"url": f"screenshots/{src.name}", "caption": s["caption"], "width": w, "height": h})
     for name in STATIC:
         shutil.copyfile(WEB / name, dist / name)
+    if TWIN_SRC.is_dir():
+        (dist / "twin").mkdir(exist_ok=True)
+        for tf in TWIN_FILES:
+            src_f = TWIN_SRC / tf
+            if src_f.is_file():
+                shutil.copyfile(src_f, dist / "twin" / tf)
     # X-Commit on every response, so the workflow (and anyone) can confirm which commit is live
     swa = json.loads((dist / "staticwebapp.config.json").read_text(encoding="utf-8"))
     swa.setdefault("globalHeaders", {})["x-commit"] = commit or "unknown"

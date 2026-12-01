@@ -6,10 +6,12 @@
 // pelvis pose the service's headless MuJoCo reports, the course (boxes, checkpoint rings) is drawn from its geometry
 // and the camera follows the robot.
 import * as THREE from "three/webgpu";
-import { abs, color, dot, float, mix, normalView, positionViewDirection, pow, sin, time, uniform } from "three/tsl";
+import { abs, color, dot, float, mix, normalView, pass, positionViewDirection, pow, sin, time, uniform } from "three/tsl";
+import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as fk from "./fk.js";
 
 const DRACO_PATH = "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/";
@@ -62,6 +64,14 @@ class Twin {
     this.prevJob = null;
     this.ghostOn = true;
     this.reachOn = false;
+    this.overlayMode = "status"; // #6: "status" | "thermal" | "torque" | "error"
+    this.focusJoint = -1;
+    this.cableOn = false;
+    this.labFxOn = false;
+    this.bloomOn = false;
+    this.studioIblOn = true;
+    this.prevFootContacts = 0;
+    this.comTrailPts = [];
     this.feedback = { self: [], stand: [] };
     this.clock = new THREE.Clock();
   }
@@ -92,14 +102,43 @@ class Twin {
     scene.add(sun);
     scene.add(sun.target);
     this.sun = sun;
+    // #3 Studio IBL via PMREM + RoomEnvironment (zero external network download)
+    try {
+      const pmrem = new THREE.PMREMGenerator(r);
+      this._envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = this._envTex;
+      scene.environmentIntensity = 0.65;
+      pmrem.dispose();
+    } catch (e) {
+      console.warn("[twin] PMREM studio IBL unavailable", e);
+    }
+
+    // #3 Procedural PBR workshop rubber-mat floor texture
     const floorSize = this.mode === "walk" ? 80 : 30;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorSize, floorSize), new THREE.MeshStandardNodeMaterial({ color: "#151c2b", roughness: 0.95 }));
+    const floorTex = this._makeWorkshopFloorTexture();
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorSize, floorSize),
+      new THREE.MeshStandardNodeMaterial({ color: "#1a2234", map: floorTex, roughness: 0.88, metalness: 0.08 })
+    );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
     const grid = this.mode === "walk" ? new THREE.GridHelper(40, 80, "#2c3954", "#1d2638") : new THREE.GridHelper(12, 48, "#2c3954", "#1d2638");
     grid.position.y = 0.001;
     scene.add(grid);
+
+    // #9 WebGPU selective post-processing bloom (emissive > 0.9 only; enabled on demand via setBloom)
+    if (this.backend === "webgpu") {
+      try {
+        const pp = new THREE.PostProcessing(r);
+        const scenePass = pass(scene, this.camera);
+        const sceneColor = scenePass.getTextureNode("output");
+        pp.outputNode = sceneColor.add(bloom(sceneColor, 0.35, 0.4, 0.9));
+        this._postProcessing = pp;
+      } catch (e) {
+        console.warn("[twin] WebGPU post-processing unavailable", e);
+      }
+    }
 
     this.zUp = new THREE.Group();
     this.zUp.rotation.x = -Math.PI / 2; // MuJoCo z-up -> three.js y-up
@@ -148,8 +187,13 @@ class Twin {
       import("./collide.js").then((m) => m.createChecker(this.model)).then((c) => (this.checker = c)),
       import("./audio.js").then((m) => (this.audio = m)),
       import("./reach.js").then((m) => (this.reach = m)),
+      import("./thermal_fluid.js").then((m) => {
+        this.plume = new m.ThermalPlumeField(THREE, this.scene, 256);
+        this.cloth = new m.WalkClothBanner(THREE, this.zUp);
+      }),
+      import("./fleet.js").then((m) => (this.fleetMod = m)),
     ];
-    const names = ["particles", "rapier", "audio", "reach"];
+    const names = ["particles", "rapier", "audio", "reach", "labfx", "fleet"];
     (await Promise.allSettled(tasks)).forEach((r, i) => {
       out[names[i]] = r.status === "fulfilled" ? "ok" : String(r.reason?.message ?? r.reason);
       if (r.status === "rejected") console.warn(`[twin] ${names[i]} unavailable`, r.reason);
@@ -164,16 +208,73 @@ class Twin {
     return loader.loadAsync(url);
   }
 
+  _makeWorkshopFloorTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#182030";
+    ctx.fillRect(0, 0, 256, 256);
+    // Subtle workshop rubber-mat dimples + tile seam
+    ctx.fillStyle = "#1e283c";
+    for (let y = 8; y < 256; y += 16) {
+      for (let x = 8; x < 256; x += 16) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = "#26334d";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 254, 254);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(this.mode === "walk" ? 32 : 12, this.mode === "walk" ? 32 : 12);
+    return tex;
+  }
+
+  _makePropTexture(kind) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const ctx = c.getContext("2d");
+    if (kind === "box") {
+      // Stylized wooden crate slats (#15)
+      ctx.fillStyle = "#b87333";
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = "#6e4016";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, 120, 120);
+      ctx.beginPath();
+      ctx.moveTo(8, 8); ctx.lineTo(120, 120);
+      ctx.moveTo(120, 8); ctx.lineTo(8, 120);
+      ctx.stroke();
+    } else {
+      // Stylized soccer / lab target ball panels (#15)
+      ctx.fillStyle = "#eef1f7";
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = "#1f2937";
+      for (let y = 16; y < 128; y += 32) {
+        for (let x = 16; x < 128; x += 32) {
+          ctx.beginPath();
+          ctx.arc(x + ((y / 32) % 2) * 16, y, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
   _statusMaterial(src) {
     const base = src.color?.clone() ?? new THREE.Color("#c8ccd4");
     const uStatus = uniform(new THREE.Color(0, 0, 0));
     const uAmt = uniform(0);
+    const uFocus = uniform(0);
     const m = new THREE.MeshStandardNodeMaterial({ metalness: src.metalness ?? 0.35, roughness: src.roughness ?? 0.45 });
     const rim = pow(float(1).sub(abs(dot(normalView, positionViewDirection))), 2.5);
     const pulse = sin(time.mul(5)).mul(0.2).add(0.8);
-    m.colorNode = mix(color(base), uStatus, uAmt.mul(0.6));
-    m.emissiveNode = uStatus.mul(uAmt).mul(rim.mul(1.4).add(0.25)).mul(pulse);
-    return { m, uStatus, uAmt };
+    m.colorNode = mix(color(base), uStatus, uAmt.mul(0.68));
+    const focusGlow = color("#3dc7f2").mul(uFocus).mul(rim.mul(1.8).add(0.15));
+    m.emissiveNode = uStatus.mul(uAmt).mul(rim.mul(1.5).add(0.28)).mul(pulse).add(focusGlow);
+    return { m, uStatus, uAmt, uFocus };
   }
 
   _prepareRobot(root) {
@@ -287,20 +388,54 @@ class Twin {
 
   _frame() {
     const dt = Math.min(0.1, this.clock.getDelta());
+    let maxVel = 0;
     if (this.walk) {
       this._walkFrame(dt);
     } else if (this.target) {
       const k = 1 - Math.exp(-dt / 0.12); // poll is ~350 ms; ease so motion reads as continuous
-      this.angles = this.angles.map((a, i) => (this.target[i] == null ? a : a + (this.target[i] - a) * k));
+      this.angles = this.angles.map((a, i) => {
+        if (this.target[i] == null) return a;
+        const next = a + (this.target[i] - a) * k;
+        maxVel = Math.max(maxVel, Math.abs(next - a) / Math.max(dt, 0.005));
+        return next;
+      });
       this._applyPose(this.robot, this.angles);
     }
     this.controls.update();
     this.particles?.tick(dt);
+    // #20 Lab FX: thermal plumes & walk cloth finish banner
+    if (this.plume) {
+      if (this.labFxOn && this.state.temps) {
+        this.state.temps.forEach((t, i) => {
+          if (t >= 55 && Math.random() < 0.35) {
+            const wp = this._jointWorld(i);
+            if (wp) this.plume.seed(wp, t);
+          }
+        });
+      }
+      this.plume.step(dt, this.labFxOn);
+    }
+    if (this.cloth) {
+      const pelvisPos = this.walk?.rootPos ?? null;
+      this.cloth.step(dt, pelvisPos, this.mode === "walk" && this.labFxOn);
+    }
+    // #18 Umbilical cable async step in Rapier worker (stand mode)
+    if (this.cableOn && this.mode !== "walk" && this.checker?.stepCable && !this._cableBusy) {
+      this._cableBusy = true;
+      this.checker
+        .stepCable(this.angles, dt)
+        .then((res) => res && this._syncCable(res))
+        .catch(() => {})
+        .finally(() => (this._cableBusy = false));
+    }
     if (this.audio?.isEnabled()) {
       const fwd = this.camera.getWorldDirection(new THREE.Vector3());
       this.audio.setListener(this.camera.position, fwd, this.camera.up);
+      // #10 Drive procedural servo whine from live angular velocity
+      this.audio.setServoLoad?.(Math.min(1, maxVel / 90), this.state.job ? 0.5 : 0.15);
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.bloomOn && this._postProcessing) this._postProcessing.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   // ------------------------------------------------------------------ walk mode (Level 2 sandbox)
@@ -428,7 +563,15 @@ class Twin {
         const geo = p.kind === "box"
           ? new THREE.BoxGeometry(2 * (s[0] ?? 0.125), 2 * (s[1] ?? s[0] ?? 0.125), 2 * (s[2] ?? s[0] ?? 0.125))
           : new THREE.SphereGeometry(s[0] ?? 0.1, 20, 14);
-        mesh = new THREE.Mesh(geo, new THREE.MeshStandardNodeMaterial({ color: p.kind === "box" ? "#d9822b" : "#e8505b", roughness: 0.6 }));
+        this._propTex ??= { box: this._makePropTexture("box"), ball: this._makePropTexture("ball") };
+        mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardNodeMaterial({
+            map: p.kind === "box" ? this._propTex.box : this._propTex.ball,
+            roughness: p.kind === "box" ? 0.78 : 0.42,
+            metalness: 0.05,
+          })
+        );
         mesh.castShadow = true;
         this.zUp.add(mesh);
         map.set(key, mesh);
@@ -462,8 +605,11 @@ class Twin {
       };
       this.phSupport = lines("#52d984");
       this.phForces = lines("#3dc7f2");
+      this.phTrail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicNodeMaterial({ color: "#ffe066", transparent: true, opacity: 0.65 }));
+      this.phTrail.frustumCulled = false;
+      this.phTrail.renderOrder = 4;
       for (const o of [this.phCom, this.phComFloor, this.phCp]) o.renderOrder = 5;
-      g.add(this.phCom, this.phComFloor, this.phCp, this.phSupport, this.phForces);
+      g.add(this.phCom, this.phComFloor, this.phCp, this.phSupport, this.phForces, this.phTrail);
       this.zUp.add(g);
     }
     const set = (line, pts) => line.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
@@ -472,6 +618,10 @@ class Twin {
     if (Array.isArray(com)) {
       this.phCom.position.set(...com);
       this.phComFloor.position.set(com[0], com[1], 0.01);
+      // #7 CoM momentum trail (last 90 samples)
+      this.comTrailPts.push(com[0], com[1], com[2]);
+      if (this.comTrailPts.length > 270) this.comTrailPts.splice(0, 3);
+      set(this.phTrail, this.comTrailPts);
     }
     const cp = ph?.capture_point;
     this.phCp.visible = Array.isArray(cp);
@@ -484,11 +634,25 @@ class Twin {
     }
     set(this.phSupport, seg);
     const f = [];
-    for (const c of Array.isArray(ph?.contacts) ? ph.contacts : []) {
+    const contacts = Array.isArray(ph?.contacts) ? ph.contacts : [];
+    for (const c of contacts) {
       if (!Array.isArray(c?.pos) || !Array.isArray(c?.force)) continue;
       const k = 0.0015; // m per N: the robot's weight (~250 N) draws about 0.4 m
       f.push(...c.pos, c.pos[0] + k * c.force[0], c.pos[1] + k * c.force[1], c.pos[2] + k * c.force[2]);
+      // #7 Foot-slip sparks & #10 impact audio
+      const horiz = Math.hypot(c.force[0], c.force[1]);
+      if (horiz > 45 && this.particles) {
+        const wp = this.zUp.localToWorld(new THREE.Vector3(...c.pos));
+        this.particles.footSlip(wp, horiz / 120);
+      }
     }
+    if (contacts.length > this.prevFootContacts && contacts[0]?.pos) {
+      const wp = this.zUp.localToWorld(new THREE.Vector3(...contacts[0].pos));
+      const fz = Math.abs(contacts[0].force?.[2] ?? 180);
+      this.particles?.footImpact(wp, fz);
+      this.audio?.footstep?.(wp, fz);
+    }
+    this.prevFootContacts = contacts.length;
     set(this.phForces, f);
   }
 
@@ -516,6 +680,110 @@ class Twin {
   setGhost(on) {
     this.ghostOn = !!on;
     this._refreshGhost();
+  }
+
+  /** #6: "status" | "thermal" | "torque" | "error" */
+  setOverlayMode(mode) {
+    this.overlayMode = ["status", "thermal", "torque", "error"].includes(mode) ? mode : "status";
+    if (this.angles) this._refreshStatus(this.angles);
+  }
+
+  /** #9: Highlight the joint currently focused in the UI slider or Ask bar. */
+  setFocusJoint(index) {
+    this.focusJoint = Number.isInteger(index) ? index : -1;
+    if (this.angles) this._refreshStatus(this.angles);
+  }
+
+  /** #18: Toggle visual-only Rapier umbilical cable in stand mode. */
+  setCableVisible(on) {
+    this.cableOn = !!on;
+    if (this._cableLine) this._cableLine.visible = this.cableOn && this.mode !== "walk";
+  }
+
+  /** #20: Toggle WebGPU Lab FX (convective thermal plume + walk finish cloth). */
+  setLabFx(on) {
+    this.labFxOn = !!on;
+  }
+
+  /** #9: Toggle WebGPU selective bloom post-processing. */
+  setBloom(on) {
+    this.bloomOn = !!on && !!this._postProcessing;
+  }
+
+  /** #3: Toggle Studio PMREM IBL reflections. */
+  setStudioLighting(on) {
+    this.studioIblOn = !!on;
+    this.scene.environment = this.studioIblOn ? this._envTex ?? null : null;
+  }
+
+  /** #1: Swept-trajectory timeline collision check via Rapier Web Worker. */
+  async checkTimelineJson(keyframesJson) {
+    await this.extras;
+    if (!this.checker?.checkTimelineAsync) return JSON.stringify({ ok: true, breaches: [], samples: 0 });
+    const kfs = JSON.parse(keyframesJson);
+    const res = await this.checker.checkTimelineAsync(kfs, 8, 0.02);
+    return JSON.stringify(res);
+  }
+
+  /** #17: Render 91-twin parallel robustness fleet from robustness report JSON. */
+  async setFleetJson(reportJson, phase = 0) {
+    await this.extras;
+    if (!this.fleetMod) return;
+    if (!reportJson) {
+      if (this._fleetMesh) this._fleetMesh.visible = false;
+      return;
+    }
+    const report = JSON.parse(reportJson);
+    const cases = this.fleetMod.buildFleetFromReport(report, phase);
+    const { links } = fk.chainTo(this.model, "right_wrist_roll_link");
+    const anglesDeg = new Float32Array(cases.length * links.length);
+    cases.forEach((c, t) => {
+      links.forEach((L, j) => {
+        const jName = this.joints[L.joint]?.name ?? "";
+        anglesDeg[t * links.length + j] = /shoulder_pitch/i.test(jName) ? c.shoulderPitchDeg : /head_yaw/i.test(jName) ? c.headYawDeg : 0;
+      });
+    });
+    const { transforms } = await this.fleetMod.computeFleetPoses(links, anglesDeg, cases.length);
+    if (!this._fleetMesh) {
+      const geo = new THREE.SphereGeometry(0.018, 8, 6);
+      const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.72, depthWrite: false });
+      this._fleetMesh = new THREE.InstancedMesh(geo, mat, 128 * 8);
+      this._fleetMesh.frustumCulled = false;
+      this.zUp.add(this._fleetMesh);
+    }
+    const m = new THREE.Matrix4();
+    const col = new THREE.Color();
+    let idx = 0;
+    for (let t = 0; t < cases.length; t++) {
+      const v = cases[t].verdict;
+      col.set(v === "fail" ? "#ff5c57" : v === "warn" ? "#ffbd42" : "#52d984");
+      const lastLink = links.length - 1;
+      const base = (t * links.length + lastLink) * 8;
+      m.makeTranslation(transforms[base], transforms[base + 1], transforms[base + 2]);
+      this._fleetMesh.setMatrixAt(idx, m);
+      this._fleetMesh.setColorAt(idx, col);
+      idx++;
+    }
+    this._fleetMesh.count = idx;
+    this._fleetMesh.instanceMatrix.needsUpdate = true;
+    if (this._fleetMesh.instanceColor) this._fleetMesh.instanceColor.needsUpdate = true;
+    this._fleetMesh.visible = true;
+  }
+
+  _syncCable(res) {
+    if (!res?.points?.length) return;
+    if (!this._cableLine) {
+      const geo = new THREE.BufferGeometry();
+      const mat = new THREE.LineBasicNodeMaterial({ color: "#9aa3b5" });
+      this._cableLine = new THREE.Line(geo, mat);
+      this._cableLine.frustumCulled = false;
+      this.zUp.add(this._cableLine);
+    }
+    const flat = [];
+    for (const p of res.points) flat.push(p[0], p[1], p[2]);
+    this._cableLine.geometry.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
+    this._cableLine.material.color.set(res.snag ? "#ffbd42" : "#7c88a1");
+    this._cableLine.visible = this.cableOn && this.mode !== "walk";
   }
 
   async setSound(on) {
@@ -606,12 +874,22 @@ class Twin {
     g.root.visible = !!showSim;
   }
 
+  _heatmapColor(u) {
+    const t = Math.min(1, Math.max(0, u));
+    const c = new THREE.Color();
+    if (t < 0.33) c.set("#1d4ed8").lerp(new THREE.Color("#22c55e"), t / 0.33);
+    else if (t < 0.66) c.set("#22c55e").lerp(new THREE.Color("#f59e0b"), (t - 0.33) / 0.33);
+    else c.set("#f59e0b").lerp(new THREE.Color("#ef4444"), (t - 0.66) / 0.34);
+    return c;
+  }
+
   _refreshStatus(cur) {
     const temps = this.state.temps;
     const sim = this.state.mode === "real" ? this.state.sim : null;
     for (const [name, b] of this.robot.bodies) {
       let col = null;
       let amt = 0;
+      const focused = b.joint != null && b.joint === this.focusJoint ? 1 : 0;
       if (this._hitBodies?.has(name)) {
         col = C.hit;
         amt = 1;
@@ -621,14 +899,29 @@ class Twin {
         const ls = limitStatus(j, q);
         const t = temps?.[b.joint];
         const err = sim && Number.isFinite(sim[b.joint]) ? Math.abs(sim[b.joint] - q) : 0;
-        if (ls.level === 2) [col, amt] = [C.red, 0.9];
-        else if (t != null && t >= 55) [col, amt] = [C.heat, Math.min(1, 0.4 + (t - 55) / 20)];
-        else if (err > 2) [col, amt] = [C.error, Math.min(1, 0.3 + (err - 2) / 6)];
-        else if (ls.level === 1) [col, amt] = [C.amber, 0.55];
+        if (this.overlayMode === "thermal") {
+          const u = t != null ? (t - 25) / 50 : 0.1;
+          col = this._heatmapColor(u);
+          amt = 0.78;
+        } else if (this.overlayMode === "torque") {
+          const span = Math.max(1, j.maxDeg - j.minDeg);
+          const load = Math.abs(q - j.defaultDeg) / (span * 0.5);
+          col = this._heatmapColor(load);
+          amt = 0.72;
+        } else if (this.overlayMode === "error") {
+          col = this._heatmapColor(err / 6);
+          amt = err > 0.2 ? 0.75 : 0.18;
+        } else {
+          if (ls.level === 2) [col, amt] = [C.red, 0.9];
+          else if (t != null && t >= 55) [col, amt] = [C.heat, Math.min(1, 0.4 + (t - 55) / 20)];
+          else if (err > 2) [col, amt] = [C.error, Math.min(1, 0.3 + (err - 2) / 6)];
+          else if (ls.level === 1) [col, amt] = [C.amber, 0.55];
+        }
       }
       for (const s of b.status.mats) {
         if (col) s.uStatus.value.copy(col);
         s.uAmt.value = amt;
+        s.uFocus.value = focused;
       }
     }
   }
@@ -708,8 +1001,8 @@ class Twin {
       });
     const full = await this.reach.computeReach({ root: rootPose, links: mkLinks(false), tip, count: this.reachFull.instanceMatrix.count, seed: 1 });
     const sweep = await this.reach.computeReach({ root: rootPose, links: mkLinks(true), tip, count: this.reachSweep.instanceMatrix.count, seed: 2 });
-    this._fillCloud(this.reachFull, full.points);
-    this._fillCloud(this.reachSweep, sweep.points);
+    this._fillCloud(this.reachFull, full.points, true);
+    this._fillCloud(this.reachSweep, sweep.points, false);
     this.reachInfo = { backend: full.backend, ms: full.ms + sweep.ms, samples: full.points.length / 4 + sweep.points.length / 4 };
     if (!this.reachChecked) {
       this.reachChecked = true;
@@ -717,15 +1010,27 @@ class Twin {
     }
   }
 
-  _fillCloud(mesh, pts) {
+  _fillCloud(mesh, pts, colorByManip = false) {
     const m = new THREE.Matrix4();
     const n = pts.length / 4;
+    let maxM = 1e-4;
+    if (colorByManip) {
+      for (let i = 0; i < n; i++) maxM = Math.max(maxM, pts[i * 4 + 3] || 0);
+    }
+    const c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       m.makeTranslation(pts[i * 4], pts[i * 4 + 1], pts[i * 4 + 2]);
       mesh.setMatrixAt(i, m);
+      if (colorByManip) {
+        // #14: Yoshikawa manipulability coloring (red near singularity -> cyan high margin)
+        const u = Math.min(1, (pts[i * 4 + 3] || 0) / maxM);
+        c.set("#ff5c57").lerp(new THREE.Color("#3dc7f2"), u);
+        mesh.setColorAt(i, c);
+      }
     }
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
+    if (colorByManip && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   diagnostics() {

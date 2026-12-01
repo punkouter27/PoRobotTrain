@@ -5,5 +5,10 @@
     { "route": "/diag_checks.json", "headers": { "cache-control": "no-store" } }
   ],
   "responseOverrides": { "404": { "rewrite": "/index.html", "statusCode": 404 } },
+  "mimeTypes": {
+    ".glb": "model/gltf-binary",
+    ".onnx": "application/octet-stream",
+    ".mjs": "application/javascript"
+  },
   "globalHeaders": { "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
 }

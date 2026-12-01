@@ -66,14 +66,20 @@ def evaluate(
     if not isinstance(q, list) or len(q) != len(joint_names):
         rows.append(_row("joints", "Joints inside their ranges", "fail", "no joint reading"))
     else:
-        out, near = [], []
+        out, missing, near = [], [], []
         for name, v, (lo, hi) in zip(joint_names, q, limits_deg):
-            if v is None or not math.isfinite(v) or v < lo or v > hi:
-                out.append(name.replace("_joint", ""))
+            short = name.replace("_joint", "")
+            if v is None or not math.isfinite(v):
+                missing.append(short)
+            elif v < lo or v > hi:
+                out.append(f"{short} {v:+.1f} deg (range {lo:+.0f} to {hi:+.0f})")
             elif v - lo < LIMIT_MARGIN_DEG or hi - v < LIMIT_MARGIN_DEG:
-                near.append(name.replace("_joint", ""))
-        if out:
-            rows.append(_row("joints", "Joints inside their ranges", "fail", "outside its range: " + ", ".join(out)))
+                near.append(f"{short} {v:+.1f} deg")
+        if out or missing:
+            parts = (["outside its range: " + ", ".join(out)] if out else []) + (
+                ["no reading for: " + ", ".join(missing)] if missing else []
+            )
+            rows.append(_row("joints", "Joints inside their ranges", "fail", "; ".join(parts)))
         elif near:
             rows.append(_row("joints", "Joints inside their ranges", "warn",
                              f"within {LIMIT_MARGIN_DEG:.0f} deg of a limit: " + ", ".join(near)))  # fmt: skip

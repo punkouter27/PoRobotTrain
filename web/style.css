@@ -83,3 +83,10 @@ h2 { font-size: 20px; margin: 32px 0 12px; }
 .pill[data-s="Unhealthy"] { border-color: var(--bad); color: var(--bad); }
 .pill[data-s="Checking"], .pill[data-s="Off"] { color: var(--muted); }
 .meta { color: var(--muted); font-size: 14px; }
+
+/* Interactive 3D showcase playground (Upgrade #11) */
+.playground { margin: 20px 0 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.playground__canvas { display: block; width: 100%; height: min(52vh, 420px); background: var(--bg); }
+.playground__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.playground__bar label { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+.playground__status { margin-left: auto; font-variant-numeric: tabular-nums; }

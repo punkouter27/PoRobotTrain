@@ -77,8 +77,40 @@ class WalkDriver {
     };
     document.addEventListener("visibilitychange", this._onVis);
     this.sendTimer = setInterval(() => this._sendTick(), SEND_MS);
+    this._startSse();
     this._pollLoop();
     return this.twinError ?? "";
+  }
+
+  _startSse() {
+    if (typeof EventSource === "undefined") return;
+    try {
+      const es = new EventSource("/api/robot/stream/telemetry?channel=walk&hz=20");
+      es.onmessage = (ev) => {
+        if (this.disposed || document.hidden) return;
+        try {
+          const s = JSON.parse(ev.data);
+          this._sseActive = true;
+          this.state = s;
+          this.error = null;
+          if (s?.limits) this.limits = s.limits;
+          this.twin?.setWalk(s);
+          const now = performance.now();
+          if (now - this.lastHud >= HUD_MS) {
+            this.lastHud = now;
+            this.dotnet.invokeMethodAsync("OnWalkState", ev.data).catch(() => {});
+          }
+        } catch {
+          // ignore malformed SSE frame
+        }
+      };
+      es.onerror = () => {
+        this._sseActive = false;
+      };
+      this._es = es;
+    } catch {
+      this._sseActive = false;
+    }
   }
 
   _key(e) {
@@ -283,8 +315,14 @@ class WalkDriver {
     this.twin?.setPhysicsOverlay(!!on);
   }
 
+  /** #20: toggle WebGPU Lab FX (finish-line cloth banner + thermal plumes) in Walk mode. */
+  setLabFx(on) {
+    this.twin?.setLabFx?.(!!on);
+  }
+
   dispose() {
     this.disposed = true;
+    this._es?.close();
     clearInterval(this.sendTimer);
     window.removeEventListener("keydown", this._onKey);
     window.removeEventListener("keyup", this._onKey);

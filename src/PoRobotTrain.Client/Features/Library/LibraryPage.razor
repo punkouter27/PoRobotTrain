@@ -326,6 +326,11 @@
             <div class="po-muted">No training log for this session.</div>
             return;
         }
+        if (c.TrackErrDeg.Count != c.Iter.Count)
+        {
+            <div class="po-muted">Trained full-body on the floor (@c.Iter.Count iterations): that trainer logs rewards, not a head-error curve. The validation report below has its accuracy.</div>
+            return;
+        }
         const double W = 520, H = 160, Pad = 28;
         var maxE = Math.Max(1.0, c.TrackErrDeg.Max());
         var n = c.Iter.Count;

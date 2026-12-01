@@ -33,18 +33,31 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (i >= P.count) { return; }
   var pos = P.rootPos.xyz;
   var rot = P.rootQuat;
-  var first = 0.0;
+  var jPos: array<vec3f, 8>;
+  var jAxis: array<vec3f, 8>;
   for (var j = 0u; j < P.nlinks; j++) {
     let L = links[j];
     let u = u01(i, j);
-    if (j == 0u) { first = u; }
     let a = (L.range.x + u * (L.range.y - L.range.x)) * 0.017453292519943295;
     let h = 0.5 * a;
     let jq = vec4f(L.axis.xyz * sin(h), cos(h));
     pos = pos + qrot(rot, L.pos.xyz);
     rot = qmul(rot, qmul(L.quat, jq));
+    jPos[j] = pos;
+    jAxis[j] = qrot(rot, L.axis.xyz);
   }
-  outPts[i] = vec4f(pos + qrot(rot, P.tip.xyz), first);
+  let tipPos = pos + qrot(rot, P.tip.xyz);
+  // Upgrade #14: Yoshikawa manipulability sqrt(det(J * J^T)) for 3xN linear Jacobian
+  var m00 = 0.0; var m01 = 0.0; var m02 = 0.0;
+  var m11 = 0.0; var m12 = 0.0; var m22 = 0.0;
+  for (var j = 0u; j < P.nlinks; j++) {
+    let col = cross(jAxis[j], tipPos - jPos[j]);
+    m00 += col.x * col.x; m01 += col.x * col.y; m02 += col.x * col.z;
+    m11 += col.y * col.y; m12 += col.y * col.z; m22 += col.z * col.z;
+  }
+  let det = m00 * (m11 * m22 - m12 * m12) - m01 * (m01 * m22 - m12 * m02) + m02 * (m01 * m12 - m11 * m02);
+  let manip = sqrt(max(0.0, det));
+  outPts[i] = vec4f(tipPos, manip);
 }`;
 
 function pcg(v) {
@@ -57,19 +70,38 @@ const u01 = (i, j, seed) => (pcg((Math.imul(i, 16) + j + Math.imul(seed, 2654435
 /** spec: { root: {pos, quat}, links: [{pos, quat, axis, lo, hi}] (deg), tip: [x,y,z], count, seed } */
 export function reachCpu(spec) {
   const out = new Float32Array(spec.count * 4);
+  const jPos = [];
+  const jAxis = [];
   for (let i = 0; i < spec.count; i++) {
     let pos = spec.root.pos;
     let rot = spec.root.quat;
-    let first = 0;
+    jPos.length = 0;
+    jAxis.length = 0;
     spec.links.forEach((L, j) => {
       const u = u01(i, j, spec.seed);
-      if (j === 0) first = u;
       const p = qRotate(rot, L.pos);
       pos = [pos[0] + p[0], pos[1] + p[1], pos[2] + p[2]];
       rot = qMul(rot, qMul(L.quat, qAxisAngle(L.axis, (L.lo + u * (L.hi - L.lo)) * DEG)));
+      jPos.push(pos);
+      jAxis.push(qRotate(rot, L.axis));
     });
     const t = qRotate(rot, spec.tip);
-    out.set([pos[0] + t[0], pos[1] + t[1], pos[2] + t[2], first], i * 4);
+    const tipPos = [pos[0] + t[0], pos[1] + t[1], pos[2] + t[2]];
+    let m00 = 0, m01 = 0, m02 = 0, m11 = 0, m12 = 0, m22 = 0;
+    for (let j = 0; j < jPos.length; j++) {
+      const a = jAxis[j];
+      const rx = tipPos[0] - jPos[j][0];
+      const ry = tipPos[1] - jPos[j][1];
+      const rz = tipPos[2] - jPos[j][2];
+      const cx = a[1] * rz - a[2] * ry;
+      const cy = a[2] * rx - a[0] * rz;
+      const cz = a[0] * ry - a[1] * rx;
+      m00 += cx * cx; m01 += cx * cy; m02 += cx * cz;
+      m11 += cy * cy; m12 += cy * cz; m22 += cz * cz;
+    }
+    const det = m00 * (m11 * m22 - m12 * m12) - m01 * (m01 * m22 - m12 * m02) + m02 * (m01 * m12 - m11 * m02);
+    const manip = Math.sqrt(Math.max(0, det));
+    out.set([tipPos[0], tipPos[1], tipPos[2], manip], i * 4);
   }
   return out;
 }

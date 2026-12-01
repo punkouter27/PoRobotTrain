@@ -120,9 +120,108 @@ export class PoseChecker {
     });
     return { self, stand, fk };
   }
+
+  /** Continuous swept-trajectory check across motion keyframes (main-thread fallback). */
+  checkTimeline(keyframes, stepsPerSegment = 8, clearanceM = 0.02) {
+    if (!Array.isArray(keyframes) || keyframes.length === 0) return { ok: true, breaches: [], samples: 0 };
+    const breaches = [];
+    let samples = 0;
+    const def = this.model.joints.map((j) => j.defaultDeg);
+    const toPose = (kf) => {
+      if (Array.isArray(kf.angles)) return kf.angles;
+      const q = def.slice();
+      if (kf.joints && typeof kf.joints === "object") {
+        this.model.joints.forEach((j, idx) => {
+          if (kf.joints[j.name] != null) q[idx] = Number(kf.joints[j.name]);
+        });
+      }
+      return q;
+    };
+    for (let i = 0; i < keyframes.length; i++) {
+      const a = toPose(keyframes[i]);
+      const tA = Number(keyframes[i].t ?? keyframes[i].time ?? i);
+      const next = keyframes[i + 1];
+      const steps = next ? Math.max(1, stepsPerSegment) : 1;
+      const b = next ? toPose(next) : a;
+      const tB = next ? Number(next.t ?? next.time ?? i + 1) : tA;
+      for (let s = 0; s < steps; s++) {
+        const u = next ? s / steps : 0;
+        const q = a.map((v, k) => v + (b[k] - v) * u);
+        const r = this.check(q, clearanceM);
+        samples++;
+        if (r.self.length || r.stand.length) {
+          const hit = r.self[0] ?? r.stand[0];
+          breaches.push({
+            segment: i,
+            timeS: +(tA + (tB - tA) * u).toFixed(3),
+            kind: r.self.length ? "self" : "stand",
+            a: hit.a,
+            b: hit.b,
+            distanceM: hit.distanceM,
+            point: hit.point,
+          });
+          break;
+        }
+      }
+    }
+    return { ok: breaches.length === 0, breaches, samples };
+  }
+}
+
+class WorkerClient {
+  constructor(manifest) {
+    this.worker = new Worker(new URL("./collide.worker.js", import.meta.url), { type: "module" });
+    this._seq = 1;
+    this._pending = new Map();
+    this.worker.onmessage = (ev) => {
+      const { id, ok, result, error } = ev.data ?? {};
+      const p = this._pending.get(id);
+      if (!p) return;
+      this._pending.delete(id);
+      if (ok) p.resolve(result);
+      else p.reject(new Error(error || "worker error"));
+    };
+    this.worker.onerror = (e) => {
+      for (const p of this._pending.values()) p.reject(new Error(e.message || "worker crashed"));
+      this._pending.clear();
+    };
+    this.ready = this.call("init", { manifest });
+  }
+
+  call(type, payload) {
+    return new Promise((resolve, reject) => {
+      const id = this._seq++;
+      this._pending.set(id, { resolve, reject });
+      this.worker.postMessage({ id, type, payload });
+    });
+  }
+
+  dispose() {
+    this.worker.terminate();
+  }
 }
 
 export async function createChecker(model) {
   const R = await init();
-  return new PoseChecker(R, model);
+  const checker = new PoseChecker(R, model);
+  // Upgrade #1 & #18: attach off-thread Web Worker for async pose, swept-timeline, and umbilical cable stepping.
+  try {
+    if (typeof Worker !== "undefined") {
+      const wc = new WorkerClient(model.manifest);
+      await wc.ready;
+      checker.worker = wc;
+      checker.checkAsync = (qDeg, clearanceM = 0.02) => wc.call("check", { qDeg, clearanceM });
+      checker.checkTimelineAsync = (keyframes, stepsPerSegment = 8, clearanceM = 0.02) =>
+        wc.call("checkTimeline", { keyframes, stepsPerSegment, clearanceM });
+      checker.stepCable = (qDeg, dt = 1 / 60) => wc.call("stepCable", { qDeg, dt });
+      checker.dispose = () => wc.dispose();
+    }
+  } catch (e) {
+    console.warn("[collide] Web Worker unavailable, using main-thread Rapier", e);
+  }
+  checker.checkAsync ??= async (qDeg, clearanceM = 0.02) => checker.check(qDeg, clearanceM);
+  checker.checkTimelineAsync ??= async (keyframes, stepsPerSegment = 8, clearanceM = 0.02) =>
+    checker.checkTimeline(keyframes, stepsPerSegment, clearanceM);
+  checker.stepCable ??= async () => null;
+  return checker;
 }

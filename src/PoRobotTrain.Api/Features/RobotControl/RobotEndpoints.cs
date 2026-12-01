@@ -104,6 +104,55 @@ public static class RobotEndpoints
             }
         });
 
+        // Upgrade #8: SSE telemetry proxy (/api/robot/stream/telemetry -> Python service /stream/telemetry)
+        group.MapGet("/stream/telemetry", async (
+            string? channel,
+            int? hz,
+            HttpContext ctx,
+            IHttpClientFactory httpFactory,
+            Microsoft.Extensions.Options.IOptions<RobotServiceOptions> opts,
+            CancellationToken ct) =>
+        {
+            var ch = Uri.EscapeDataString(string.IsNullOrWhiteSpace(channel) ? "walk" : channel);
+            var rate = Math.Clamp(hz ?? 20, 1, 30);
+            var client = httpFactory.CreateClient();
+            client.BaseAddress = new Uri(opts.Value.BaseUrl);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            try
+            {
+                using var resp = await client.GetAsync(
+                    $"/stream/telemetry?channel={ch}&hz={rate}",
+                    HttpCompletionOption.ResponseHeadersRead,
+                    ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    ctx.Response.StatusCode = (int)resp.StatusCode;
+                    return;
+                }
+                ctx.Response.ContentType = "text/event-stream";
+                ctx.Response.Headers.CacheControl = "no-cache";
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                var buf = new byte[4096];
+                int n;
+                while ((n = await stream.ReadAsync(buf, ct)) > 0)
+                {
+                    await ctx.Response.Body.WriteAsync(buf.AsMemory(0, n), ct);
+                    await ctx.Response.Body.FlushAsync(ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Client disconnected
+            }
+            catch (HttpRequestException)
+            {
+                if (!ctx.Response.HasStarted)
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                }
+            }
+        });
+
         return app;
     }
 
@@ -115,8 +164,8 @@ public static class RobotEndpoints
         "motions/record", "motions/{name}", "motions/{name}/export", "player", "calibration/offsets", "network",
         "preflight", "docs", "docs/{name}", "assistant/chat/history", "diagnostics",
         "skills", "skills/detail",
-        // simulation features (docs/sim_features.md): scenario list, logged runs, training montage
-        "scenarios", "runs", "skills/montage",
+        // simulation features (docs/sim_features.md): scenario list, logged runs, training montage, MCAP export
+        "scenarios", "runs", "runs/export.mcap", "skills/montage",
     ];
 
     internal static readonly string[] ConsolePosts =

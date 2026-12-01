@@ -263,12 +263,24 @@ def skill_detail(skill_id: str, version: Optional[int]) -> dict:
     curve = {"iter": [], "track_err_deg": [], "reward": [], "time_s": []}
     log = folder / "train_log.csv"
     if log.exists():
+        # two trainers, two logs: the stand trainer (iter, time_s, reward_mean, track_err_deg, ...) and the UNITE
+        # floor trainer (iter, wall_s, mean_return, ...; no head error in degrees, so that curve stays empty)
         with open(log, encoding="utf-8") as f:
             for row in _csv.DictReader(f):
-                curve["iter"].append(int(row["iter"]))
-                curve["track_err_deg"].append(float(row["track_err_deg"]))
-                curve["reward"].append(float(row["reward_mean"]))
-                curve["time_s"].append(float(row["time_s"]))
+                try:
+                    it = int(row["iter"])
+                    reward = float(row.get("reward_mean") or row.get("mean_return") or "nan")
+                    t = float(row.get("time_s") or row.get("wall_s") or "nan")
+                    err = row.get("track_err_deg")
+                except (KeyError, TypeError, ValueError):
+                    continue  # a malformed row never takes the whole detail view down
+                curve["iter"].append(it)
+                curve["reward"].append(reward if math.isfinite(reward) else 0.0)
+                curve["time_s"].append(t if math.isfinite(t) else 0.0)
+                if err not in (None, ""):
+                    curve["track_err_deg"].append(float(err))
+        if len(curve["track_err_deg"]) != len(curve["iter"]):
+            curve["track_err_deg"] = []
     try:
         validation = json.loads((folder / "validation.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1343,6 +1355,14 @@ class Service:
         return {"ok": True}
 
 
+class ServiceHTTPServer(ThreadingHTTPServer):
+    """The stdlib default accepts 5 pending connections; the web app's /diag page and 3 Hz status polls open more at
+    once, and on Windows an overflow is refused outright (the API then reports 503). Review 2026-11-30."""
+
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def make_handler(svc: Service):
     class H(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict) -> None:
@@ -1420,6 +1440,42 @@ def make_handler(svc: Service):
                 self._send(200, {"ok": True, "scenarios": list_scenarios()})
             elif urlparse(self.path).path == "/runs":
                 self._send(200, svc.runs())
+            elif urlparse(self.path).path == "/runs/export.mcap":
+                from ..tools.export_mcap import csv_to_mcap_bytes
+
+                name = (parse_qs(urlparse(self.path).query).get("file") or [""])[0]
+                safe = Path(name).name
+                target = LOGS_DIR / safe
+                if not safe or not safe.endswith(".csv") or not target.is_file():
+                    return self._send(404, {"ok": False, "error": f"Run CSV not found: {safe}"})
+                mcap_bytes = csv_to_mcap_bytes(target)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{target.stem}.mcap"')
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(mcap_bytes)))
+                self.end_headers()
+                self.wfile.write(mcap_bytes)
+            elif urlparse(self.path).path == "/stream/telemetry":
+                # Upgrade #8: Server-Sent Events (SSE) telemetry stream replacing HTTP/1.0 polling
+                qs = parse_qs(urlparse(self.path).query)
+                channel = (qs.get("channel") or ["walk"])[0]
+                hz = min(30.0, max(1.0, float((qs.get("hz") or ["20"])[0])))
+                period = 1.0 / hz
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                try:
+                    for _ in range(int(hz * 300)):  # max 5 min per connection; client auto-reconnects
+                        payload = svc.walk_state() if channel == "walk" else svc.status()
+                        chunk = f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                        time.sleep(period)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
             elif self.path.startswith("/skills/detail"):
                 qs = parse_qs(urlparse(self.path).query)
                 ver = (qs.get("version") or [None])[0]
@@ -1527,7 +1583,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     svc = Service(args.address, mirror_enabled=not args.no_mirror)
     svc.console.events.path = LOGS_DIR / "events" / "events.jsonl"
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(svc))
+    srv = ServiceHTTPServer(("127.0.0.1", args.port), make_handler(svc))
     print(f"behaviour service on http://127.0.0.1:{args.port}  (Ctrl-C to quit)", flush=True)
     svc.snapshot()
     try:

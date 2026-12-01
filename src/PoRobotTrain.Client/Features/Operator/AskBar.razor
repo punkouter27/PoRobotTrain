@@ -1,6 +1,7 @@
 @inject ConsoleApiClient Console
 @inject UiState Ui
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 @* Simplification #7: one "Ask or tell the robot" box on every page (the Control page has the full assistant with
    voice). It answers status questions and suggests motions; it never starts anything on its own. *@
@@ -9,6 +10,7 @@
         <RadzenTextBox class="assist-input askbar__input" Placeholder="Ask or tell the robot… e.g. is the robot ready?" @bind-Value="_text" Immediate="true"
                        aria-label="Ask or tell the robot" Disabled="@_busy" />
         <RadzenButton ButtonType="ButtonType.Submit" class="po-plain po-chip active" Disabled="@(_busy || string.IsNullOrWhiteSpace(_text))">Ask</RadzenButton>
+        <RadzenButton class="@($"po-plain po-chip {(_useSlm ? "active" : string.Empty)}")" title="Use opt-in local WebGPU Small LLM (SmolLM2) for free-form telemetry Q&amp;A (suggest-only)" Click="ToggleSlm">Local AI</RadzenButton>
     </form>
     <div class="askbar__chips">
         @foreach (var ex in Examples)
@@ -47,8 +49,11 @@
     private static readonly string[] Examples = ["Is the robot ready?", "What's the hottest motor?", "Nod the head 20 degrees", "Go to the arms out pose"];
     private string _text = string.Empty;
     private bool _busy;
+    private bool _useSlm;
     private ChatResponseDto? _reply;
     private string? _error;
+
+    private void ToggleSlm() => _useSlm = !_useSlm;
 
     private async Task AskAsync(string text)
     {
@@ -57,9 +62,33 @@
             return;
         }
         _busy = true;
-        var (r, err) = await Console.ChatAsync(new ChatRequest(text, Ui.ChatSession));
-        _reply = r;
-        _error = r is null ? err : null;
+        if (_useSlm)
+        {
+            try
+            {
+                await using var slm = await JS.InvokeAsync<IJSObjectReference>("import", "./js/twin/slm.js");
+                var ctxJson = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["session"] = Ui.ChatSession,
+                    ["target"] = Ui.PlayTarget,
+                }.ToJsonString();
+                var json = await slm.InvokeAsync<string>("askLocalSlmJson", text, ctxJson);
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var note = doc.RootElement.TryGetProperty("note", out var n) ? n.GetString() : null;
+                _reply = new ChatResponseDto(Ok: true, Kind: "answer", Note: note, Answer: note, Session: Ui.ChatSession, Turns: 1);
+                _error = null;
+            }
+            catch (Exception ex)
+            {
+                _error = ex.Message;
+            }
+        }
+        else
+        {
+            var (r, err) = await Console.ChatAsync(new ChatRequest(text, Ui.ChatSession));
+            _reply = r;
+            _error = r is null ? err : null;
+        }
         _text = string.Empty;
         _busy = false;
     }

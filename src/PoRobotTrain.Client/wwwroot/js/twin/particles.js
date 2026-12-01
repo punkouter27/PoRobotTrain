@@ -9,9 +9,10 @@ import { GPURenderer } from "three-nebula/webgpu";
 export class TwinParticles {
   constructor(THREE, container) {
     this.system = new System();
-    this.renderer = new GPURenderer(container, THREE, { maxParticles: 4000 });
+    this.renderer = new GPURenderer(container, THREE, { maxParticles: 8000 });
     this.system.addRenderer(this.renderer);
     this.haze = new Map(); // joint index -> emitter
+    this._lastSlip = 0;
   }
 
   _emitter(rate, life, radius, colorA, colorB, speed, upForce) {
@@ -74,6 +75,34 @@ export class TwinParticles {
 
   fault(pos) {
     this._burst(pos, "#ff5c57", "#7a0000", 60, 0.9);
+  }
+
+  /** Upgrade #7: Walk-mode footstep impact dust puff scaled by vertical contact force (N). */
+  footImpact(pos, forceN = 150) {
+    const k = Math.min(1, Math.max(0.2, forceN / 300));
+    const count = Math.round(8 + 14 * k);
+    const e = this._emitter(
+      new Rate(new Span(count, count), new Span(0.01)),
+      [0.25, 0.55],
+      [0.015, 0.032],
+      "#9aa3b5",
+      "#3a455c",
+      0.22 + 0.25 * k,
+      0.15
+    );
+    e.setPosition(pos);
+    e.emit(1);
+    this.system.addEmitter(e);
+    setTimeout(() => this.system.removeEmitter(e), 900);
+  }
+
+  /** Upgrade #7: Walk-mode foot-slip amber sparks when horizontal ground slip exceeds threshold. */
+  footSlip(pos, slipVel = 0.2) {
+    const now = performance.now();
+    if (now - this._lastSlip < 120) return;
+    this._lastSlip = now;
+    const count = Math.min(28, Math.max(8, Math.round(slipVel * 40)));
+    this._burst(pos, "#ffbd42", "#ff6a00", count, 0.45 + Math.min(0.6, slipVel));
   }
 
   tick(dt) {

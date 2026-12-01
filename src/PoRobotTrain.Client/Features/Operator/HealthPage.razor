@@ -378,7 +378,7 @@
         if (full || _versions is null)
         {
             tasks.Add(Task.Run(async () => _versions = (await Console.GetAsync("versions", ctx.VersionsDto)).Value ?? _versions));
-            tasks.Add(Task.Run(async () => _diag = (await Console.DiagnosticsAsync(20)).Value ?? _diag));
+            tasks.Add(Task.Run(async () => _diag = (await Console.DiagnosticsAsync(20)) is ({ Runs: not null } d, null) ? d : _diag));
         }
         await Task.WhenAll(tasks);
         StateHasChanged();

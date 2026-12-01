@@ -84,3 +84,26 @@ def test_console_runs_saves_and_gates_preflight(tmp_path):
     code, body = c.handle_get("/diagnostics")
     assert code == 200 and body["today"] is None and len(body["runs"]) == 1
     assert any(e["kind"] == "diagnostics" for e in c.events.list())
+
+
+def test_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
+    """Owner decision 2026-11-30: the 'policies' pre-flight row judges the behaviour about to run."""
+    from robotcontrol.behaviours import head_skills as hs
+
+    svc = S.Service(mirror_enabled=False)
+    c = Console(svc, data_dir=tmp_path)
+    assert c._selected_brain_check() == (False, "play the behaviour on the virtual robot first")
+    svc.previewed = {"behaviour": "neck_turn", "amplitude": 10.0}
+    assert c._selected_brain_check()[0] is True  # coded move: no brain
+    svc.previewed = {"behaviour": "hold_centre", "amplitude": 10.0}
+    ok, detail = c._selected_brain_check()
+    assert ok is (hs.skill_status("hold_centre")["state"] == "ready") and "Hold Centre" in detail
+    monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "failed", "reason": "validation failed: x"})
+    assert c._selected_brain_check() == (False, "Hold Centre: validation failed: x")
+
+
+def test_joint_messages_name_the_value_and_tell_missing_from_out_of_range():
+    out = next(r for r in run(real(q_deg=[70.0, 0.0]))["rows"] if r["id"] == "joints")
+    assert "head_yaw +70.0 deg (range -60 to +60)" in out["detail"]
+    missing = next(r for r in run(real(q_deg=[None, 0.0]))["rows"] if r["id"] == "joints")
+    assert missing["status"] == "fail" and "no reading for: head_yaw" in missing["detail"]

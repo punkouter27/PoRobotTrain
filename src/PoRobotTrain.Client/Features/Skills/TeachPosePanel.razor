@@ -1,7 +1,9 @@
 @using System.Globalization
+@implements IAsyncDisposable
 @inject ConsoleApiClient ConsoleApi
 @inject IValidator<TaughtPoseRequest> PoseValidator
 @inject UiState Ui
+@inject IJSRuntime JS
 
 @* #14 Teach a pose by demonstration, head only (docs/sim_features.md): set the head with the two sliders (the
    virtual robot follows when a slider is released), name it and save. Each taught pose becomes the head skill
@@ -33,6 +35,7 @@
             <div class="btn-row">
                 <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!Online || _busy)" Click="SaveAsync">Save pose</RadzenButton>
                 <RadzenButton class="po-plain po-btn" Disabled="@_busy" Click="Centre">Centre</RadzenButton>
+                <RadzenButton class="@($"po-plain po-btn {(_webcam ? "po-btn--blue" : string.Empty)}")" title="Mirror your head pose from the webcam onto the virtual robot (simulation only)" Click="ToggleWebcamAsync">@(_webcam ? "Stop webcam" : "Webcam follow")</RadzenButton>
             </div>
             @if (!string.IsNullOrEmpty(_toast))
             {
@@ -217,5 +220,79 @@
         {
             _busy = false;
         }
+    }
+
+    private bool _webcam;
+    private IJSObjectReference? _visionMod;
+    private DotNetObjectReference<TeachPosePanel>? _selfRef;
+
+    private async Task ToggleWebcamAsync()
+    {
+        if (_webcam)
+        {
+            await StopWebcamAsync();
+            return;
+        }
+        try
+        {
+            _visionMod ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/twin/vision.js");
+            _selfRef ??= DotNetObjectReference.Create(this);
+            await _visionMod.InvokeVoidAsync("startWebcamFollow", _selfRef);
+            _webcam = true;
+            _toast = "Webcam head-pose follow active (virtual robot only).";
+        }
+        catch (Exception ex)
+        {
+            _toast = $"Webcam unavailable: {ex.Message}";
+            _webcam = false;
+        }
+    }
+
+    [JSInvokable]
+    public void OnVisionTarget(double yawDeg, double pitchDeg, double confidence, string source)
+    {
+        if (!_webcam)
+        {
+            return;
+        }
+        _yaw = Math.Clamp(yawDeg, -30, 30);
+        _pitch = Math.Clamp(pitchDeg, -15, 20);
+        _dragYaw = null;
+        _dragPitch = null;
+        _pose = SimFeatureMath.HeadPose(_yaw, _pitch);
+        StateHasChanged();
+    }
+
+    private async Task StopWebcamAsync()
+    {
+        _webcam = false;
+        if (_visionMod is not null)
+        {
+            try
+            {
+                await _visionMod.InvokeVoidAsync("stopWebcamFollow");
+            }
+            catch (JSDisconnectedException)
+            {
+                // page is going away
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopWebcamAsync();
+        if (_visionMod is not null)
+        {
+            try
+            {
+                await _visionMod.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // ignore
+            }
+        }
+        _selfRef?.Dispose();
     }
 }

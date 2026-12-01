@@ -34,6 +34,10 @@
         </div>
         <div class="btn-row">
             <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@_busy" Click="CompareAsync">@(_busy ? "Comparing…" : "Compare")</RadzenButton>
+            @if (!string.IsNullOrWhiteSpace(_a))
+            {
+                <a class="po-btn" href="@($"/api/robot/runs/export.mcap?file={Uri.EscapeDataString(_a)}")" download>Export Run A (.mcap)</a>
+            }
         </div>
     }
     @if (_error is not null)

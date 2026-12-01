@@ -57,13 +57,17 @@ before/after report in `SCREENSHOTS/`. No slice starts a real-robot session; eve
 - **Tests:** pytest: save/load; E2E: step lock and unlock.
 - **Blast radius:** `behaviours/console.py`, `HealthPage.razor`, `RobotsPage.razor` (step gating).
 
-## Slice 5 — First stand behaviour: head follows a ball (PRD E1)
+## Slice 5 — First stand behaviour through the three gates: Hold Centre v5 (PRD E1, E2)
 
-- **Change:** train "follow ball" (the look-at skill) with `--stand`, producing a strict 131/28 stand behaviour
-  that powers only the head on the robot. Take it through slices 2–3 in the app.
-- **Verify:** the export passes `policy_guard`; it passes the virtual gate; **the owner** runs the physical gate on the
-  stand (head joints only, small amplitude first) and verifies it.
-- **Blast radius:** `RobotControl/models/head_skills/look_at/versions/vN` (a new version; v1/v2 legacy untouched).
+- **Change of plan (owner decision 2026-11-30):** "head follows a ball" (Look At) cannot be a UNITE brain yet: the
+  R1 contract has no command input for the target (`head_skills.unite_why_not`; UNITE `interface_v2` is a draft in
+  PoPunkouterSoftware). The robot also has no camera stream yet. So the first behaviour through the gates is
+  **Hold Centre v5**, already a validated UNITE stand behaviour (head pitch + yaw only, 0.67 deg on the virtual robot).
+- **Steps (the owner runs the hardware part):** restart the behaviour service; Read pose; Run diagnostics; pre-flight
+  checklist; select Hold Centre; play it on the virtual robot; Check (copies v5 to the robot, no motor power); run it on
+  the real R1 on its stand; gate 2 records itself; Library -> Mark stand-proven.
+- **Verify:** Library shows `✓ virtual · ✓ real · ✓ stand-proven` for v5.
+- **Follow-up:** Look At returns once UNITE adopts a command input (and perception gives it a real target).
 
 ## Later (P1, separate plan after MVP)
 
@@ -80,5 +84,5 @@ before/after report in `SCREENSHOTS/`. No slice starts a real-robot session; eve
 - [x] Slice 2 — stand / world kinds (2026-11-30; share gated to portable world brains)
 - [x] Slice 3 — three-gate promotion (2026-11-30; first real gate data comes from the next stand run).
       Replacing a stand-proven active version needs an explicit confirm (owner decision 2026-11-30)
-- [ ] Slice 4 — saved diagnostics
-- [ ] Slice 5 — follow-ball stand behaviour (owner runs the hardware gate)
+- [x] Slice 4 — saved diagnostics (2026-11-30; gate = pre-flight row "Diagnostics passed today")
+- [ ] Slice 5 — Hold Centre v5 through the three gates (owner runs the hardware part)

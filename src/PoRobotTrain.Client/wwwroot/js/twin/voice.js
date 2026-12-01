@@ -155,21 +155,20 @@ async function decode16k(blob) {
   }
 }
 
+import * as tts from "./tts.js";
+
 export function setMuted(m) {
   muted = !!m;
   if (muted) globalThis.speechSynthesis?.cancel();
   return muted;
 }
 
+export function setNeuralTts(on) {
+  return tts.setNeuralEnabled(!!on);
+}
+
 export function speak(text) {
-  if (muted || !text || !("speechSynthesis" in globalThis)) return false;
-  const synth = globalThis.speechSynthesis;
-  synth.cancel(); // newest reply wins
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US";
-  u.rate = 1.05;
-  const voice = synth.getVoices().find((v) => v.lang?.startsWith("en") && /natural|online/i.test(v.name)) ?? synth.getVoices().find((v) => v.lang?.startsWith("en"));
-  if (voice) u.voice = voice;
-  synth.speak(u);
+  if (muted || !text) return false;
+  tts.speakText(text, { muted }).catch(() => {});
   return true;
 }

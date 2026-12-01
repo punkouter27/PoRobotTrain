@@ -105,9 +105,11 @@ export async function selfTests() {
     ...(await timed(async () => {
       const { createChecker } = await import("./collide.js");
       const c = await createChecker(model);
-      const r = c.check(null);
+      const r = await c.checkAsync(null);
       if (r.self.length || r.stand.length) throw new Error(`${r.self.length + r.stand.length} contacts at default pose`);
-      return `${c.pairs.length} collider pairs`;
+      const mode = c.worker ? "Web Worker" : "main thread";
+      c.dispose?.();
+      return `${c.pairs.length} collider pairs (${mode})`;
     })),
   });
   rows.push({

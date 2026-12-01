@@ -16,7 +16,10 @@ public sealed class ConsoleApiClient(HttpClient http)
         try
         {
             using var resp = await http.GetAsync("/api/robot/" + path, ct);
-            return await ReadAsync(resp, type, ct);
+            var (value, error) = await ReadAsync(resp, type, ct);
+            // a GET that failed (503 while the service restarts, 501 from an older service) has no usable value: its
+            // error body would otherwise deserialize into a DTO with null lists and crash the page (review 2026-11-30)
+            return resp.IsSuccessStatusCode ? (value, error) : (default, error);
         }
         catch (HttpRequestException ex)
         {
