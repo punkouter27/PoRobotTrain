@@ -28,7 +28,8 @@ def build() -> dict:
         "_comment": "Pinned reference to the UNITE contract this repo's trainers and runtimes must match. "
         "Required fields let CI check shapes and hashes without PoPunkouterSoftware/docs/unite present. "
         "Regenerate with scripts/pin_contract.py after a contract change (that is a breaking change).",
-        "contract_version": 1,
+        # The contract's major (RULES.md R46): brains, locks and loaders are compatible only within one major.
+        "contract_version": int(c["contract_version"]),
         "creature": c["name"],
         "contract_path": f"PoPunkouterSoftware/docs/unite/creatures/{c['name']}/contract.json",
         "n_obs": c["observation"]["n_obs"],
@@ -64,7 +65,7 @@ def main() -> int:
         if old is None:
             print("MISSING contracts.lock.json")
             return 1
-        for k in ("n_obs", "n_action", "hashes", "legacy_interfaces", "mujoco"):
+        for k in ("contract_version", "n_obs", "n_action", "hashes", "legacy_interfaces", "mujoco"):
             if old.get(k) != new.get(k):
                 print(f"STALE contracts.lock.json: {k} differs")
                 return 1
@@ -72,11 +73,13 @@ def main() -> int:
         return 0
 
     if old is not None:
-        for k in ("n_obs", "n_action", "mujoco"):
+        for k in ("contract_version", "n_obs", "n_action", "mujoco"):
             if old.get(k) != new.get(k):
                 print(f"CHANGED {k}: {old.get(k)} -> {new.get(k)}")
         if old.get("hashes", {}).get("interface_sha256") != new["hashes"]["interface_sha256"]:
             print("CHANGED interface_sha256 — every existing policy is now out of date; a retrain is required")
+        if old.get("hashes", {}).get("physics_sha256") != new["hashes"]["physics_sha256"]:
+            print("CHANGED physics_sha256 — policies trained on the old physics are refused (R14/R17); retrain")
         added = [
             e["name"]
             for e in new["legacy_interfaces"]

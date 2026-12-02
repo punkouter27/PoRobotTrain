@@ -105,6 +105,18 @@ def _tracked_onnx():
         return sorted(ROOT.rglob("*.onnx"))
 
 
+def _note(status: str, legacy_name, c) -> str:
+    if status == "conforming":
+        return "conforming to the pinned contract"
+    if legacy_name and legacy_name.startswith("unite_131_28@"):
+        # Right shape, earlier UNITE contract: the runtime refuses it on the interface/physics hash (R14, R46).
+        return (
+            f"trained against an earlier UNITE contract; refused by the contract v{c.contract_version} "
+            f"(MuJoCo {c.mujoco}) loader; retrain, do not re-export or re-hash"
+        )
+    return "not cross-compatible; do not reuse"
+
+
 def build() -> dict:
     c = contract_mod.load()
     policies = {}
@@ -157,9 +169,7 @@ def build() -> dict:
                 "legacy_interface": legacy_name,
                 "paths": e["paths"],
                 "sidecars": e["sidecars"],
-                "note": "not cross-compatible; do not reuse"
-                if status != "conforming"
-                else "conforming to the pinned contract",
+                "note": _note(status, legacy_name, c),
             }
         )
 

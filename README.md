@@ -33,7 +33,7 @@ robotcontrol.main_runner --target sim | real     (identical code; only the trans
 ## Quick start (Windows, this machine)
 
 ```powershell
-# 1. Python env (already created): .venv with Python 3.11, mujoco 4.0, torch 2.11+cu128, onnxruntime
+# 1. Python env (already created): .venv with Python 3.11, mujoco 4.1, torch 2.11+cu128, onnxruntime
 # 2. Build the MJCF twin from Unitree's official model + joint map, and validate it
 .venv\Scripts\python.exe scripts\build_mjcf.py
 .venv\Scripts\python.exe scripts\validate_mjcf.py
@@ -65,7 +65,7 @@ full-body on the floor"). That trainer runs on MuJoCo Warp in a second environme
 
 ```powershell
 uv venv .venv-train --python 3.12
-uv pip install --python .venv-train\Scripts\python.exe mujoco==4.0.0 mujoco-warp==4.0.0 warp-lang==1.19.0 numpy `
+uv pip install --python .venv-train\Scripts\python.exe mujoco==4.1.0 mujoco-warp==4.1.0 warp-lang==1.19.0 numpy `
     torch==2.14.1+cu130 onnx onnxruntime pyyaml --extra-index-url https://download.pytorch.org/whl/cu130 `
     --index-strategy unsafe-best-match
 uv pip install --python .venv-train\Scripts\python.exe --no-deps -e RobotControl

@@ -60,6 +60,7 @@ class Contract:
     decimation: int
     timestep: float
     mujoco: str
+    contract_version: int
     hashes: Dict[str, str]
     policy_rate_hz: float
     legacy_interfaces: Tuple[Dict[str, Any], ...]
@@ -132,6 +133,13 @@ def load(creature: str = CREATURE) -> Contract:
 
     full = _full_contract(pinned)
     if full is not None:
+        # R46: locks and contracts are compatible only within one major; no conversion, no fallback.
+        if int(full.get("contract_version", -1)) != int(pinned.get("contract_version", -1)):
+            raise ContractMismatch(
+                f"contracts.lock.json pins contract major v{pinned.get('contract_version')}, the contract on disk is "
+                f"v{full.get('contract_version')}. Re-pin deliberately (scripts/pin_contract.py); a new major needs a "
+                f"retrain."
+            )
         for key in ("interface_sha256", "morphology_sha256", "physics_sha256"):
             if full["hashes"][key] != pinned["hashes"][key]:
                 raise ContractMismatch(
@@ -150,6 +158,7 @@ def load(creature: str = CREATURE) -> Contract:
         decimation=int(pinned["decimation"]),
         timestep=float(pinned["timestep"]),
         mujoco=str(pinned["mujoco"]),
+        contract_version=int(pinned["contract_version"]),
         hashes=dict(pinned["hashes"]),
         policy_rate_hz=float(pinned.get("hardware", {}).get("policy_rate_hz", 1.0 / float(pinned["control_dt"]))),
         legacy_interfaces=tuple(pinned.get("legacy_interfaces", ())),
@@ -170,7 +179,7 @@ if __name__ == "__main__":  # small CLI: python -m robotcontrol.configs.contract
     c = load()
     print(
         f"{c.creature}: n_obs {c.n_obs}, n_action {c.n_action}, {c.policy_rate_hz:.0f} Hz, "
-        f"interface {c.hashes['interface_sha256_16']}"
+        f"contract v{c.contract_version}, MuJoCo {c.mujoco}, interface {c.hashes['interface_sha256_16']}"
     )
     print(f"full contract: {'present' if c.has_full else 'absent (lock-only mode)'}")
     if c.has_full:

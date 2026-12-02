@@ -137,7 +137,11 @@ def main():
     ap.add_argument("--trace", type=Path)
     ap.add_argument("--json", type=Path)
     a = ap.parse_args()
-    res = run(a.policy, a.seconds, a.realistic, a.trace)
+    try:
+        res = run(a.policy, a.seconds, a.realistic, a.trace)
+    except C.ContractMismatch as e:  # R14/R46: a brain from another contract is refused, never converted
+        print(f"REFUSED {a.policy}: {e}", file=sys.stderr)
+        return 2
     res["verify_portable"] = verify_portable(a.policy, C.load().creature)
     print(json.dumps(res, indent=2))
     if a.json:

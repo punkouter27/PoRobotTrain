@@ -347,7 +347,7 @@ Clients export the filtered list as CSV.
 
 ```json
 {"ok": true, "service": "2026.11.21", "repo": {"commit": "c719161", "dirty_files": 12}, "python": "3.11.9",
- "packages": {"mujoco": "4.0.0", "onnxruntime": "1.22.0", "numpy": "2.2.6", "unitree_sdk2py": "not installed"},
+ "packages": {"mujoco": "4.1.0", "onnxruntime": "1.22.0", "numpy": "2.2.6", "unitree_sdk2py": "not installed"},
  "robot": {"firmware": null, "note": "the low-level state stream does not report firmware; read it on the robot"},
  "policies": [{"name": "r1_level0_upperbody", "policy_sha256": "…64 hex", "expected_sha256": null,
                "gate": "validated (Level 0 gate report)", "ok": true, "trained_at": "2026-11-09T15:18:27",

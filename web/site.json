@@ -8,7 +8,7 @@
     "It starts trivially safe and grows level by level. Level 0 hangs the robot on its stand and moves only the head and one arm; the operator console moves the virtual robot first and only then unlocks a read-only connection check and the real robot."
   ],
   "facts": [
-    ["Physics", "Headless MuJoCo 4.0.0 in Python: 5 ms step, the only simulator"],
+    ["Physics", "Headless MuJoCo 4.1.0 in Python: 5 ms step, the only simulator"],
     ["Policy", "PPO, 50 Hz, one ONNX file for the simulator, the browser viewer and the robot"],
     ["Viewer", "three.js on WebGPU: the interactive twin below and the operator console's 3D view"],
     ["Safety", "Stand-mounted Level 0, virtual run first, emergency stop on the remote"]

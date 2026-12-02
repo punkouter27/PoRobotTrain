@@ -40,7 +40,8 @@ class Randomisation:
 
     floor_friction: Tuple[float, float] = (0.3, 1.5)
     body_mass_scale: Tuple[float, float] = (0.9, 1.1)
-    base_payload_kg: Tuple[float, float] = (-1.0, 3.0)
+    # Envelope v3 is body-relative: payload is a fraction of the creature's nominal mass (R1 ~29 kg -> -1.45..4.35 kg)
+    base_payload_mass_frac: Tuple[float, float] = (-0.05, 0.15)
     com_offset_m: Tuple[float, float] = (-0.03, 0.03)
     kp_scale: Tuple[float, float] = (0.85, 1.15)
     kd_scale: Tuple[float, float] = (0.7, 1.3)
@@ -64,7 +65,7 @@ class Randomisation:
         return Randomisation(
             floor_friction=(0.9, 0.9),
             body_mass_scale=(1.0, 1.0),
-            base_payload_kg=(0.0, 0.0),
+            base_payload_mass_frac=(0.0, 0.0),
             com_offset_m=(0.0, 0.0),
             kp_scale=(1.0, 1.0),
             kd_scale=(1.0, 1.0),
@@ -291,6 +292,7 @@ class UniteEnv:
         fj = next(j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE)
         self.free_q, self.free_v = int(m.jnt_qposadr[fj]), int(m.jnt_dofadr[fj])
         self.root_b = mujoco.mj_name2id(m, T.mjOBJ_BODY, c["morphology"]["root_body"])
+        self.creature_mass_kg = float(m.body_subtreemass[self.root_b])  # nominal, for body-relative payloads
         roles = list(c["roles"]["canonical_order"])
         mask = np.asarray(c["roles"]["mask"], dtype=np.float32)
         factor = float(c["action"].get("soft_limit_factor", 0.9))
@@ -512,7 +514,7 @@ class UniteEnv:
         ms = r(rc.body_mass_scale, 1)
         mass = b["mass"][None] * ms
         inertia = b["inertia"][None] * ms[..., None]
-        payload = r(rc.base_payload_kg)
+        payload = r(rc.base_payload_mass_frac) * self.creature_mass_kg
         m0 = mass[:, self.root_b].clone()
         m1 = (m0 + payload).clamp(min=0.2 * m0)
         mass[:, self.root_b] = m1
