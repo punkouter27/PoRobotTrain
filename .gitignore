@@ -20,3 +20,6 @@ SCREENSHOTS/
 .claude/worktrees/
 *.egg-info/
 build/
+
+# stray local Unreal build output and nested UnrealRoboticsLab checkout
+/UnrealProject/
