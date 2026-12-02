@@ -84,11 +84,14 @@ def check_a_stand_run_records_the_physical_gate_for_the_copy_the_robot_ran(svc):
     assert P.record_of("look_at", SHA) == {}
 
 
-def check_verify_and_reject_endpoints_refuse_bad_input(svc):
+def check_verify_and_reject_endpoints_refuse_bad_input(svc, monkeypatch):
+    # a stored session (the checked-in hold_centre brains were UNITE v2 and were removed with the v3 move)
+    session = {"version": 5, "active": True, "passed": True, "sha256": SHA}
+    monkeypatch.setattr(S.skill_versions, "list_versions", lambda sid: [session] if sid == "hold_centre" else [])
     assert svc.verify_skill({"behaviour": "nope", "version": 1})["_code"] == 400
     assert svc.verify_skill({"behaviour": "hold_centre", "version": "x"})["_code"] == 400
     assert svc.verify_skill({"behaviour": "hold_centre", "version": 999})["_code"] == 400
-    # a real stored session with no stand run yet: gate 2 is missing
+    # a stored session with no stand run yet: gate 2 is missing
     res = svc.verify_skill({"behaviour": "hold_centre", "version": 5})
     assert res["ok"] is False and "real robot" in res["error"]
 

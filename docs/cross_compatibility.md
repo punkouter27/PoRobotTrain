@@ -148,14 +148,15 @@ as before, which is what every grandfathered policy needs.
 | `sidecar_problems` | refuses a policy whose hashes disagree with the contract | R10/R14 |
 | `for_policy` | `None` for a legacy shape, `RoleInterface` for a conforming one, raise for a stale one | R13/R22 |
 
-Evidence, both runnable today:
+Evidence, runnable today:
 
 ```powershell
-.venv/Scripts/python.exe -m pytest RobotControl/tests/test_role_interface.py -q   # 12 passed, incl. golden parity
-.venv/Scripts/python.exe -m robotcontrol.main_runner --target sim --command-mode zero --duration 2 `
-    --no-realtime --no-log --policy ..\global\UNITE\runs\ppo-r1-edu-stand `
-    --deploy RobotControl\models\r1_role_stand\deploy.yaml
+.venv/Scripts/python.exe -m pytest RobotControl/tests/test_role_interface.py -q   # golden parity (UNITE v3)
 ```
+
+The end-to-end sim run (a conforming brain through `robotcontrol.main_runner --target sim`) waits for the first
+UNITE v3 brain: the v2 example (`ppo-r1-edu-stand` with `models/r1_role_stand/deploy.yaml`) was removed on
+2026-12-02 with every other v1/v2 artifact.
 
 A fresh clone has no `global/` folder, so the module returns `None` in lock-only mode and the tests skip
 rather than inventing a layout. The golden file is the authority; this builder is one implementation that
@@ -166,9 +167,8 @@ must reproduce it, not a copy of the reference.
 - **`PoPunkouterSoftware/docs/unite/tools/check_cross_app.py` lists this repo as the first app that can produce the 131
   floats.** It scans for a builder that names all nine slots; `RobotControl/execution/role_interface.py`
   does, and `tests/test_role_interface.py` proves it against `golden_role_obs.npz` to 1e-5.
-- **The conforming example lives in `PoPunkouterSoftware/docs/unite/runs/ppo-r1-edu-stand`**, not in this repo, and is run
-  with `--deploy RobotControl/models/r1_role_stand/deploy.yaml`. It is a balance seed, not a walking
-  policy; its behaviour is reported beside its motor command so it is not mistaken for one.
+- **No conforming (UNITE v3) example brain exists.** The v2 one (`ppo-r1-edu-stand`, run with
+  `models/r1_role_stand/deploy.yaml`) was removed on 2026-12-02; the next is trained in PoPunkouterSoftware.
 - **No conforming policy is in `agents/registry.json` yet**, because none is deployed from this repo's
   `models/` folder. Nothing promotes the example to the robot without the `deploy.json` gate.
 

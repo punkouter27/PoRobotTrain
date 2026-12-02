@@ -91,7 +91,7 @@ def check_reproduces_the_golden(builder, contract):
     assert worst <= TOLERANCE
 
 
-def check_masked_roles_carry_no_signal(builder):
+def check_masked_roles_carry_no_signal(builder, contract):
     state = LowStateData.zeros(26)
     state.q[:] = 0.5
     state.dq[:] = 1.0
@@ -102,7 +102,10 @@ def check_masked_roles_carry_no_signal(builder):
         i = builder.roles.index(role)
         for slot in ("joint_pos_rel", "joint_vel", "prev_action"):
             assert builder.slice_of(obs, slot)[i] == 0.0
-    assert abs(float(builder.slice_of(obs, "morphology_onehot").sum()) - 1.0) < 1e-6
+    # UNITE v3: the body block is the contract's 8 continuous descriptors (times the slot's scale), not a one-hot
+    scale = builder.slots["morphology_desc"][2]
+    want = np.asarray(contract["roles"]["morphology_desc"], dtype=np.float64) * scale
+    assert np.allclose(builder.slice_of(obs, "morphology_desc"), want, atol=1e-6)
 
 
 def check_gait_phase_only_when_commanded(builder):

@@ -78,6 +78,15 @@ def check_layout_round_trips_through_deploy_table():
     np.testing.assert_array_equal(u.pack(q, dq, a), v.pack(q, dq, a))
 
 
+def check_a_v2_onehot_table_is_refused():
+    """UNITE v3 replaced morphology_onehot with morphology_desc: a v1/v2 brain's table must not load."""
+    t = dict(hs.UniteLayout.from_contract().table)
+    slots = dict(t["slots"])
+    slots["morphology_onehot"] = slots.pop("morphology_desc")
+    with pytest.raises(ValueError, match="morphology_onehot"):
+        hs.UniteLayout({**t, "slots": slots, "morphology_id": 5, "onehot_size": 8})
+
+
 def check_only_command_free_skills_train_as_unite():
     assert hs.unite_why_not("hold_centre") == ""
     for sid in ("look_at", "nod_yes", "shake_no", "glance_around"):
@@ -94,5 +103,6 @@ def test_unite_head_skill(checks):
         check_pack_matches_role_interface_reference,
         check_env_projected_gravity_matches_runtime,
         check_layout_round_trips_through_deploy_table,
+        check_a_v2_onehot_table_is_refused,
         check_only_command_free_skills_train_as_unite,
     )

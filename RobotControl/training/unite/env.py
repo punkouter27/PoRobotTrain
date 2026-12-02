@@ -350,11 +350,15 @@ class UniteEnv:
 
         slots = {s["name"]: (int(s["start"]), int(s["size"]), float(s["scale"])) for s in c["observation"]["slots"]}
         self.slots = slots
-        onehot = torch.zeros(slots["morphology_onehot"][1], device=dev)
-        mid = int(c["roles"].get("morphology_id", 0))
-        if 0 <= mid < onehot.numel():
-            onehot[mid] = 1.0
-        self.onehot = onehot
+        # UNITE v3: the body block is the contract's 8 continuous morphology descriptors (v1/v2 had a one-hot here)
+        if "morphology_desc" not in slots:
+            raise SystemExit(f"{self.cfg.creature}: contract has no morphology_desc slot (UNITE v1/v2); re-pin to v3")
+        desc = [float(x) for x in c["roles"].get("morphology_desc") or []]
+        if len(desc) != slots["morphology_desc"][1]:
+            raise SystemExit(
+                f"roles.morphology_desc has {len(desc)} values, the slot wants {slots['morphology_desc'][1]}"
+            )
+        self.morphology_desc = torch.as_tensor(desc, device=dev, dtype=torch.float32)
 
         # legs / upper-body split for the pose terms (by role name, so it holds for any biped contract)
         leg_roles = {"hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll", "toe"}
@@ -603,7 +607,7 @@ class UniteEnv:
             "velocity_commands": cmd,
             "gait_phase": gait,
             "role_mask": self.mask[None].expand(N, -1),
-            "morphology_onehot": self.onehot[None].expand(N, -1),
+            "morphology_desc": self.morphology_desc[None].expand(N, -1),
         }
         for name, val in blocks.items():
             s, n, sc = self.slots[name]

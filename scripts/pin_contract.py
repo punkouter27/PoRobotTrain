@@ -28,7 +28,7 @@ def build() -> dict:
         "_comment": "Pinned reference to the UNITE contract this repo's trainers and runtimes must match. "
         "Required fields let CI check shapes and hashes without PoPunkouterSoftware/docs/unite present. "
         "Regenerate with scripts/pin_contract.py after a contract change (that is a breaking change).",
-        "contract_version": 1,
+        "contract_version": int(c.get("contract_version", 1)),
         "creature": c["name"],
         "contract_path": f"PoPunkouterSoftware/docs/unite/creatures/{c['name']}/contract.json",
         "n_obs": c["observation"]["n_obs"],
