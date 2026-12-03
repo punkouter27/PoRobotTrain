@@ -124,6 +124,25 @@ def check_the_runner_keeps_commands_inside_the_stage_and_the_trained_range():
     assert U.STAGE_PROFILES["low_gain"].kp_scale < 1.0 and list(U.STAGE_PROFILES) == list(G.STAGES)
 
 
+def check_the_robot_kit_ships_the_contract_and_the_robot_loads_only_a_matching_copy(tmp_path, monkeypatch):
+    from robotcontrol.configs import contract as C
+    from robotcontrol.tools import robot_kit
+
+    files = robot_kit.contract_files()
+    assert set(files) == {"contracts.lock.json", "unite_contract.json"}
+    # on the robot: no UNITE checkout beside the kit, only the shipped copy
+    copy = tmp_path / "unite_contract.json"
+    copy.write_text(files["unite_contract.json"], encoding="utf-8")
+    monkeypatch.setattr(C, "_global_contract_path", lambda pinned: tmp_path / "absent" / "contract.json")
+    monkeypatch.setattr(C, "KIT_CONTRACT", copy)
+    assert C.load().has_full
+    edited = json.loads(files["unite_contract.json"])
+    edited["hashes"]["physics_sha256"] = "0" * 64
+    copy.write_text(json.dumps(edited), encoding="utf-8")
+    with pytest.raises(C.ContractMismatch, match="stale"):
+        C.load()
+
+
 def test_robot_gate(checks):
     """R43 gate: calibration + sim_real_diff first, stages in order, failures send back, keyed by the ONNX hash."""
     checks(
@@ -133,4 +152,5 @@ def test_robot_gate(checks):
         check_a_new_brain_starts_from_nothing,
         check_the_runner_refuses_a_blocked_stage_before_touching_the_robot,
         check_the_runner_keeps_commands_inside_the_stage_and_the_trained_range,
+        check_the_robot_kit_ships_the_contract_and_the_robot_loads_only_a_matching_copy,
     )

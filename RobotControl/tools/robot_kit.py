@@ -80,6 +80,27 @@ def _add_head_skills(tar: tarfile.TarFile) -> List[str]:
     return added
 
 
+def contract_files() -> dict:
+    """{kit path: text} for the contract the runtime loads on the robot: contracts.lock.json, and the pinned creature
+    contract as unite_contract.json (configs/contract.KIT_CONTRACT). Refuses a stale lock, so the robot never gets a
+    contract that does not match the pin (its hashes are checked again when it loads there)."""
+    from ..configs import contract as C
+
+    problems = C.verify_lock()
+    if problems:
+        raise RuntimeError(f"contract lock is not valid here, kit not built: {problems[0]}")
+    pinned = C.read_lock()
+    full = C._global_contract_path(pinned)
+    if not full.is_file():
+        raise FileNotFoundError(
+            f"{full} missing: the kit ships the pinned contract, so build it beside PoPunkouterSoftware"
+        )
+    return {
+        "contracts.lock.json": C.LOCK_PATH.read_text(encoding="utf-8"),
+        C.KIT_CONTRACT.name: full.read_text(encoding="utf-8"),
+    }
+
+
 def build(bundle: Path, out_dir: Path, vendor: Path) -> Path:
     problems = verify_bundle(bundle)
     if problems:
@@ -97,6 +118,8 @@ def build(bundle: Path, out_dir: Path, vendor: Path) -> Path:
         skills = _add_head_skills(tar)
         _add_tree(tar, vendor / "wheels", "wheels")
         _add_tree(tar, vendor / "src", "src", {"build", "install"})
+        for arc, text in contract_files().items():
+            _add_text(tar, arc, text)
         for script in ("setup_robot.sh", "run.sh"):
             _add_text(tar, script, (FILES_DIR / script).read_text(encoding="utf-8"), mode=0o755)
         kit_manifest = {

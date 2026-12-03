@@ -23,6 +23,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK_PATH = ROOT / "contracts.lock.json"
+# robot kit only (tools/robot_kit.py): the pinned creature contract, shipped because the Jetson has no UNITE checkout
+KIT_CONTRACT = ROOT / "unite_contract.json"
 CREATURE = "unitree_r1_a5"
 
 
@@ -43,9 +45,14 @@ def read_lock() -> Dict[str, Any]:
 
 
 def _full_contract(pinned: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The creature contract from the UNITE checkout beside this repo; on the robot, where there is none, the copy the
+    robot kit ships (KIT_CONTRACT). Either way load() checks its hashes against the lock, so a stale or edited copy
+    is refused, never used."""
     p = _global_contract_path(pinned)
     if not p.exists():
-        return None
+        p = KIT_CONTRACT
+        if not p.exists():
+            return None
     return json.loads(p.read_text(encoding="utf-8"))
 
 
