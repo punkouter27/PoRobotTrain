@@ -31,8 +31,31 @@ OUT_DIR = ROOT / "mjcf"
 
 STAND_HEIGHT = 1.00  # pelvis z when hanging on the stand (feet ~0.3 m above floor)
 GROUND_HEIGHT = 0.7332  # pelvis z with foot capsules touching the floor (Unitree default 0.74 floats 7 mm)
+# Total robot mass (2026-12-03, owner: "use best guess for the weight"): Unitree's published R1 figure, "Weight (With
+# Battery) About 29kg" (unitree.com/R1), the same value UNITE creature unitree_r1_a5 is built at. The robot has not
+# been weighed; when it is, change this one number, rebuild, and re-pin (docs/unite_r1_robot_path.md step 2).
+MASS_TARGET_KG = 29.0
 GREY = "0.79216 0.81961 0.93333 1"
 STAND_RGBA = "0.25 0.25 0.28 1"
+
+
+def scale_robot_mass(pelvis: ET.Element, target_kg: float) -> float:
+    """Scale every robot body's mass and inertia by one factor so the total is target_kg (the stand is not under the
+    pelvis, so it keeps its mass). Centre of mass and inertia ratios stay the source model's: the same declared
+    correction as UNITE build_creatures.py mass_target_kg, so this twin and creature unitree_r1_a5 weigh the same."""
+    bodies = list(pelvis.iter("body"))
+    inertials = [b.find("inertial") for b in bodies]
+    if any(el is None or el.get("mass") is None for el in inertials):
+        raise SystemExit("build_mjcf: MASS_TARGET_KG needs an explicit <inertial mass> on every robot body")
+    total = sum(float(el.get("mass")) for el in inertials)
+    factor = target_kg / total
+    for el in inertials:
+        el.set("mass", f"{float(el.get('mass')) * factor:.9g}")
+        for attr in ("diaginertia", "fullinertia"):
+            if el.get(attr):
+                el.set(attr, fmt([float(x) * factor for x in el.get(attr).split()]))
+    print(f"robot mass {total:.4f} kg -> {target_kg:.4f} kg (x{factor:.6f})")
+    return factor
 
 
 def fmt(v):
@@ -184,6 +207,8 @@ def build_robot(jm: dict, pelvis_z: float, with_stand: bool) -> ET.Element:
         ET.SubElement(sens, "jointpos", name=f"{n}_pos", joint=j["name"])
         ET.SubElement(sens, "jointvel", name=f"{n}_vel", joint=j["name"])
         ET.SubElement(sens, "actuatorfrc", name=f"{n}_frc", actuator=n)
+
+    scale_robot_mass(pelvis, MASS_TARGET_KG)
 
     qpos = [0, 0, pelvis_z, 1, 0, 0, 0] + [j["default"] for j in jm["joints"]]
     key = ET.SubElement(mj, "keyframe")

@@ -140,9 +140,10 @@ replays with those. Without it the replay guesses a different sweep and the movi
 that is really two different motions being compared. If you only have the CSV, pass `--amplitude`/`--freq` and
 expect the tool to warn about the override.
 
-**Mass, before you trust the fit.** The twin is 30.15 kg; the training model and your A5 are 28.93 kg, all of the
-difference above the pelvis (RULES.md §9.1). `fit` absorbs an uncorrected mass error into friction and zero offset,
-which then hides it. Correct the mass *first* or treat the fitted numbers as provisional.
+**Mass, before you trust the fit.** The twin is 29.000 kg, Unitree's published "about 29 kg with battery" (the same
+as UNITE `unitree_r1_a5`); the robot has not been weighed. `fit` absorbs an uncorrected mass error into friction and
+zero offset, which then hides it. Weigh the robot first: if it differs, set `MASS_TARGET_KG` in
+`scripts/build_mjcf.py` and the creature's `mass_target_kg` in UNITE, rebuild both, then fit.
 
 **6b. Then compare a policy sweep**, which is the number that gates a brain:
 

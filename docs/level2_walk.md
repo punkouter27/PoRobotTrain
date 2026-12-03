@@ -75,7 +75,7 @@ The gate's sim2sim scenarios exist because these differ:
 
 | | training (mjlab `r1.xml`) | our twin |
 |---|---|---|
-| head | no head links | head links + joints: 30.15 kg vs 28.93 kg, 1.2 kg more at the top |
+| head | no head links (28.93 kg) | head links + joints, whole robot scaled to Unitree's published 29.000 kg (`scripts/build_mjcf.py` `MASS_TARGET_KG`) |
 | joint friction | armature 0.01, damping 0.05, frictionloss 0 | `sim_calibration.yaml` (legs: armature 0.035, damping 0.25, frictionloss 0.35) |
 | feet | condim 3, friction 0.6 (randomised 0.3–1.6) | condim 6, friction 1.0, floor 0.9 |
 | randomisation | encoder bias ±0.015 rad, torso CoM ±5 cm, pushes every 5–6 s | none |
