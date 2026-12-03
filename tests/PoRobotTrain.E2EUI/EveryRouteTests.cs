@@ -30,7 +30,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/skills", "/lab", "/lab/compare", "/motions", "/robustness", "/system", "/setup", "/diag", "/no-such-page" })
+        foreach (var route in new[] { "/", "/skills", "/brains", "/stand", "/bringup", "/lying", "/lab/compare", "/motions", "/system", "/setup", "/diag", "/no-such-page" })
         {
             data.Add(route);
         }
@@ -96,7 +96,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         var (ctx, page, errors) = await fx.OpenAsync(1366, 800);
         try
         {
-            foreach (var (from, to) in new[] { ("/library?x=1", "/skills?x=1"), ("/robot-health", "/system"), ("/walk", "/lab") })
+            foreach (var (from, to) in new[] { ("/library?x=1", "/skills?x=1"), ("/robot-health", "/system"), ("/walk", "/motions"), ("/lab", "/motions") })
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + from);
                 await page.WaitForURLAsync(BrowserFixture.BaseUrl + to, new() { Timeout = 30000 });

@@ -1,4 +1,4 @@
-"""Trained head skills: shared training/runtime contract, safety envelope, validation gate, service and kit wiring."""
+"""Trained head skills (brains trained in PoPunkouterSoftware): runtime contract, safety envelope, validation gate, service and kit wiring."""
 
 import io
 import math
@@ -174,7 +174,7 @@ def skill_dir(monkeypatch, tmp_path):
 def check_skill_status_states(skill_dir, monkeypatch, tmp_path):
     monkeypatch.setattr(hs, "skill_dirs", lambda sid: [tmp_path / "missing"])
     assert hs.skill_status("look_at")["state"] == "untrained"
-    with pytest.raises(RuntimeError, match="train it first"):
+    with pytest.raises(RuntimeError, match="no validated brain installed"):
         hs.load_validated("look_at")
 
 
@@ -221,7 +221,7 @@ P = {"behaviour": "look_at", "amplitude": 20.0, "freq": 0.2, "duration": 20.0}
 def check_service_refuses_untrained_skill_everywhere(svc, monkeypatch):
     monkeypatch.setattr(hs, "skill_status", lambda sid: {"state": "untrained", "reason": "not trained yet"})
     for res in (svc.preview(P), svc.check(P), svc.run(P, confirm=True)):
-        assert not res["ok"] and "train it first" in res["error"]
+        assert not res["ok"] and "no validated brain" in res["error"]
     assert svc.started == []
     beh = {b["id"]: b for b in svc.status()["behaviours"]}
     assert beh["look_at"]["kind"] == "trained" and beh["look_at"]["ready"] is False
@@ -236,18 +236,6 @@ def check_service_check_pushes_validated_skill_before_read_only_check(svc, monke
     assert "--target real" in cmd[-1] and "--go" not in cmd[-1]  # still read-only
 
 
-def check_train_job_runs_on_this_pc_only(svc):
-    assert svc.train_skill({"behaviour": "dance"})["ok"] is False
-    # UNITE only: a skill that needs a command cannot be a UNITE brain, so Train refuses it instead of making a legacy one
-    refused = svc.train_skill({"behaviour": "nod_yes", "iters": 5})
-    assert refused["ok"] is False and refused["_code"] == 400 and "UNITE" in refused["error"]
-    assert svc.train_skill({"behaviour": "hold_centre", "iters": 5}) == {"ok": True}
-    job, cmd, _ = svc.started[-1]
-    assert job == "train" and cmd[-4:] == ["robotcontrol.training.train_head_skill", "hold_centre", "--iters", "5"]
-    assert not any("ssh" in str(c) for c in cmd)
-    assert svc.train_skill({"behaviour": "all"})["_code"] == 409  # busy
-
-
 def check_robot_kit_ships_only_validated_skills(monkeypatch, tmp_path):
     from robotcontrol.tools import robot_kit
 
@@ -260,32 +248,6 @@ def check_robot_kit_ships_only_validated_skills(monkeypatch, tmp_path):
         assert robot_kit._add_head_skills(tar) == ["look_at"]
     with tarfile.open(fileobj=io.BytesIO(buf.getvalue())) as tar:
         assert sorted(tar.getnames()) == ["head_skills/look_at/deploy.yaml", "head_skills/look_at/policy.onnx"]
-
-
-def check_engine_json_carries_the_runtime_contract(tmp_path):
-    """deploy.json is the JSON copy of deploy.yaml for JSON-only clients: same joints, limits and validation gate."""
-    import json
-
-    from robotcontrol.training.validate_head_skill import write_engine_json
-
-    sk = hs.SKILLS["nod_yes"]
-    jm = JointMap.load()
-    dep = {
-        "joint_names": list(sk.powered),
-        "num_obs": hs.obs_size(sk),
-        "validation": {"passed": True, "policy_sha256": "abc"},
-    }
-    (tmp_path / "deploy.yaml").write_text(yaml.safe_dump(dep))
-    out = json.loads(write_engine_json("nod_yes", tmp_path).read_text())
-    assert out["validation"] == dep["validation"] and out["num_obs"] == 6
-    i = jm.index_of(hs.HEAD_PITCH)
-    assert out["effort"] == [jm.effort[i]]
-    assert out["soft_limit_lo"][0] == pytest.approx(jm.limits_lo[i] * hs.SOFT_LIMIT_FACTOR)
-    legs = {jm.names[k] for k in jm.groups["left_leg"] + jm.groups["right_leg"]}
-    hold = set(out["hold_joints"])
-    assert hs.HEAD_YAW in hold and hs.HEAD_PITCH not in hold and not hold & legs  # the other head joint is held
-    assert len(out["hold_default"]) == len(out["hold_kp"]) == len(out["hold_joints"])
-    assert out["glance_keys"] == [list(k) for k in hs.GLANCE_KEYS]
 
 
 # ----------------------------------------------------------------------------- versions, Library
@@ -420,24 +382,6 @@ def check_skills_report_labels_every_skill_and_version():
             assert v["kind"] in hs.BRAIN_KINDS + (None,) and isinstance(v["portable"], bool)
 
 
-def check_skill_detail_reads_both_training_log_formats(tmp_path, monkeypatch):
-    """The stand trainer and the UNITE floor trainer write different train_log.csv columns (review 2026-11-30)."""
-    from robotcontrol.behaviours import skill_versions
-
-    stand, floor = tmp_path / "v1", tmp_path / "v2"
-    for d in (stand, floor):
-        d.mkdir()
-        (d / "deploy.yaml").write_text("metadata: {}\n", encoding="utf-8")
-    (stand / "train_log.csv").write_text("iter,time_s,reward_mean,track_err_deg\n1,1.0,0.5,9.0\n2,2.0,0.7,3.0\n")
-    (floor / "train_log.csv").write_text("iter,env_steps,wall_s,mean_return\n1,10,31.0,0.0\n2,20,59.6,-69.2\n")
-    monkeypatch.setattr(skill_versions, "versions_dir", lambda sid: tmp_path)
-    s = S.skill_detail("hold_centre", 1)["curve"]
-    assert s["track_err_deg"] == [9.0, 3.0] and s["reward"] == [0.5, 0.7]
-    f = S.skill_detail("hold_centre", 2)
-    assert f["ok"] and f["curve"]["iter"] == [1, 2] and f["curve"]["track_err_deg"] == []
-    assert f["curve"]["time_s"] == [31.0, 59.6] and f["curve"]["reward"] == [0.0, -69.2]
-
-
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
@@ -477,11 +421,9 @@ def test_skill_validation_gate(checks):
 
 
 def test_skill_sessions_and_robot_copy(checks):
-    """Training jobs, robot kit contents, stored sessions, rollback, copy-to-robot."""
+    """Robot kit contents, stored sessions, rollback, copy-to-robot."""
     checks(
-        check_train_job_runs_on_this_pc_only,
         check_robot_kit_ships_only_validated_skills,
-        check_engine_json_carries_the_runtime_contract,
         check_sessions_are_kept_and_only_a_passed_one_can_be_active,
         check_rollback_and_playing_a_stored_session,
         check_stored_session_is_virtual_only,
@@ -490,11 +432,10 @@ def test_skill_sessions_and_robot_copy(checks):
 
 
 def test_brain_kind_share_and_report(checks):
-    """Brain kinds, sharing rules, the skills report and training-log detail."""
+    """Brain kinds, sharing rules and the skills report."""
     checks(
         check_brain_kind_reads_the_export,
         check_brain_kind_of_an_empty_folder,
         check_share_refuses_all_but_portable_world_brains,
         check_skills_report_labels_every_skill_and_version,
-        check_skill_detail_reads_both_training_log_formats,
     )

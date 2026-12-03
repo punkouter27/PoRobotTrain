@@ -31,7 +31,7 @@ def _any(t: str, words) -> bool:
 
 class ChatAssistant:
     def __init__(self, ctx: Callable[[], dict], interpret: Callable[[str, dict], dict], poses: Callable[[], list]):
-        """ctx() returns a snapshot: status, power, temps, events, preflight, limits, versions, motions, walk."""
+        """ctx() returns a snapshot: status, power, temps, events, preflight, limits, versions, motions."""
         self.ctx = ctx
         self.interpret = interpret
         self.poses = poses
@@ -68,9 +68,8 @@ class ChatAssistant:
         res = self._reply(text, body, s)
         res.setdefault("ok", True)
         res["session"] = sid
-        if res.get("kind") in ("behaviour", "joint", "walk", "pose") and not res.get("blocked"):
-            s["last_intent"] = {k: res.get(k) for k in ("kind", "id", "label", "amplitude", "joint", "deg", "walk",
-                                                         "pose")}  # fmt: skip
+        if res.get("kind") in ("behaviour", "joint", "pose") and not res.get("blocked"):
+            s["last_intent"] = {k: res.get(k) for k in ("kind", "id", "label", "amplitude", "joint", "deg", "pose")}
         s["turns"].append({"role": "assistant", "text": res.get("say") or res.get("note") or "", "kind": res["kind"],
                            "at": round(time.time(), 2)})  # fmt: skip
         res["turns"] = len(s["turns"])
@@ -181,9 +180,6 @@ class ChatAssistant:
             miss = pf.get("missing") or []
             return self._answer(f"Pre-flight open: {', '.join(miss[:4])}{'…' if len(miss) > 4 else ''}.",
                                 f"{len(miss)} pre-flight items are still open.")  # fmt: skip
-        if _any(t, ("walk", "walking")) and _any(t, ("is", "are", "status")):
-            w = c.get("walk") or {}
-            return self._answer("The walk sandbox is running." if w.get("running") else "The walk sandbox is stopped.")
         if _any(t, ("running", "doing", "busy", "job", "status", "happening")):
             job = st.get("job")
             lr = st.get("last_result") or "nothing yet"
@@ -195,8 +191,8 @@ class ChatAssistant:
         if _any(t, ("limit", "cap", "speed")):
             lv = (c.get("limits") or {}).get("values") or {}
             tight = (c.get("limits") or {}).get("tightened") or []
-            return self._answer(f"Sweep cap {lv.get('amplitude_cap_deg', 30):g} deg, walk scale "
-                                f"{lv.get('walk_speed_scale', 1):g}x, motion speed {lv.get('motion_speed_scale', 1):g}x"
+            return self._answer(f"Sweep cap {lv.get('amplitude_cap_deg', 30):g} deg, "
+                                f"motion speed {lv.get('motion_speed_scale', 1):g}x"
                                 f"{' (tightened: ' + ', '.join(tight) + ')' if tight else ' (defaults)'}.")  # fmt: skip
         if _any(t, ("version", "firmware", "policy", "sha")):  # before "motion": "policy" questions
             v = c.get("versions") or {}

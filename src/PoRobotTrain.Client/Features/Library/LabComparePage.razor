@@ -1,72 +1,22 @@
 @page "/lab/compare"
 @using PoRobotTrain.Client.Features.Library
-@implements IDisposable
-@inject UiState Ui
-@inject NavigationManager Nav
 
-<PageTitle>Compare &amp; Gap Check — PoRobotTrain</PageTitle>
+<PageTitle>Gap Check — PoRobotTrain</PageTitle>
 
 <SectionTabs Group="lab" />
 
+@* Robot diagnosis: compare a logged virtual-robot run with a logged real-R1 run, joint by joint (docs/sim_features.md
+   #4). Evaluating and comparing trained brains is not done here: that is PoPunkouterSoftware's certified eval. *@
 <div class="lib-page lib-page--stack">
     <section class="po-card">
         <div class="ctrl-top">
             <div>
-                <h1 class="dash-h1">COMPARE &amp; GAP CHECK</h1>
-                <span class="po-muted">Simulation-only analysis tools: compare skill versions head-to-head, inspect sim-vs-real gap, or view training montages.</span>
+                <h1 class="dash-h1">GAP CHECK</h1>
+                <span class="po-muted">Compare two logged runs (virtual robot vs real R1) joint by joint to see where the twin and the robot differ.</span>
             </div>
-            <span class="po-pill po-pill--blue">SIMULATION ONLY</span>
-        </div>
-        <div class="lib-tabs" role="tablist" aria-label="Comparison tools">
-            @foreach (var (id, label) in Tools)
-            {
-                <RadzenButton class="@($"po-plain po-chip {(_tool == id ? "active" : string.Empty)}")"
-                              role="tab" aria-selected="@((_tool == id) ? "true" : "false")"
-                              Click="() => _tool = id">@label</RadzenButton>
-            }
+            <span class="po-pill po-pill--blue">LOG FILES ONLY</span>
         </div>
     </section>
 
-    @if (_tool == "duel")
-    {
-        <DuelPanel Skills="Skills" />
-    }
-    else if (_tool == "gap")
-    {
-        <GapCheckPanel />
-    }
-    else
-    {
-        <MontagePanel Skills="Skills" />
-    }
+    <GapCheckPanel />
 </div>
-
-@code {
-    private static readonly (string Id, string Label)[] Tools =
-    [
-        ("duel", "Duel"),
-        ("gap", "Gap check (sim vs real)"),
-        ("montage", "Training montage"),
-    ];
-
-    private string _tool = "duel";
-
-    private IReadOnlyList<SkillInfoDto> Skills => Ui.Status?.Skills ?? [];
-
-    protected override async Task OnInitializedAsync()
-    {
-        Ui.Changed += OnChanged;
-        var tool = new Uri(Nav.Uri).Query.TrimStart('?').Split('&')
-            .FirstOrDefault(q => q.StartsWith("tool=", StringComparison.Ordinal))?[5..];
-        if (Tools.Any(t => t.Id == tool))
-        {
-            _tool = tool!;
-        }
-        await Ui.InitAsync();
-        await Ui.RefreshNowAsync();
-    }
-
-    private void OnChanged() => InvokeAsync(StateHasChanged);
-
-    public void Dispose() => Ui.Changed -= OnChanged;
-}

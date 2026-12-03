@@ -1,6 +1,6 @@
 namespace PoRobotTrain.Shared.Contracts;
 
-/// <summary>Small pure helpers for the simulation feature views (docs/sim_features.md), shared so they are unit-tested.</summary>
+/// <summary>Small pure helpers for the gap-check and taught-pose views (docs/sim_features.md), shared so they are unit-tested.</summary>
 public static class SimFeatureMath
 {
     /// <summary>The 26-joint pose (degrees, joint-map order) with the default angle everywhere except the named joints.
@@ -26,17 +26,6 @@ public static class SimFeatureMath
     /// <summary>The default pose with the head turned to a taught pose (yaw = head_yaw_joint, pitch = head_pitch_joint).</summary>
     public static double[] HeadPose(double yawDeg, double pitchDeg) =>
         PoseFromJoints(["head_yaw_joint", "head_pitch_joint"], [yawDeg, pitchDeg]);
-
-    /// <summary>Plain words for a fall cause (cp_outside | tilt | height | prop_hit).</summary>
-    public static string FallCauseText(string? cause) => cause switch
-    {
-        "cp_outside" => "capture point left the feet",
-        "tilt" => "tilted too far",
-        "height" => "pelvis dropped too low",
-        "prop_hit" => "hit by a thrown object",
-        null or "" => "unknown",
-        _ => cause.Replace('_', ' '),
-    };
 
     /// <summary>Index of the sample whose time is closest to t (times ascending); -1 when there are none.</summary>
     public static int NearestIndex(IReadOnlyList<double>? times, double t)

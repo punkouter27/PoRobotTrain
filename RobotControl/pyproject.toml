@@ -16,10 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pillow>=11"]
-tools = ["matplotlib", "pillow>=11"]
-# The reference trainer in PoPunkouterSoftware/docs/unite and RobotControl/training/* need torch; the runtime never does.
-train = ["torch>=2.4", "matplotlib"]
+test = ["pytest"]
+# No training here: brains are trained in PoPunkouterSoftware (docs/unite/tools/unite_train.py), so no torch.
 
 # The RobotControl/ directory *is* the `robotcontrol` package; the existing
 # sub-folders are its sub-packages.  `uv pip install -e RobotControl`.
@@ -31,11 +29,7 @@ packages = [
     "robotcontrol.interfaces",
     "robotcontrol.execution",
     "robotcontrol.tools",
-    "robotcontrol.training",
-    "robotcontrol.training.unite",
     "robotcontrol.behaviours",
-    "robotcontrol.walk",
-    "robotcontrol.sim_features",
     "robotcontrol.utils",
     "robotcontrol.tests",
 ]

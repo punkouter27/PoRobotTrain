@@ -1,6 +1,7 @@
 """Headless MuJoCo digital twin of the R1 (pure Python, no UE5 required).
 
-Loads ``scene_stand.xml`` / ``scene_ground.xml``. The model has one ``<position>``
+Loads ``scene_stand.xml`` / ``scene_ground.xml``, or a UNITE posture scene (``gantry``, ``supine``: the ground
+scene with the posture's start pose and, for the gantry, its weld; ``configs/postures.py``). The model has one ``<position>``
 actuator per joint (named like the joint without ``_joint``); the joint order in
 the model equals the joint-map order. PD gains sent through ``send_low_cmd`` are
 applied by rewriting the actuator gain/bias parameters each tick::
@@ -30,10 +31,14 @@ SCENES = {
     "stand": "scene_stand.xml",
     "ground": "scene_ground.xml",
 }
+# UNITE v3.2 postures (RULES.md R49): built on the ground scene, start pose from postures.json
+POSTURE_SCENES = {"gantry": "scene_ground.xml", "supine": "scene_ground.xml"}
 
 
 def resolve_scene(scene: str | Path) -> Path:
     s = str(scene)
+    if s in POSTURE_SCENES:
+        return MJCF_DIR / POSTURE_SCENES[s]
     if s in SCENES:
         return MJCF_DIR / SCENES[s]
     p = Path(s)
@@ -60,6 +65,9 @@ class MujocoInterface(RobotHardwareInterface):
     ):
         super().__init__(joint_map)
         self.scene_path = resolve_scene(scene)
+        self.posture = str(scene) if str(scene) in POSTURE_SCENES else "standing"
+        self.up_body = np.array([0.0, 0.0, 1.0])  # the body axis that is 'up' in the start pose (supine: chest)
+        self._start_qpos: Optional[np.ndarray] = None  # the settled posture start, computed once
         self.policy_dt = float(policy_dt)
         self.render = bool(render)
         self.keyframe = keyframe
@@ -88,7 +96,14 @@ class MujocoInterface(RobotHardwareInterface):
         import mujoco  # local import keeps the package importable without mujoco
 
         self._mj = mujoco
-        self.model = mujoco.MjModel.from_xml_path(str(self.scene_path))
+        if self.posture == "gantry":
+            from ..configs import postures
+
+            spec = mujoco.MjSpec.from_file(str(self.scene_path))
+            postures.add_gantry(spec, "pelvis")
+            self.model = spec.compile()
+        else:
+            self.model = mujoco.MjModel.from_xml_path(str(self.scene_path))
         self.data = mujoco.MjData(self.model)
         m = self.model
 
@@ -162,7 +177,40 @@ class MujocoInterface(RobotHardwareInterface):
         self.data.ctrl[self._act_ids] = self.data.qpos[self._qpos_adr]
         self.data.qfrc_applied[:] = 0.0
         mujoco.mj_forward(self.model, self.data)
+        if self.posture != "standing":
+            self._posture_start()
         self._tick = 0
+
+    def _posture_start(self) -> None:
+        """The UNITE posture's start pose (postures.json): gantry raised onto its anchor, supine settled on its back."""
+        from ..configs import postures
+
+        mujoco, m, d = self._mj, self.model, self.data
+        if self._start_qpos is None:
+
+            def hold(dd) -> None:  # PD-hold every joint at its default while the body settles (joint-map gains)
+                m.actuator_gainprm[self._act_ids, 0] = self.joint_map.kp
+                m.actuator_biasprm[self._act_ids, 0] = 0.0
+                m.actuator_biasprm[self._act_ids, 1] = -self.joint_map.kp
+                m.actuator_biasprm[self._act_ids, 2] = -self.joint_map.kd
+                dd.ctrl[self._act_ids] = dd.qpos[self._qpos_adr]
+
+            self.up_body = postures.apply_start(m, d, self.posture, hold_ctrl=hold)
+            self._start_qpos = d.qpos.copy()
+        else:
+            d.qpos[:] = self._start_qpos
+            d.qvel[:] = 0.0
+            mujoco.mj_forward(m, d)
+            postures.place_anchor(m, d)
+        d.ctrl[self._act_ids] = d.qpos[self._qpos_adr]
+        mujoco.mj_forward(m, d)
+
+    def anchor_drift(self) -> float:
+        """Gantry: how far the pelvis is from its anchor (m); 0 elsewhere."""
+        from ..configs import postures
+
+        mid = postures.anchor_mocap_id(self.model) if self.posture == "gantry" else -1
+        return float(np.linalg.norm(self.data.qpos[0:3] - self.data.mocap_pos[mid])) if mid >= 0 else 0.0
 
     def close(self) -> None:
         if self._viewer is not None:

@@ -37,9 +37,6 @@
                 case "joint" when r.Joint is not null:
                     <a class="po-chip active" href="@($"/?joint={Uri.EscapeDataString(r.Joint)}")">Show the slider</a>
                     break;
-                case "walk":
-                    <a class="po-chip active" href="/lab">Open Walk</a>
-                    break;
             }
         </div>
     }

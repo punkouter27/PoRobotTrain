@@ -38,12 +38,6 @@ RESOURCES = [
         "mimeType": "application/json",
         "description": "agents/registry.json — all UNITE 131/28 and legacy policies keyed by sha256.",
     },
-    {
-        "uri": "r1://robustness/latest",
-        "name": "Latest Robustness Report",
-        "mimeType": "application/json",
-        "description": "91-case domain-randomization sweep report (logs/robustness/latest.json).",
-    },
 ]
 
 TOOLS = [
@@ -64,21 +58,6 @@ TOOLS = [
             "type": "object",
             "properties": {"run_a": {"type": "string"}, "run_b": {"type": "string"}},
             "required": ["run_a", "run_b"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "run_skill_duel",
-        "description": "Simulation-only side-by-side duel between two trained skill versions.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "skill": {"type": "string"},
-                "version_a": {"type": "integer"},
-                "version_b": {"type": "integer"},
-                "scenario": {"type": "string"},
-            },
-            "required": ["skill", "version_a", "version_b"],
             "additionalProperties": False,
         },
     },
@@ -125,10 +104,6 @@ def read_resource(uri: str, base: str = SERVICE_BASE) -> dict[str, Any]:
     if uri == "r1://registry":
         p = PROJECT_ROOT / "agents" / "registry.json"
         return {"contents": [{"uri": uri, "mimeType": "application/json", "text": p.read_text(encoding="utf-8")}]}
-    if uri == "r1://robustness/latest":
-        p = PROJECT_ROOT / "logs" / "robustness" / "latest.json"
-        text = p.read_text(encoding="utf-8") if p.is_file() else json.dumps({"available": False})
-        return {"contents": [{"uri": uri, "mimeType": "application/json", "text": text}]}
     raise ValueError(f"Unknown resource URI: {uri}")
 
 
@@ -139,15 +114,6 @@ def call_tool(name: str, args: dict[str, Any], base: str = SERVICE_BASE) -> dict
         res = _http_json("/runs", base=base)
     elif name == "run_gap_check":
         res = _http_json("/gap", {"run_a": args["run_a"], "run_b": args["run_b"]}, base=base)
-    elif name == "run_skill_duel":
-        body = {
-            "skill": args["skill"],
-            "version_a": int(args["version_a"]),
-            "version_b": int(args["version_b"]),
-        }
-        if args.get("scenario"):
-            body["scenario"] = str(args["scenario"])
-        res = _http_json("/skills/duel", body, base=base)
     elif name == "preview_behaviour_sim":
         body = {
             "behaviour": str(args["behaviour"]),

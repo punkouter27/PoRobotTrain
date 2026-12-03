@@ -2151,5 +2151,391 @@
     "twin_offset_deg": 0.0
    }
   ]
+ },
+ "UniteLibraryDto": {
+  "ok": true,
+  "dirs": [
+   "C:/robot/brains\\lib"
+  ],
+  "brains": [
+   {
+    "name": "r1_stand",
+    "path": "C:/robot/brains\\lib\\r1_stand\\policy.onnx",
+    "dir": "C:/robot/brains\\lib\\r1_stand",
+    "source": "local",
+    "sha16": "34db6fac2455d99b",
+    "creature": "unitree_r1_a5",
+    "skill": "stand",
+    "tier": "release",
+    "unite_version": null,
+    "portable": true,
+    "posture": "standing",
+    "posture_portable": null,
+    "robot_ready": false,
+    "not_portable": [],
+    "corners": {
+     "nominal": true,
+     "motor_weak": true
+    },
+    "command_ranges": {
+     "vx": [
+      0.0,
+      0.0
+     ],
+     "vy": [
+      0.0,
+      0.0
+     ],
+     "wz": [
+      0.0,
+      0.0
+     ]
+    },
+    "command_meaning": {},
+    "playable": true,
+    "why_not_playable": null,
+    "accepted": null,
+    "refused": null,
+    "accepted_at": null,
+    "accepting": false
+   },
+   {
+    "name": "r1_supine_hold",
+    "path": "C:/robot/brains\\lib\\r1_supine_hold\\policy.onnx",
+    "dir": "C:/robot/brains\\lib\\r1_supine_hold",
+    "source": "local",
+    "sha16": "34db6fac2455d99b",
+    "creature": "unitree_r1_a5",
+    "skill": "supine_hold",
+    "tier": "release",
+    "unite_version": null,
+    "portable": false,
+    "posture": "supine",
+    "posture_portable": true,
+    "robot_ready": false,
+    "not_portable": [],
+    "corners": {
+     "nominal": true,
+     "motor_weak": true
+    },
+    "command_ranges": {
+     "vx": [
+      0.0,
+      0.0
+     ],
+     "vy": [
+      0.0,
+      0.0
+     ],
+     "wz": [
+      0.0,
+      0.0
+     ]
+    },
+    "command_meaning": {
+     "vx": "unused (0)",
+     "vy": "unused (0)",
+     "wz": "unused (0)",
+     "zero": "lie still in the rest pose"
+    },
+    "playable": true,
+    "why_not_playable": null,
+    "accepted": null,
+    "refused": null,
+    "accepted_at": null,
+    "accepting": false
+   }
+  ],
+  "store": {
+   "ok": false,
+   "path": "C:/robot/brains\\none.json",
+   "count": 0,
+   "brains": [],
+   "error": "no PoPunkouterSoftware brain store index next to this repo"
+  },
+  "errors": []
+ },
+ "PlayStateDto": {
+  "ok": true,
+  "running": true,
+  "resets": 0,
+  "error": null,
+  "path": "C:/robot/brains\\lib\\r1_supine_hold\\policy.onnx",
+  "name": "r1_supine_hold",
+  "skill": "supine_hold",
+  "posture": "supine",
+  "scene": "supine",
+  "ranges": {
+   "vx": [
+    0.0,
+    0.0
+   ],
+   "vy": [
+    0.0,
+    0.0
+   ],
+   "wz": [
+    0.0,
+    0.0
+   ]
+  },
+  "t": 0.32,
+  "q": [
+   -0.1347,
+   -0.001,
+   0.0011,
+   0.234,
+   -0.2355,
+   -0.0016,
+   -0.1347,
+   0.001,
+   -0.0011,
+   0.234,
+   -0.2355,
+   0.0016,
+   0.0,
+   -0.0001,
+   0.3649,
+   0.1798,
+   -0.002,
+   0.9051,
+   0.0002,
+   0.3646,
+   -0.1798,
+   0.002,
+   0.9051,
+   -0.0002,
+   -0.0236,
+   -0.0
+  ],
+  "base": {
+   "pos": [
+    -0.0023,
+    -0.0,
+    0.0637
+   ],
+   "quat": [
+    0.71569,
+    3e-05,
+    -0.69842,
+    -3e-05
+   ]
+  },
+  "command": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "requested": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "phase": 0.0,
+  "ended": false,
+  "track_rms_rad": null
+ },
+ "GateStatusDto": {
+  "ok": true,
+  "brain": "C:/robot/brains\\lib\\r1_supine_hold",
+  "policy_sha256": "34db6fac2455d99b55af2279e7b7e773f91f7072ed3eab2cd8928c760cb226ec",
+  "posture": "supine",
+  "checks": {
+   "posture_portable": {
+    "ok": false,
+    "why": [
+     "- training standard: missing field 'card_version'",
+     "- training standard: missing field 'envelope_version'",
+     "- training standard: missing field 'envelope_sha256'",
+     "- training standard: missing field 'creature'",
+     "- training standard: missing field 'interface_sha256'",
+     "- training standard: missing field 'morphology_sha256'",
+     "- training standard: missing field 'physics_sha256'",
+     "- training standard: missing field 'env'",
+     "- training standard: missing field 'randomisation'",
+     "- training standard: missing field 'obs_noise_std'",
+     "- training standard: missing field 'reward'",
+     "- training standard: missing field 'trainer'",
+     "- training standard: missing field 'logs'",
+     "- brain is UNITE v1 but the contract is v3; R46: majors are not compatible"
+    ]
+   },
+   "calibration": {
+    "ok": true,
+    "why": [],
+    "calibrated_at": "2026-12-03T12:26:36",
+    "parity_rms_deg": 1.201,
+    "parity_max_deg": 2.403
+   },
+   "sim_real_diff": {
+    "ok": false,
+    "why": [
+     "no sim_real_diff recorded (robot_gate diff --sim .. --real ..)"
+    ]
+   }
+  },
+  "robot_ready": {
+   "ok": false,
+   "why": [
+    "posture brain (supine): its one stage needs no robot card"
+   ]
+  },
+  "stages": {
+   "supine": {
+    "passed": false,
+    "allowed": false,
+    "why": [
+     "posture_portable, calibrated twin and sim_real_diff first"
+    ]
+   }
+  },
+  "next_stage": "supine",
+  "stage_list": [
+   "supine"
+  ],
+  "pushes": [],
+  "failures": [],
+  "robot_connected": false,
+  "preflight": {
+   "complete": false,
+   "open": 0,
+   "reason": "checking the automatic items…"
+  },
+  "last_stage": null
+ },
+ "SupinePlanDto": {
+  "ok": true,
+  "tests": [
+   {
+    "joint": "left_hip_pitch_joint",
+    "amplitude_deg": 8.0,
+    "freq_hz": 0.2,
+    "cycles": 3,
+    "why": "lifts the straight leg a little off the floor: hip pitch armature and friction",
+    "duration_s": 19.0,
+    "peak_speed_rad_s": 0.175
+   },
+   {
+    "joint": "left_hip_roll_joint",
+    "amplitude_deg": 5.0,
+    "freq_hz": 0.2,
+    "cycles": 3,
+    "why": "slides the leg sideways on the floor: hip roll friction",
+    "duration_s": 19.0,
+    "peak_speed_rad_s": 0.11
+   }
+  ],
+  "limits": {
+   "sweep_kp_scale": 0.5,
+   "hold_kp_scale": 0.5,
+   "max_amplitude_deg": 10.0,
+   "freq_hz": 0.2,
+   "slew_cap_rad_s": 0.5,
+   "effort_frac": 0.3,
+   "max_tilt_deg": 25.0,
+   "lying_start_max_deg": 15.0,
+   "track_abort_deg": 8.0
+  },
+  "confirm": "supine",
+  "logs": [
+   {
+    "file": "C:/src/PoRobotTrain/logs/supine/supine_left_knee_joint_sim_20261203_120000.npz",
+    "joint": "left_knee_joint",
+    "target": "sim",
+    "aborted": null,
+    "peak_track_err_deg": 1.8,
+    "recorded_at": "2026-12-03T12:00:00"
+   }
+  ],
+  "fit": {
+   "running": false,
+   "results": [
+    {
+     "joint": "left_knee_joint",
+     "rms_before_deg": 1.2,
+     "rms_after_deg": 0.6,
+     "entry": {
+      "armature": 0.01
+     },
+     "written": false
+    }
+   ],
+   "error": null,
+   "write": false
+  },
+  "robot_connected": false
+ },
+ "CameraStatusDto": {
+  "ok": true,
+  "connected": false,
+  "stream_url": "http://192.168.123.164:8090/frame.jpg",
+  "start_command": "cd ~/porobot && ./run.sh robotcontrol.tools.head_camera serve --port 8090",
+  "probe_command": "cd ~/porobot && ./run.sh robotcontrol.tools.head_camera probe",
+  "twin": "/api/robot/camera.png?source=twin&mode=virtual",
+  "note": "robot not connected: no telemetry from the R1 yet (power it on, join 192.168.123.x, then Monitor on Operate)"
+ },
+ "UniteRunsDto": {
+  "ok": true,
+  "logs": [
+   {
+    "file": "C:/src\\PoRobotTrain\\logs\\unite_runs\\r1_walk_v3_low_gain_sim_20261203_114355.npz",
+    "name": "r1_walk_v3_low_gain_sim_20261203_114355.npz",
+    "real": false
+   },
+   {
+    "file": "C:/src\\PoRobotTrain\\logs\\unite_runs\\r1_walk_v3_gantry_sim_20261203_114353.npz",
+    "name": "r1_walk_v3_gantry_sim_20261203_114353.npz",
+    "real": false
+   },
+   {
+    "file": "C:/src\\PoRobotTrain\\logs\\unite_runs\\r1_walk_v3_supported_floor_sim_20261203_114350.npz",
+    "name": "r1_walk_v3_supported_floor_sim_20261203_114350.npz",
+    "real": false
+   }
+  ]
+ },
+ "AcceptStateDto": {
+  "ok": true,
+  "running": false,
+  "verdict": {
+   "app": "PoRobotTrain",
+   "accepted": false,
+   "refused": null,
+   "portable": false,
+   "posture": "supine",
+   "posture_portable": true,
+   "command": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "portable_check": [
+    "ok"
+   ],
+   "policy_sha256": "34db6fac",
+   "seconds": 20,
+   "twin": {
+    "falls": 0,
+    "standing_at_end": false,
+    "worst_tilt_deg": 2.1,
+    "drift_m": 0.01,
+    "scene": "supine",
+    "track_rms_rad": 0.02
+   },
+   "twin_realistic": null,
+   "brain": "C:/robot/brains/lib/r1_supine_hold/policy.onnx",
+   "evidence": "C:/src/PoRobotTrain/logs/unite/accept/34db6fac2455d99b"
+  },
+  "error": null
+ },
+ "BenchResultDto": {
+  "ok": false,
+  "needs_robot": true,
+  "error": "robot not connected: no telemetry from the R1 yet (power it on, join 192.168.123.x, then Monitor on Operate) - push copies the brain and a one-stage ticket to the Jetson"
+ },
+ "JogResultDto": {
+  "ok": true,
+  "from_deg": 17.19,
+  "to_deg": 19.19
  }
 }

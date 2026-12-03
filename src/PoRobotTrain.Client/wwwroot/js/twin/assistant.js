@@ -11,41 +11,7 @@ const SYNONYMS = {
   arm_raise: "raise the right arm forward, lift the right arm up, arm up, reach forward, right shoulder",
   hand_wave: "wave the right hand, wave hello, greet, say hi, wave goodbye",
 };
-// Spoken replies (`say`) and walk intents follow docs/service_api.md §1 so the service matcher and
-// this page answer the same way. Walk intents apply only while the walk sandbox (simulation only) is active.
-const WALK_STEP = { vx: 0.5, vxFast: 1.0, vxSlow: 0.25, vy: 0.3, wz: 0.6 };
-const WALK_RULES = [
-  [/\b(stop|halt|freeze|stand still)\b/i, { stop: true }, "Stopping."],
-  [/\b(turn|turning|rotate|spin)\s+(to\s+the\s+)?left\b/i, { vx: 0, vy: 0, wz: WALK_STEP.wz }, "Turning left."],
-  [/\b(turn|turning|rotate|spin)\s+(to\s+the\s+)?right\b/i, { vx: 0, vy: 0, wz: -WALK_STEP.wz }, "Turning right."],
-  [/\b(faster|run|speed up)\b/i, { vx: WALK_STEP.vxFast, vy: 0, wz: 0 }, "Walking faster."],
-  [/\b(slower|slow down)\b/i, { vx: WALK_STEP.vxSlow, vy: 0, wz: 0 }, "Walking slower."],
-  [/\b(back|backward|backwards|reverse)\b/i, { vx: -WALK_STEP.vx, vy: 0, wz: 0 }, "Walking backward."],
-  [/\bleft\b/i, { vx: 0, vy: WALK_STEP.vy, wz: 0 }, "Stepping left."],
-  [/\bright\b/i, { vx: 0, vy: -WALK_STEP.vy, wz: 0 }, "Stepping right."],
-  [/\b(forward|forwards|ahead|go|walk|straight)\b/i, { vx: WALK_STEP.vx, vy: 0, wz: 0 }, "Walking forward."],
-];
-
-/** Walk intent (lexical, no model needed) or null. */
-export function interpretWalk(text) {
-  const q = (text ?? "").trim();
-  for (const [re, walk, say] of WALK_RULES) {
-    if (re.test(q)) return { kind: "walk", walk, score: 1, blocked: false, note: say, say };
-  }
-  return null;
-}
-
-/** Walk sandbox entry point for Blazor: text -> walk intent or an "unknown" reply (never loads the MiniLM model). */
-export function interpretWalkJson(text) {
-  return JSON.stringify(
-    interpretWalk(text) ?? {
-      kind: "unknown",
-      blocked: false,
-      note: "Walk commands: forward, back, left, right, turn left, turn right, faster, slower, stop.",
-      say: "Try: walk forward, turn left, or stop.",
-    }
-  );
-}
+// Spoken replies (`say`) follow docs/service_api.md §1 so the service matcher and this page answer the same way.
 
 const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
 const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
@@ -127,12 +93,8 @@ function parseDegrees(text) {
  * behaviours: [{ id, label, desc, maxDeg }], joints: [{ name, label, group, minDeg, maxDeg }], sizes: [10, 20, 30]
  * Returns { kind: 'behaviour'|'joint'|'unknown', ... , score, note }.
  */
-export async function interpret(text, behaviours, joints, sizes, armUnlocked, walkActive = false) {
+export async function interpret(text, behaviours, joints, sizes, armUnlocked) {
   const raw = (text ?? "").trim();
-  if (walkActive) {
-    const w = interpretWalk(raw);
-    if (w) return w;
-  }
   const r = await interpretSelection(wordsToDigits(raw), behaviours, joints, sizes, armUnlocked);
   return { ...r, say: sayFor(r) };
 }
@@ -188,8 +150,8 @@ async function interpretSelection(text, behaviours, joints, sizes, armUnlocked) 
   return { kind: "behaviour", id: b.id, label: b.label, amplitude, score: bScores[bi], blocked: isArm && !armUnlocked, note };
 }
 
-/** JSON-string entry point for Blazor: request { text, behaviours, joints, sizes, armUnlocked, walkActive } -> suggestion. */
+/** JSON-string entry point for Blazor: request { text, behaviours, joints, sizes, armUnlocked } -> suggestion. */
 export async function interpretJson(json) {
   const r = JSON.parse(json);
-  return JSON.stringify(await interpret(r.text, r.behaviours, r.joints, r.sizes, r.armUnlocked, r.walkActive));
+  return JSON.stringify(await interpret(r.text, r.behaviours, r.joints, r.sizes, r.armUnlocked));
 }

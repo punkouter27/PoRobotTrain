@@ -3,7 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature reach_tolerance
 #   powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature reach_tolerance -Before 4bfdf32~1
-#   powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature walk -Routes /walk -BeforeDir <PNGs>
+#   powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature motions -Routes /motions -BeforeDir <PNGs>
 #
 # It captures the control UI LOCALLY (never the live site): "after" = the Release publish of this working tree,
 # "before" = the Release publish of the -Before ref (a temporary git worktree), or, with -BeforeDir, PNGs named

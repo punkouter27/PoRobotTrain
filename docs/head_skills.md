@@ -1,4 +1,7 @@
-# Trained head skills: train in simulation, play on the twin, run on the R1
+# Head skills: play on the twin, run on the R1
+
+Head-skill brains are not trained here any more (owner decision 2026-12-03): they are trained and certified in
+PoPunkouterSoftware and installed under `RobotControl/models/head_skills/<skill>/`.
 
 Five reinforcement-learned head motions for the **stand phase**. Each one powers only the head motors it needs. Every
 other motor stays off (real robot) or is held still (twins), and the runner aborts if any other joint moves more than 5°.
@@ -13,12 +16,8 @@ other motor stays off (real robot) or is held still (twins), and the runner abor
 
 ## One path, three places
 
-1. **Train** in the web app (Control → *Train a skill*, or `/skills`). Training runs on the PC that runs the
-   behaviour service, never on the robot:
-   `python -m robotcontrol.training.train_head_skill <skill|all>`. It uses PPO on 512 domain-randomised copies of the
-   stand twin (`r1_twin_stand_train.xml` + `sim_calibration.yaml`; gains ±20 %, mass ±10 %, friction ±40 %, damping and
-   armature, 0–20 ms action delay, sensor noise, random start pose). It takes about 2–5 min per skill on an RTX 5070 Ti
-   Laptop. Then it exports `policy.onnx` and runs the validation gate.
+1. **Install** a brain trained and certified in PoPunkouterSoftware under `RobotControl/models/head_skills/<skill>/`
+   (check it first with `scripts/accept_brain.ps1`). Nothing is trained in this app.
 2. **Play on the twin**: in the web app, once the skill is validated (★ chips on Control, *Play on twin* on
    `/skills`). It runs through the same runner as the scripted behaviours.
 3. **Run on the robot**: the usual four steps (twin preview with these exact settings → read-only check → pre-flight
@@ -35,19 +34,17 @@ robot is not connected, the right side shows the practice twin.
 The robot must run the current `robotcontrol` package. After updating the PC, push it once with
 `scripts\push_to_robot.ps1`, which builds the kit, copies it and installs it, sending nothing to the motors.
 
-## The web app: five steps and the Library
+## The web app: the Library
 
-The web app guides you through **1 Check** (both robots), **2 Coded moves**, **3 Train**, **4 Virtual robot** (watch a
-trained skill) and **5 Real robot** (the four safety steps). A step opens when the one before it is done; steps complete
-from what really happened (connection known, a clean virtual run, a trained skill). The **Library** lists every trained
-skill with all its training sessions: when, how much data (steps and hours of simulated practice), training time,
-ONNX size, accuracy, the check result, **▶ Play** (that exact session on the virtual robot), **Results** (training
-curve + benchmarks against the bars), **Make active** (rollback) and **Copy to robot** (no motion).
+The **Library** lists every installed skill with its stored sessions: when, how much data (steps and hours of
+simulated practice), ONNX size, accuracy, the check result, **▶ Play** (that exact session on the virtual robot),
+**Results** (the validation report against the bars), **Make active** (rollback) and **Copy to robot** (no motion).
+There is no Train button.
 
 ## Validation gate (nothing runs without it)
 
-`python -m robotcontrol.training.validate_head_skill <skill>` writes `validation.json`, `deploy.json` and the `validation` block of
-`deploy.yaml`. A skill loads only when `validation.passed` is true **and** `validation.policy_sha256` matches the ONNX
+The brain's `validation.json`, `deploy.json` and the `validation` block of `deploy.yaml` come with it (written where it
+was trained). A skill loads only when `validation.passed` is true **and** `validation.policy_sha256` matches the ONNX
 file on disk. The PC and the Jetson both re-check this before loading.
 
 | Check | Bar (mean tracking error vs. the skill's reference motion) |
@@ -84,9 +81,6 @@ and the head is released facing forward.
 | Path | What |
 |---|---|
 | `RobotControl/behaviours/head_skills.py` | skill definitions, reference motions, ONNX runtime behaviour, validation-gate loader |
-| `RobotControl/training/head_skill_env.py` | vectorised MuJoCo training env (head joints only) |
-| `RobotControl/training/train_head_skill.py` | PPO training + ONNX export + gate |
-| `RobotControl/training/validate_head_skill.py` | validation gate |
 | `RobotControl/behaviours/skill_push.py` | copies a validated skill to the robot before the read-only check |
 | `RobotControl/models/head_skills/<skill>/` | `policy.onnx`, `deploy.yaml`, `deploy.json`, `validation.json`, `model.pt`, `train_log.csv` |
 | `src/PoRobotTrain.Client/Features/Skills/SkillsPage.razor` | Blazor *Trained skills* page |

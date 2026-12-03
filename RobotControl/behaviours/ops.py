@@ -45,7 +45,7 @@ def level0_validation_passed(report: Path = LOGS_DIR / "level0_validation" / "re
     try:
         text = report.read_text(encoding="utf-8")
     except OSError:
-        return False, "no validation report: run RobotControl/training/validate_level0.py"
+        return False, "no validation report (legacy policy: validated when it was trained)"
     return ("ALL CHECKS PASSED" in text), ("report says ALL CHECKS PASSED" if "ALL CHECKS PASSED" in text
                                             else "report does not say ALL CHECKS PASSED")  # fmt: skip
 
@@ -136,7 +136,6 @@ LIMIT_SPECS = {
     "amplitude_cap_deg": (30.0, 1.0, "deg", "Behaviour sweep size cap"),
     "freq_cap_hz": (0.5, 0.05, "Hz", "Behaviour frequency cap"),
     "joint_range_frac": (0.9, 0.2, "x range", "Joint slider / motion range (fraction of the joint range)"),
-    "walk_speed_scale": (1.0, 0.0, "x", "Walk sandbox velocity scale"),
     "motion_speed_scale": (1.0, 0.1, "x", "Motion playback speed scale"),
 }
 
@@ -190,10 +189,6 @@ class SessionLimits:
         lo, hi = soft_range_deg(jm, joint, self.values["joint_range_frac"])
         c = min(hi, max(lo, deg))
         return c, abs(c - deg) > 1e-9
-
-    def scale_walk(self, vx: float, vy: float, wz: float) -> tuple[float, float, float]:
-        s = self.values["walk_speed_scale"]
-        return vx * s, vy * s, wz * s
 
 
 # ------------------------------------------------------------------------------------------------ calibration (#15)

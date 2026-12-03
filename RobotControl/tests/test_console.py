@@ -139,10 +139,9 @@ def check_limits_only_tighten(svc):
         lim.set({"amplitude_cap_deg": 45})  # above the built-in maximum
     with pytest.raises(ValueError):
         lim.set({"bogus": 1})
-    lim.set({"amplitude_cap_deg": 15, "walk_speed_scale": 0.5, "joint_range_frac": 0.5})
+    lim.set({"amplitude_cap_deg": 15, "joint_range_frac": 0.5})
     with pytest.raises(ValueError, match="session cap"):
         lim.check_params({"amplitude": 20.0, "freq": 0.2})
-    assert lim.scale_walk(1.0, 0.4, -1.0) == (0.5, 0.2, -0.5)
     deg, clamped = lim.clamp_joint(JM, "head_yaw_joint", 100.0)
     assert clamped and deg == pytest.approx(57.5, abs=0.01)
     # move_joint applies the cap to the target it sends

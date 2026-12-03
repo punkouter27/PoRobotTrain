@@ -15,8 +15,10 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
 
 ## 1. A portable brain (simulation only)
 
-- [ ] Train the skill with the UNITE trainer (`robotcontrol.training.unite.train`), or let
-  `PoPunkouterSoftware/scripts/global/unite_pipeline.py run r1_stand` train it until it passes.
+- [ ] Train the skill in PoPunkouterSoftware (all training starts and ends there): the site's training wizard
+  (`/global/training`, Step 3), or `PoPunkouterSoftware/scripts/global/unite_pipeline.py run r1_stand`, which registers
+  its run with the site. Review it on Steps 4-5; Step 6 "Export to repo" puts it in this repo's `logs/unite/`, which
+  the Brains page (`/brains`) lists. Any valid UNITE brain plays on the twin there; only the robot path needs portable.
 - [ ] Sidecar says `portable: true` (all 10 corners, tier `release`, R40/R41). Evidence: `policy.json`, `eval.json`.
 - [ ] Published to the brain store (`docs/unite/tools/brains.py publish`, R44) and accepted unchanged by this app
   (`scripts/accept_brain.ps1 -Brain <onnx>`: the deploy-path runtime on the ground twin and the calibrated twin, plus
@@ -64,12 +66,27 @@ retrained brain starts again from `gantry`. The gate moves no motor; the runner 
 
 ```powershell
 # rehearse the stage on the twin (same loop, gains and limits; no gate needed)
-.venv-train\Scripts\python.exe -m RobotControl.unite_runner <brain_dir> --stage gantry --target sim
+.venv\Scripts\python.exe -m RobotControl.unite_runner <brain_dir> --stage gantry --target sim
 # shadow run on the robot: live state in, brain runs, nothing published
-.venv-train\Scripts\python.exe -m RobotControl.unite_runner <brain_dir> --stage gantry --target real --observe
+.venv\Scripts\python.exe -m RobotControl.unite_runner <brain_dir> --stage gantry --target real --observe
 # the stage itself: refused (exit 5) unless `robot_gate allow` passes; type the stage name to start
-.venv-train\Scripts\python.exe -m RobotControl.unite_runner <brain_dir> --stage gantry --target real
+.venv\Scripts\python.exe -m RobotControl.unite_runner <brain_dir> --stage gantry --target real
 ```
+
+### Getting the brain onto the robot: `robot_gate push` (the only path)
+
+```powershell
+.venv\Scripts\python.exe -m RobotControl.tools.robot_gate push <brain_dir> gantry
+```
+
+`push` issues a **ticket** (`gate_ticket.json`) only if the laptop gate allows that stage now. The ticket names one
+policy sha256 and one stage and expires after 2 h. `push` then copies the onnx, sidecar, card and ticket to
+`~/porobot/unite_brains/<sha16>/`. On the Jetson, where there are no UNITE tools, the runner decides from the ticket:
+the wrong file, the wrong stage or an expired ticket means exit 5 and no motor moves. `push` first compares the
+robot's `KIT_MANIFEST.json` `code_sha256` with the laptop's code. If they differ, it refuses and tells you to run
+`scripts\push_to_robot.ps1`, so the robot never runs a brain on older runner or safety code. After a stage on the
+robot, record the outcome on the laptop with `robot_gate stage`, as the runner prints. Issue a new ticket
+(`push` again) for each stage.
 
 `RobotControl/unite_runner.py` drives all 28 roles through `PolicyRunner` + `SafetyGuard` (the `main_runner` path):
 moves to the default pose over 3 s, damps on a trip or Ctrl-C, refuses foreign brains. Stage profiles: `gantry` and
@@ -84,3 +101,76 @@ recorded only when the operator says so.
 
 Each stage follows `docs/robot_connection_guide.md` stage 5 safety rules (small motions first, emergency stop in
 hand). A brain that fails a stage goes back to step 3 or 4, not forward.
+
+### Posture brains (UNITE v3.2: gantry and supine)
+
+A posture brain (sidecar `"posture": "gantry" | "supine"`, R49-R50) is trained for one posture, not for standing.
+It is never `portable`; its evidence is `posture_portable`. It gets its own short gate:
+
+| Brain posture | Checks before its stage | Its one stage | Where the robot is |
+| --- | --- | --- | --- |
+| standing | portable, calibration, sim_real_diff, robot_ready | gantry, low_gain, supported_floor, free | stand, then floor |
+| gantry | posture_portable, calibration, sim_real_diff | `gantry` | hanging on the stand, feet clear |
+| supine | posture_portable, calibration, sim_real_diff | `supine` | flat on its back on the floor |
+
+- `robot_gate status` shows the posture and its stage list; `allow`, `push` and `stage` refuse a stage outside it, and
+  `unite_runner` refuses (exit 5) before anything else when the posture and the stage do not match (a gantry brain
+  on `low_gain`, a standing brain on `supine`, ...). No robot card is written for a posture brain.
+- `scripts\accept_brain.ps1 -Brain <policy.onnx> -RequirePosture gantry|supine` accepts a posture brain on its own
+  scene; without the flag a posture brain is refused, and a standing brain is refused with the flag.
+- `unite_play.py --scene gantry|supine --command VX VY WZ` plays one on the twin: the start comes from
+  `../PoPunkouterSoftware/docs/unite/postures.json` (read as data by `configs/postures.py`, never imported): gantry =
+  pelvis welded 0.18 m (the real stand: feet ~7 in off the floor) above the standing keyframe; supine = the keyframe turned onto its back, dropped and settled
+  for 1.5 s. The skill command is clamped to the card's `command_ranges` and the cycle clock advances at `vx` Hz and
+  takes a new command only at a cycle boundary.
+- Runner stage `supine`: the gains the brain was trained with (owner 2026-12-03), zero base command, the skill command only, SafetyGuard's tilt measured
+  from the lying up axis (the pelvis x axis), the skill's speed limit as a slew cap and its `max_torque_frac` as a
+  torque cap (both only tighten the guard). `gantry` runs gantry posture brains with the stand stage's gains.
+
+### Lying-flat tests (leg calibration with nothing able to fall)
+
+`RobotControl/tools/supine_tests.py` (UI: Skills > Lying-flat tests, `/lying`). So far the twin was fitted on the
+head only; these give the legs' armature, damping, friction and zero offset. One leg joint at a time, a slow small
+sine around the angle it lies at; every other joint holds its start at low gain.
+
+| Test (left and right) | Amplitude | Why |
+| --- | --- | --- |
+| hip_pitch | 8 deg | lifts the straight leg a little off the floor: hip pitch armature and friction |
+| hip_roll | 5 deg | slides the leg sideways on the floor: hip roll friction |
+| hip_yaw | 6 deg | turns the toes in and out: hip yaw, light load |
+| knee | 8 deg | bends the knee a little: knee damping, the heel stays on the floor |
+| ankle_pitch | 8 deg | points the foot: ankle pitch (parallel linkage) friction |
+| ankle_roll | 5 deg | tilts the foot: ankle roll, smallest load |
+
+Why it is safe: the robot is already on the floor, so nothing can fall. kp x0.5 on every joint; amplitude at most
+10 deg inside the soft limits; 0.2 Hz, 3 cycles (peak 0.22 rad/s); slew cap 0.5 rad/s on every joint; torque at most
+30 % of each motor's limit; 2 s still and 2 s ramps at both ends; it will not start unless the IMU says the robot lies
+within 15 deg of flat on its back; SafetyGuard damps if the robot rolls or sits up 25 deg from lying, and the test
+aborts if the swept joint tracks 8 deg worse than its settled hold for 0.5 s (blocked or moving the wrong way). The
+real run needs the typed word `supine`, a complete pre-flight and the robot connected; the red STOP damps it.
+
+Steps:
+
+1. On the twin first (no robot): `python -m robotcontrol.tools.supine_tests run --target sim` (all 12 pass in a few
+   seconds).
+2. Lay the R1 flat on its back on a mat, legs straight, area clear, remote in hand (L2 + B is the hardware stop).
+3. Pre-flight complete, then on the Jetson: `./run.sh robotcontrol.tools.supine_tests run --target real` (or Run on
+   R1 on `/lying`); copy `logs/supine/*.npz` + `.json` back to the laptop.
+4. Fit: `python -m robotcontrol.tools.calibrate_sim fit-supine logs/supine/<log>.npz --write` (writes the joint's
+   entry and a `supine_fits` record into `sim_calibration.yaml`).
+5. Check: `python -m robotcontrol.tools.supine_tests diff logs/supine/<log>.npz [--brain <supine brain dir>]` replays
+   the log on the supine twin; with `--brain` the result is that brain's `sim_real_diff` evidence.
+
+### Bring-up from the app
+
+Skills > Bring-up stages (`/bringup`) runs the same steps: the gate status of one brain, Rehearse on twin
+(`unite_runner --target sim`), Push with ticket (`robot_gate push`), Start on R1 (typed stage name, complete
+pre-flight, gate verdict; the Jetson checks the ticket again), STOP, live telemetry, Fetch log, then Pass / Fail /
+Diff only: `python -m robotcontrol.tools.bringup_report <brain_dir> <stage> --real <log> --pass|--fail` rehearses the
+same stage, command and duration on the twin, records the `sim_real_diff` and the outcome (a safety trip in the log is
+always a fail) and writes `logs/bringup/<sha16>_<stage>_<time>.json` + `.md` with the R51 command that turns the
+calibration into PoPunkouterSoftware's `creatures/unitree_r1_a5/measured.json`:
+
+```
+uv run PoPunkouterSoftware/docs/unite/tools/build_creatures.py --measured-from PoRobotTrain/RobotControl/configs/sim_calibration.yaml --robot-log <real log> unitree_r1_a5
+```

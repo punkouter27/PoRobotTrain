@@ -8,7 +8,7 @@ Safety contract:
   * motion playback, poses and modes run on the simulated stand twin; a request
     with target "real" is refused, because these power several joints at once;
   * the pre-flight checklist and session limits only add restrictions to the existing robot gates;
-  * E-STOP stops every job, the walk sandbox and the simulation player (the remote's L2+B stays the real e-stop).
+  * E-STOP stops every job and the simulation player (the remote's L2+B stays the real e-stop).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from .. import CONFIGS_DIR, LOGS_DIR, MODELS_DIR, PACKAGE_DIR
+from .. import CONFIGS_DIR, PACKAGE_DIR
 from ..configs.joint_map import joint_map_digest, joint_map_matches
 from ..utils import load_yaml
 from . import diagnostics, head_skills, ops
@@ -33,7 +33,7 @@ from .telemetry_log import TEMP_WARN_C, EventLog, TelemetryHistory, scan_telemet
 USER_DATA_DIR = PACKAGE_DIR / "user_data"  # git-ignored: the operator's motions, profiles and offsets
 PLAY_TARGETS = ("sim", "practice")
 # service jobs that talk to the physical R1 (unless started as a practice run); the red STOP acts only on these
-REAL_JOBS = ("check", "run", "move_real", "monitor", "snapshot")
+REAL_JOBS = ("check", "run", "move_real", "monitor", "snapshot", "stage_real", "supine_real")
 REMOTE_NOTE = "the remote (L2 + B, hold 5 s) stays the hardware emergency stop"
 REAL_REFUSAL = (
     "not on the real robot: motions, poses and modes power several joints at once, so they run on the twin only "
@@ -176,10 +176,6 @@ class Console:
             ("Data", "Pose library", False, lambda: (len(self.library.poses()) > 0, f"{len(self.library.poses())} poses")),
             ("Data", "Motion library", False,
              lambda: (all(m["valid"] for m in lib), f"{len(lib)} motions, {sum(not m['valid'] for m in lib)} invalid")),
-            ("Data", "Robustness report", True,
-             lambda: ((LOGS_DIR / "robustness/latest.json").is_file(), "logs/robustness/latest.json")),
-            ("Data", "Level 2 walk policy", True,
-             lambda: ((MODELS_DIR / "r1_level2_velocity/policy.onnx").is_file(), "sandbox only, needs validate_level2")),
             ("Data", "Docs", False, lambda: (len(ops.docs_index()) > 0, f"{len(ops.docs_index())} documents")),
             ("Robot", "Critical events (10 min)", False,
              lambda: ((n := self.events.counts(time.time() - 600)["critical"]) == 0, f"{n} critical")),
@@ -304,7 +300,7 @@ class Console:
     # ------------------------------------------------------------------ e-stop (#8)
     def estop(self) -> dict:
         """The red STOP on the real-robot side (owner decision 2026-11-30, docs/prd.md B1-B3): it stops only what this
-        app runs on the physical R1. Simulation work (training, previews, the player, the walk sandbox, recordings)
+        app runs on the physical R1. Simulation work (previews, the player, recordings)
         keeps its own Stop buttons and is left alone. Response `robot`: confirmed (the robot answered the stop),
         unconfirmed (it could not be reached: use the remote), read_only (a no-power job ended), idle (nothing ran)."""
         job = self.svc.job
@@ -393,7 +389,6 @@ class Console:
             "versions": {"service": ops.SERVICE_VERSION, "repo": ops.repo_version(), "policies": ops.policy_versions()},
             "motions": self.library.list(),
             "imu": self.history.imu_check(src),
-            "walk": {"running": bool(self.svc.walk and (self.svc.walk.state() or {}).get("running"))},
         }
 
     def preflight_brief(self) -> dict:
@@ -426,12 +421,11 @@ class Console:
         return [lbl for k, lbl in self.preflight.MANUAL if not (k in t and now - t[k] <= ops.PREFLIGHT_VALID_S)]
 
     # ------------------------------------------------------------------ camera (#5)
-    def camera_png(self, qs: dict) -> tuple[int, bytes, str]:
+    def camera_png(self, qs: dict) -> tuple:
         src = qs.get("source", "twin")
-        if src == "real":
-            msg = json.dumps({"ok": False, "error": "no robot camera stream: the R1 head camera needs a video streamer "
-                              "on the Jetson, which this repo does not ship yet (planned with Level 3)"}).encode()  # fmt: skip
-            return 503, msg, "application/json"
+        if src == "real":  # the Jetson's head_camera server (tools/head_camera.py), via the desk
+            res = self.svc.desk.camera_real(qs)
+            return res if len(res) == 3 else (res[0], json.dumps(res[1]).encode(), "application/json")
         mode = qs.get("mode", "virtual")
         png = self.svc.render_stand_png(mode="virtual" if mode == "virtual" else "real", cam="head")
         return 200, png, "image/png"
@@ -440,6 +434,9 @@ class Console:
     def handle_get(self, raw_path: str):
         """(code, obj) for a JSON reply, (code, bytes, content_type) for binary, or None if not ours."""
         path, qs = _q(raw_path)
+        res = self.svc.desk.handle_get(path, qs)
+        if res is not None:
+            return res
         if path == "/health":
             return 200, self.health()
         if path == "/versions":
@@ -496,6 +493,9 @@ class Console:
 
     def handle_post(self, raw_path: str, body: dict):
         path, _ = _q(raw_path)
+        res = self.svc.desk.handle_post(path, body)
+        if res is not None:
+            return res
         if path == "/estop":
             return 200, self.estop()
         if path == "/limits":

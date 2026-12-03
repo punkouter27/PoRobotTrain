@@ -4,6 +4,9 @@ Implements automated sim-to-real system identification across:
   - noise   : measure encoder sigma, velocity jitter, and bus voltage from idle real logs
   - fit     : fit zero-offset biases + per-joint (armature, damping, frictionloss) via coordinate search
   - verify  : run `sim_real_diff` parity check comparing calibrated SimBackend vs. a real CSV/NPZ log
+  - fit-supine : fit ONE leg joint (armature, damping, frictionloss, zero offset) from a lying-flat sweep log
+                 (tools/supine_tests.py), replayed tick by tick on the twin's supine start; --write stores the joint's
+                 entry in sim_calibration.yaml (what PoPunkouterSoftware build_creatures.py --measured-from reads)
 """
 
 from __future__ import annotations
@@ -254,7 +257,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_ver.add_argument("--freq", type=float, default=None, help="Hz (default: the log's sidecar)")
     p_ver.add_argument("--tol-deg", type=float, default=5.0)
 
+    p_sup = sub.add_parser("fit-supine", help="Fit one leg joint from a lying-flat sweep log (supine_tests)")
+    p_sup.add_argument("real_log", type=Path, nargs="+", help="one or more logs/supine/*.npz (one joint each)")
+    p_sup.add_argument("--write", action="store_true", help="Save each joint's entry to sim_calibration.yaml")
+
     args = ap.parse_args(argv)
+    if args.cmd == "fit-supine":
+        from .supine_tests import fit as fit_supine
+
+        for log_path in args.real_log:
+            res = fit_supine(log_path, write=args.write)
+            print(
+                f"{res['joint']}: RMS {res['rms_before_deg']:.3f} -> {res['rms_after_deg']:.3f} deg  {res['entry']}"
+                + ("  (written)" if res["written"] else "")
+            )
+        return 0
     jm = JointMap.load()
     if args.cmd == "noise":
         t, q, _ = load_behaviour_or_traj_log(args.real_log, jm)

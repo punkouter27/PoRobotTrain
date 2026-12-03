@@ -1,5 +1,5 @@
 // Upgrade #19: Opt-in local WebGPU Small Language Model (SmolLM2-360M-Instruct) via Transformers.js
-// Grounds operator troubleshooting answers in live status/health/robustness JSON.
+// Grounds operator troubleshooting answers in live status/health JSON.
 // Strictly suggest-only: never triggers or bypasses real-robot gates.
 import { loadTransformers } from "./transformers.js";
 

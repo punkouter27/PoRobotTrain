@@ -440,7 +440,9 @@ def brain_kind(folder) -> dict:
 def load_validated(skill_id: str, version: Optional[int] = None) -> Tuple[Path, dict]:
     st = skill_status(skill_id, version)
     if st["state"] != "ready":
-        raise RuntimeError(f"{SKILLS[skill_id].label}: {st['reason']} - train it first (Train button)")
+        raise RuntimeError(
+            f"{SKILLS[skill_id].label}: {st['reason']} - no validated brain installed (brains are trained in PoPunkouterSoftware)"
+        )
     d = Path(st["dir"])
     return d / "policy.onnx", load_yaml(d / "deploy.yaml")
 

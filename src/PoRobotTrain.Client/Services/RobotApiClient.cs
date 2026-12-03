@@ -38,7 +38,7 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<CommandResultDto> StopAsync(CancellationToken ct = default) =>
         PostCommandAsync("/api/robot/stop", new EmptyBody(), Ctx.EmptyBody, ct);
 
-    // ---- voice intent, robustness explorer, walk sandbox (docs/service_api.md)
+    // ---- voice intent (docs/service_api.md)
     public async Task<AssistantInterpretResponse?> InterpretAsync(AssistantInterpretRequest req, CancellationToken ct = default)
     {
         using var resp = await http.PostAsJsonAsync("/api/robot/assistant/interpret", req, Ctx.AssistantInterpretRequest, ct);
@@ -47,19 +47,7 @@ public sealed class RobotApiClient(HttpClient http)
             : null;
     }
 
-    public Task<(RobustnessReportDto? Report, string? Error)> GetRobustnessAsync(CancellationToken ct = default) =>
-        GetAsync("robustness", Ctx.RobustnessReportDto, ct);
-
-    public Task<CommandResultDto> RunRobustnessAsync(bool quick, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/robustness/run", new RobustnessRunRequest(quick), Ctx.RobustnessRunRequest, ct);
-
-    public Task<(WalkStateDto? State, string? Error)> GetWalkStateAsync(CancellationToken ct = default) =>
-        GetAsync("walk/state", Ctx.WalkStateDto, ct);
-
     // ---- trained head skills (docs/head_skills.md)
-    public Task<CommandResultDto> TrainSkillAsync(string skill, int? iters = null, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/skills/train", new TrainSkillRequest(skill, iters), Ctx.TrainSkillRequest, ct);
-
     public Task<CommandResultDto> ActivateSkillAsync(string skill, int version, bool replaceProven = false, CancellationToken ct = default) =>
         PostCommandAsync("/api/robot/skills/activate", new ActivateSkillRequest(skill, version, replaceProven), Ctx.ActivateSkillRequest, ct);
 
@@ -81,28 +69,6 @@ public sealed class RobotApiClient(HttpClient http)
         using var resp = await http.GetAsync(url, ct);
         return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync(Ctx.SkillDetailDto, ct) : null;
     }
-
-    // ---- walk sandbox & simulation features
-    public Task<CommandResultDto> WalkStartAsync(WalkStartRequest req, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/start", req, Ctx.WalkStartRequest, ct);
-
-    public Task<CommandResultDto> WalkResetAsync(CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/reset", new EmptyBody(), Ctx.EmptyBody, ct);
-
-    public Task<CommandResultDto> WalkStopAsync(CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/stop", new EmptyBody(), Ctx.EmptyBody, ct);
-
-    public Task<CommandResultDto> WalkThrowAsync(WalkThrowRequest req, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/throw", req, Ctx.WalkThrowRequest, ct);
-
-    public Task<CommandResultDto> WalkReplayAsync(WalkReplayRequest req, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/replay", req, Ctx.WalkReplayRequest, ct);
-
-    public Task<CommandResultDto> WalkFilterAsync(WalkFilterRequest req, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/filter", req, Ctx.WalkFilterRequest, ct);
-
-    public Task<CommandResultDto> WalkScenarioAsync(WalkScenarioRequest req, CancellationToken ct = default) =>
-        PostCommandAsync("/api/robot/walk/scenario", req, Ctx.WalkScenarioRequest, ct);
 
     // ---- operator console generic & shortcut endpoints (docs/service_api.md sections 4-7)
     public async Task<(T? Value, string? Error)> GetAsync<T>(string path, JsonTypeInfo<T> type, CancellationToken ct = default)
@@ -169,18 +135,10 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<(MotionResultDto? Value, string? Error)> PreviewPoseAsync(string name, string target) =>
         PostAsync("poses/preview", new NameTargetRequest(name, target), Ctx.NameTargetRequest, Ctx.MotionResultDto);
 
-    public Task<(ScenariosDto? Value, string? Error)> ScenariosAsync() => GetAsync("scenarios", Ctx.ScenariosDto);
-
-    public Task<(DuelResponseDto? Value, string? Error)> DuelAsync(DuelRequest req) =>
-        PostAsync("skills/duel", req, Ctx.DuelRequest, Ctx.DuelResponseDto);
-
     public Task<(RunsDto? Value, string? Error)> RunsAsync() => GetAsync("runs", Ctx.RunsDto);
 
     public Task<(GapResultDto? Value, string? Error)> GapAsync(GapRequest req) =>
         PostAsync("gap", req, Ctx.GapRequest, Ctx.GapResultDto);
-
-    public Task<(MontageDto? Value, string? Error)> MontageAsync(string skill) =>
-        GetAsync("skills/montage?skill=" + Uri.EscapeDataString(skill), Ctx.MontageDto);
 
     public Task<(TaughtPosesDto? Value, string? Error)> TaughtPosesAsync() => GetAsync("poses", Ctx.TaughtPosesDto);
 

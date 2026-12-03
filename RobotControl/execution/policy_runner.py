@@ -365,8 +365,12 @@ class PolicyRunner:
         auto_reset: Optional[bool] = None,
         workspace_radius_m: float = 3.0,
         workspace_min_z_m: float = 0.25,
+        posture_clock=None,
     ):
         self.itf = interface
+        # UNITE posture brain (R49): the command floats carry the skill command, latched at cycle boundaries, and
+        # the gait-phase slot carries the skill's cycle clock (configs.postures.PostureClock); None = standing
+        self.posture_clock = posture_clock
         self.policy = policy
         self.deploy = deploy
         self.jm = joint_map or interface.joint_map
@@ -456,7 +460,11 @@ class PolicyRunner:
         self.last_state = state
         if self.command_fn is not None:
             self.command = np.asarray(self.command_fn(t, state), dtype=np.float64)
-        if self.role is not None:
+        if self.role is not None and self.posture_clock is not None:
+            self.posture_clock.request(self.command)
+            self.command = self.posture_clock.latched.copy()
+            obs = self.role.build(state, self.last_action, self.command, self.posture_clock.phase, gait_period_s=1.0)
+        elif self.role is not None:
             obs = self.role.build(state, self.last_action, self.command, t)
         else:
             obs = self.obs_builder.build(state, self.last_action, self.command, t)
@@ -475,6 +483,8 @@ class PolicyRunner:
         safe_q, rep = self.safety.apply(target, state, self.kp_full, self.kd_full, t=state.timestamp)
         self.itf.send_low_cmd(safe_q, rep.kp, rep.kd)
         self.itf.tick()
+        if self.posture_clock is not None:
+            self.posture_clock.advance(self.dt)
 
         self.last_action[:] = action
         self.last_report = rep

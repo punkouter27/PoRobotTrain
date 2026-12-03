@@ -12,15 +12,15 @@
             <span class="po-logo">R1</span>
             <div>
                 <div class="po-title">PoRobotTrain</div>
-                <div class="po-subtitle">Train on the virtual robot, then run on the R1</div>
+                <div class="po-subtitle">Try brains on the virtual robot, then run them on the R1</div>
             </div>
         </a>
-        @* 4 stable top-level tabs: Operate (/), Skills (/skills), Sim Lab (/lab), System (/system).
+        @* 4 stable top-level tabs: Operate (/), Skills (/skills), Sim Lab (/motions), System (/system).
            Nothing moves or hides based on connection or Advanced state; Advanced only toggles engineering detail. *@
         <nav class="po-nav" aria-label="Main">
             <NavLink href="/" Match="NavLinkMatch.All" class="@OperateLinkClass">Operate</NavLink>
             <NavLink href="/skills" class="@SkillsLinkClass">Skills</NavLink>
-            <NavLink href="/lab" class="@LabLinkClass">Sim Lab</NavLink>
+            <NavLink href="/motions" class="@LabLinkClass">Sim Lab</NavLink>
             <NavLink href="/system" class="@SystemLinkClass">System</NavLink>
             <RadzenButton class="@($"po-plain po-nav__link {(_askOpen ? "active" : string.Empty)}")"
                           aria-expanded="@(_askOpen ? "true" : "false")" aria-controls="@(_askOpen ? "po-ask-panel" : null)"
@@ -74,8 +74,8 @@
 
     private string Page => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
     private string OperateLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
-    private string SkillsLinkClass => Page is "skills" ? "po-nav__link active" : "po-nav__link";
-    private string LabLinkClass => Page is "lab" or "lab/compare" or "motions" or "robustness" ? "po-nav__link active" : "po-nav__link";
+    private string SkillsLinkClass => Page is "skills" or "brains" or "stand" or "bringup" or "lying" ? "po-nav__link active" : "po-nav__link";
+    private string LabLinkClass => Page is "lab/compare" or "motions" ? "po-nav__link active" : "po-nav__link";
     private string SystemLinkClass => Page is "system" or "setup" or "diag" ? "po-nav__link active" : "po-nav__link";
 
     protected override async Task OnInitializedAsync()

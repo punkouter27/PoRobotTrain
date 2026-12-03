@@ -1,7 +1,7 @@
 // Upgrade #16: Browser Webcam / Head-Cam Vision + Face/Pose Estimation (simulation-only).
 // Uses browser FaceDetector when available or lightweight optical/centroid tracking + optional
-// Transformers.js DETR object detection (WebGPU/WASM) to suggest head yaw/pitch targets for TeachPosePanel
-// or Level 3 walk-follow velocity commands. Never bypasses real-robot safety gates.
+// Transformers.js DETR object detection (WebGPU/WASM) to suggest head yaw/pitch targets for TeachPosePanel.
+// Never bypasses real-robot safety gates.
 import { loadTransformers } from "./transformers.js";
 
 let stream = null;

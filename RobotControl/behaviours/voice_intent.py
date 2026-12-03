@@ -1,8 +1,7 @@
 """Plain-words intent matcher for voice commands (docs/service_api.md section 1).
 
 Deterministic and lexical, so clients without the browser-side MiniLM get the same kinds of suggestion as
-the Blazor assistant: a behaviour + sweep size, a single joint's slider, a walk-sandbox velocity
-command, or "unknown". It only *suggests*. Nothing here starts, checks or runs a behaviour; the caller fills in a
+the Blazor assistant: a behaviour + sweep size, a single joint's slider, or "unknown". It only *suggests*. Nothing here starts, checks or runs a behaviour; the caller fills in a
 selection, and Steps 1 + 2 + the confirm dialog still gate any robot run. A request about one joint is answered
 with that joint's slider, never with a multi-joint behaviour.
 """
@@ -17,9 +16,6 @@ from ..configs.joint_map import JointMap
 from .stand_behaviours import BEHAVIOUR_SPECS
 
 SIZES = (10.0, 20.0, 30.0)
-
-# Walk sandbox velocity steps (simulation only), see docs/service_api.md section 1.
-WALK_VX, WALK_VX_FAST, WALK_VX_SLOW, WALK_VY, WALK_WZ = 0.5, 1.0, 0.25, 0.3, 0.6
 
 NUMBER_WORDS = {
     "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
@@ -41,8 +37,6 @@ BEHAVIOUR_CUES: dict[str, dict[str, int]] = {
 HEAD_WORDS = ("head", "neck", "look")
 ARM_WORDS = ("arm", "hand", "shoulder", "wave", "raise", "lift", "reach")
 JOINT_WORDS = ("elbow", "wrist", "knee", "hip", "ankle", "waist", "slider")
-WALK_WORDS = ("walk", "go", "forward", "ahead", "back", "backward", "backwards", "reverse", "faster", "slower",
-              "run", "stop", "halt", "left", "right", "turn", "strafe", "sidestep", "step")  # fmt: skip
 
 
 def _words(text: str) -> str:
@@ -86,7 +80,6 @@ def _result(kind: str, note: str, say: str, **kw) -> dict:
         "amplitude": None,
         "joint": None,
         "deg": None,
-        "walk": None,
         "blocked": False,
         "score": 0.0,
         "note": note,
@@ -103,37 +96,6 @@ def _unknown(score: float = 0.0) -> dict:
         "Sorry, I did not catch a safe motion. Try: turn the head twenty degrees.",
         score=score,
     )
-
-
-def _walk_intent(t: str) -> Optional[dict]:
-    """Velocity command for the walk sandbox, or None when the words are not about walking."""
-    if not any(_has(t, w) for w in WALK_WORDS):
-        return None
-    if _has(t, "stop") or _has(t, "halt") or _has(t, "stand still"):
-        return _result("walk", "Walk sandbox: stop.", "Stopping.", walk={"stop": True}, score=1.0)
-    vx = vy = wz = 0.0
-    say = []
-    if _has(t, "turn") or _has(t, "rotate"):
-        if _has(t, "left"):
-            wz, say = WALK_WZ, ["Turning left."]
-        elif _has(t, "right"):
-            wz, say = -WALK_WZ, ["Turning right."]
-    elif _has(t, "left"):
-        vy, say = WALK_VY, ["Stepping left."]
-    elif _has(t, "right"):
-        vy, say = -WALK_VY, ["Stepping right."]
-    if any(_has(t, w) for w in ("back", "backward", "backwards", "reverse")):
-        vx, say = -WALK_VX, say + ["Walking backward."]
-    elif _has(t, "faster") or _has(t, "run"):
-        vx, say = WALK_VX_FAST, say + ["Walking faster."]
-    elif _has(t, "slower") or _has(t, "slowly"):
-        vx, say = WALK_VX_SLOW, say + ["Walking slowly."]
-    elif any(_has(t, w) for w in ("forward", "ahead", "walk", "go")) and wz == 0.0 and vy == 0.0:
-        vx, say = WALK_VX, ["Walking forward."]
-    if vx == vy == wz == 0.0:
-        return None
-    note = f"Walk sandbox: vx {vx:+.2f} m/s, vy {vy:+.2f} m/s, turn {wz:+.2f} rad/s."
-    return _result("walk", note, " ".join(say), walk={"vx": vx, "vy": vy, "wz": wz}, score=1.0)
 
 
 def _joint_intent(t: str, jm: JointMap) -> Optional[dict]:
@@ -186,18 +148,12 @@ def _joint_intent(t: str, jm: JointMap) -> Optional[dict]:
     )
 
 
-def interpret(text: str, arm_unlocked: bool = False, walk_active: bool = False, jm: Optional[JointMap] = None) -> dict:
+def interpret(text: str, arm_unlocked: bool = False, jm: Optional[JointMap] = None) -> dict:
     """Plain words -> one suggestion dict (docs/service_api.md section 1). Never starts anything."""
     t = _words(text or "")
     if not t.strip():
         return _result("unknown", "Say or type what you want the robot to do.", "I did not hear anything.")
     jm = jm or JointMap.load()
-
-    about_body = any(_has(t, w) for w in HEAD_WORDS + ARM_WORDS + JOINT_WORDS + ("nod",))
-    if walk_active and not about_body:
-        w = _walk_intent(t)
-        if w is not None:
-            return w
 
     if any(_has(t, w) for w in JOINT_WORDS) or re.search(r"shoulder (roll|yaw)", t):
         j = _joint_intent(t, jm)

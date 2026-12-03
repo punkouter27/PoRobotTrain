@@ -1,0 +1,376 @@
+@page "/brains"
+@using System.Globalization
+@using System.Text.Json
+@implements IAsyncDisposable
+@inject RobotApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>UNITE Brains — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="bench" />
+
+@* UNITE brains (docs/service_api.md section 9, unite_desk.py): the library (PoPunkouterSoftware's brain store index and
+   the local run folders the owner points at), each brain's card facts, this app's acceptance check (accept_brain.ps1)
+   and the in-app twin player: any brain on the stand / ground / gantry / supine scene with its skill command. Display
+   and simulation only: nothing on this page reaches the robot. *@
+<div class="bench-page">
+    <section class="po-card bench-head">
+        <div>
+            <h1 class="dash-h1">UNITE BRAINS</h1>
+            <span class="po-muted">Brains from the PoPunkouterSoftware brain store and your run folders. Play one on the virtual robot; nothing here moves the real R1.</span>
+        </div>
+        <span class="po-pill po-pill--blue">SIMULATION ONLY</span>
+    </section>
+
+    <div class="bench-grid bench-grid--brains">
+        <section class="po-card bench-col" aria-label="Brain library">
+            <div class="sec-hdr"><span class="sub-title">LIBRARY</span><span class="po-muted">@(_lib?.Brains?.Count ?? 0) local · store @(_lib?.Store?.Count ?? 0)</span></div>
+            @if (_error is not null)
+            {
+                <div class="why" role="status">@_error</div>
+            }
+            <div class="bench-list" role="list">
+                @foreach (var b in _lib?.Brains ?? [])
+                {
+                    var sel = b.Path == _sel?.Path;
+                    <RadzenButton class="@($"po-plain bench-brain {(sel ? "active" : string.Empty)}")" role="listitem" aria-pressed="@(sel ? "true" : "false")" Click="() => Select(b)">
+                        <span class="bench-brain__name">@b.Name</span>
+                        <span class="bench-brain__meta">@(b.Skill ?? "?") · @(b.Tier ?? "no tier") · @b.Posture@(b.Accepted is true ? " · accepted" : b.Accepted is false ? " · not accepted" : string.Empty)</span>
+                    </RadzenButton>
+                }
+                @if (_lib is { Brains.Count: 0 })
+                {
+                    <div class="po-muted">No brains in the library folders yet. Add a folder below, or fetch one from the brain store.</div>
+                }
+            </div>
+            <div class="bench-store">
+                <span class="sub-title">BRAIN STORE</span>
+                @if (_lib?.Store is { } st)
+                {
+                    <div class="po-muted">@(st.Ok ? $"{st.Count} published in brains.json" : st.Error)</div>
+                    @foreach (var s in st.Brains ?? [])
+                    {
+                        <div class="bench-row"><b>@s.Name</b> <span class="po-muted">@s.Skill · @s.Tier@(s.LocalPath is null ? " · not local" : " · local")</span></div>
+                        @if (s.LocalPath is null && s.FetchCommand is not null)
+                        {
+                            <code class="bench-code">@s.FetchCommand</code>
+                        }
+                    }
+                }
+            </div>
+            <div class="bench-add">
+                <RadzenTextBox class="assist-input" Placeholder="Add a run folder (full path)" @bind-Value="_newDir" aria-label="Run folder to add to the library" />
+                <RadzenButton class="po-plain po-btn" Disabled="@(string.IsNullOrWhiteSpace(_newDir) || _busy)" Click="AddDirAsync">Add folder</RadzenButton>
+            </div>
+        </section>
+
+        <section class="po-card bench-col bench-view" aria-label="Virtual robot playing the brain">
+            <div class="bench-canvas">
+                <canvas @ref="_canvas" class="twin-canvas" aria-label="Virtual R1 playing the selected UNITE brain"></canvas>
+            </div>
+            <div class="bench-readout" role="status">
+                @if (_play is { Running: true } p)
+                {
+                    <span>@p.Name on @p.Scene · t @F(p.T, "0.0") s · phase @(p.Phase is { } ph ? F(ph, "0.00") : "—") · command [@Vec(p.Command)]@(p.TrackRmsRad is { } r ? $" · tracking {F(r * 57.2958, "0.0")}° rms" : string.Empty)@(p.Ended ? " · ended (restarts in 2 s)" : string.Empty)</span>
+                }
+                else
+                {
+                    <span class="po-muted">@(_twinError ?? "Pick a brain and press Play on the virtual robot.")</span>
+                }
+                @if (_play?.Error is { } pe)
+                {
+                    <span class="why">@pe</span>
+                }
+            </div>
+        </section>
+
+        <section class="po-card bench-col" aria-label="Selected brain">
+            @if (_sel is null)
+            {
+                <div class="po-muted">Select a brain on the left.</div>
+            }
+            else
+            {
+                <div class="sec-hdr"><span class="sub-title">@_sel.Name</span><span class="po-pill @(_sel.Posture == "standing" ? string.Empty : "po-pill--orange")">@_sel.Posture.ToUpperInvariant()</span></div>
+                <div class="bench-facts">
+                    <span>Skill</span><b>@(_sel.Skill ?? "?")</b>
+                    <span>Tier</span><b>@(_sel.Tier ?? "—")</b>
+                    <span>@(_sel.Posture == "standing" ? "Portable" : "Posture-portable")</span><b>@YesNo(_sel.Posture == "standing" ? _sel.Portable : _sel.PosturePortable)</b>
+                    <span>Robot ready</span><b>@YesNo(_sel.RobotReady)</b>
+                    <span>sha256</span><b>@_sel.Sha16</b>
+                </div>
+                @if (_sel.Corners is { Count: > 0 } corners)
+                {
+                    <div class="bench-pills">
+                        @foreach (var c in corners)
+                        {
+                            <span class="po-pill @(c.Value ? "po-pill--ok" : "po-pill--bad")">@c.Key</span>
+                        }
+                    </div>
+                }
+                @if (!_sel.Playable)
+                {
+                    <div class="why">Cannot play: @_sel.WhyNotPlayable</div>
+                }
+                <div class="sub-title">SCENE</div>
+                <div class="size-row">
+                    @foreach (var s in Scenes)
+                    {
+                        <RadzenButton class="@($"po-plain po-chip {(_scene == s ? "active" : string.Empty)}")" aria-pressed="@(_scene == s ? "true" : "false")" Click="() => _scene = s">@s</RadzenButton>
+                    }
+                </div>
+                <div class="sub-title">COMMAND <span class="po-muted">(within the trained range)</span></div>
+                @foreach (var axis in Axes)
+                {
+                    var (lo, hi) = Range(axis);
+                    <div class="bench-slider">
+                        <span title="@Meaning(axis)">@axis</span>
+                        @if (hi - lo < 1e-9)
+                        {
+                            @* a fixed command (a stand brain's is 0): RadzenSlider divides by Max - Min, so no slider *@
+                            <span class="po-muted" aria-label="@($"Command {axis} fixed")">fixed</span>
+                        }
+                        else
+                        {
+                            <RadzenSlider TValue="double" Min="(decimal)lo" Max="(decimal)hi" Step="0.01"
+                                          Value="@_cmd[Array.IndexOf(Axes, axis)]" ValueChanged="@((double v) => SetCommandAsync(axis, v))" aria-label="@($"Command {axis}")" />
+                        }
+                        <span class="bench-num">@F(_cmd[Array.IndexOf(Axes, axis)], "0.00")</span>
+                    </div>
+                }
+                @if (_sel.CommandMeaning is { Count: > 0 } m)
+                {
+                    <div class="po-muted bench-meaning">@string.Join(" · ", m.Select(kv => $"{kv.Key}: {kv.Value}"))</div>
+                }
+                <div class="btn-row">
+                    <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(!_sel.Playable || _busy)" Click="PlayAsync">▶ Play on virtual robot</RadzenButton>
+                    <RadzenButton class="po-plain po-btn" Disabled="@(_play is not { Running: true } || _busy)" Click="StopAsync">Stop</RadzenButton>
+                </div>
+                <div class="sub-title">ACCEPTANCE <span class="po-muted">(accept_brain.ps1 on the twin)</span></div>
+                <div class="btn-row">
+                    <RadzenButton class="po-plain po-btn" Disabled="@(_busy || _accept is { Running: true })" Click="AcceptAsync">Run acceptance check</RadzenButton>
+                    <span class="po-pill @AcceptPill">@AcceptText</span>
+                </div>
+                @if (_accept?.Verdict is { } v && (v.Refused ?? v.Error) is { } why)
+                {
+                    <div class="why">@why</div>
+                }
+                @if (_msg is not null)
+                {
+                    <div class="po-muted" role="status">@_msg</div>
+                }
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] Scenes = ["auto", "stand", "ground", "gantry", "supine"];
+    private static readonly string[] Axes = ["vx", "vy", "wz"];
+
+    private ElementReference _canvas;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _view;
+    private DotNetObjectReference<BrainsPage>? _self;
+    private UniteLibraryDto? _lib;
+    private UniteBrainDto? _sel;
+    private PlayStateDto? _play;
+    private AcceptStateDto? _accept;
+    private string _scene = "auto";
+    private readonly double[] _cmd = [0, 0, 0];
+    private string? _newDir;
+    private string? _error;
+    private string? _msg;
+    private string? _twinError;
+    private bool _busy;
+    private CancellationTokenSource? _acceptPoll;
+
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private static string Vec(List<double>? v) => v is null ? "—" : string.Join(", ", v.Select(x => F(x, "0.00")));
+
+    private static string YesNo(bool? v) => v switch { true => "yes", false => "no", _ => "—" };
+
+    private (double Lo, double Hi) Range(string axis) =>
+        _sel?.CommandRanges?.GetValueOrDefault(axis) is { Count: 2 } r ? (r[0], r[1]) : (0, 0);
+
+    private string Meaning(string axis) => _sel?.CommandMeaning?.GetValueOrDefault(axis) ?? axis;
+
+    private string AcceptText => _accept switch
+    {
+        { Running: true } => "CHECKING…",
+        { Verdict.Accepted: true } => "ACCEPTED",
+        { Verdict: not null } => "NOT ACCEPTED",
+        _ => _sel?.Accepted switch { true => "ACCEPTED", false => "NOT ACCEPTED", _ => "NOT CHECKED" },
+    };
+
+    private string AcceptPill => AcceptText switch
+    {
+        "ACCEPTED" => "po-pill--ok",
+        "NOT ACCEPTED" => "po-pill--bad",
+        _ => string.Empty,
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/twin/brain_play.js");
+            _view = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, _self);
+            var err = await _view.InvokeAsync<string>("twinStatus");
+            _twinError = string.IsNullOrEmpty(err) ? null : $"3D view unavailable: {err}";
+        }
+        catch (JSException ex)
+        {
+            _twinError = "3D view unavailable: " + ex.Message.Split('\n')[0];
+        }
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public Task OnPlayState(string json)
+    {
+        try
+        {
+            _play = JsonSerializer.Deserialize(json, Ctx.PlayStateDto);
+        }
+        catch (JsonException)
+        {
+            return Task.CompletedTask;
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadAsync()
+    {
+        var (lib, err) = await Api.GetAsync("unite/brains", Ctx.UniteLibraryDto);
+        _lib = lib ?? _lib;
+        _error = err;
+        if (_sel is not null)
+        {
+            _sel = _lib?.Brains?.FirstOrDefault(b => b.Path == _sel.Path) ?? _sel;
+        }
+    }
+
+    private void Select(UniteBrainDto b)
+    {
+        _sel = b;
+        _accept = null;
+        _msg = null;
+        for (var i = 0; i < Axes.Length; i++)
+        {
+            var (lo, hi) = Range(Axes[i]);
+            _cmd[i] = Math.Round((lo + hi) / 2, 2);
+        }
+        _scene = "auto";
+    }
+
+    private async Task AddDirAsync()
+    {
+        _busy = true;
+        var dirs = (_lib?.Dirs ?? []).Concat([_newDir!.Trim()]).Distinct().ToList();
+        var (_, err) = await Api.PostAsync("unite/brains/dirs", new BrainDirsRequest(dirs), Ctx.BrainDirsRequest, Ctx.BenchResultDto);
+        _error = err;
+        if (err is null)
+        {
+            _newDir = null;
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task PlayAsync()
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("unite/play/start", new PlayStartRequest(_sel!.Path, _scene, [.. _cmd]), Ctx.PlayStartRequest, Ctx.PlayStateDto);
+        _msg = err;
+        _play = res ?? _play;
+        _busy = false;
+    }
+
+    private async Task StopAsync()
+    {
+        _busy = true;
+        var (_, err) = await Api.PostAsync("unite/play/stop", new EmptyBody(), Ctx.EmptyBody, Ctx.BenchResultDto);
+        _msg = err;
+        _busy = false;
+    }
+
+    private async Task SetCommandAsync(string axis, double v)
+    {
+        _cmd[Array.IndexOf(Axes, axis)] = Math.Round(v, 2);
+        if (_play is { Running: true } && _play.Name == _sel?.Name)
+        {
+            var (res, err) = await Api.PostAsync("unite/play/command", new PlayCommandRequest([.. _cmd]), Ctx.PlayCommandRequest, Ctx.PlayCommandResultDto);
+            _msg = err;
+        }
+    }
+
+    private async Task AcceptAsync()
+    {
+        _busy = true;
+        var posture = _sel!.Posture == "standing" ? null : _sel.Posture;
+        var (res, err) = await Api.PostAsync("unite/accept", new AcceptRequest(_sel.Path, 20, posture), Ctx.AcceptRequest, Ctx.BenchResultDto);
+        _busy = false;
+        if (err is not null || res?.Sha16 is not { } sha)
+        {
+            _msg = err;
+            return;
+        }
+        _msg = "Acceptance runs on the twin (about a minute)…";
+        _accept = new AcceptStateDto(true, sha, true);
+        _acceptPoll?.Cancel();
+        _acceptPoll = new CancellationTokenSource();
+        var ct = _acceptPoll.Token;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(2000, ct);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+            var (st, _) = await Api.GetAsync($"unite/accept?sha16={sha}", Ctx.AcceptStateDto, ct);
+            if (st is not null && !st.Running)
+            {
+                _accept = st;
+                _msg = st.Error;
+                await LoadAsync();
+                StateHasChanged();
+                return;
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _acceptPoll?.Cancel();
+        try
+        {
+            if (_view is not null)
+            {
+                await _view.InvokeVoidAsync("dispose");
+                await _view.DisposeAsync();
+            }
+            if (_module is not null)
+            {
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        _self?.Dispose();
+    }
+}

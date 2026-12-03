@@ -142,8 +142,8 @@ export async function policyParity() {
   return { section: "Checks", name: "Policy parity (ONNX Runtime Web vs Python)", ...r };
 }
 
-// Voice (#11), robustness explorer (#19), walk sandbox (#20): browser speech capability, the local-AI model files
-// they download, and live calls to the API endpoints (all read-only: interpret only suggests, nothing starts).
+// Voice (#11): browser speech capability, the local-AI model files it downloads, and a live call to the voice
+// intent endpoint (read-only: interpret only suggests, nothing starts).
 const HF = "https://huggingface.co/";
 async function json(url, init) {
   const r = await fetch(url, { cache: "no-store", ...init });
@@ -188,21 +188,10 @@ export async function sandbox() {
       const r = await json("/api/robot/assistant/interpret", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "nod the head twenty degrees", arm_unlocked: false, walk_active: false }),
+        body: JSON.stringify({ text: "nod the head twenty degrees", arm_unlocked: false }),
       });
       if (!r.kind) throw new Error("no kind in reply");
       return `"nod the head twenty degrees" → ${r.kind}${r.id ? " " + r.id : ""}${r.amplitude ? " " + r.amplitude + "°" : ""}`;
-    }),
-    row("Robustness report endpoint", async () => {
-      const r = await json("/api/robot/robustness");
-      if (!r.available) return "reachable · no sweep yet";
-      const s = r.summary ?? {};
-      return `${r.quick ? "quick" : "full"} sweep ${r.created_at ?? ""} · ${s.pass ?? 0} pass / ${s.warn ?? 0} warn / ${s.fail ?? 0} fail`;
-    }),
-    row("Walk sandbox state endpoint", async () => {
-      const r = await json("/api/robot/walk/state");
-      const pol = r.policy_available ? "Level 2 policy validated" : `no Level 2 policy (${r.policy_reason ?? "none"})`;
-      return `${r.running ? `running (${r.mode})` : "stopped"} · ${pol}`;
     }),
   ]);
 }

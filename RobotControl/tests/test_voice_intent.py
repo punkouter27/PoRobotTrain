@@ -1,4 +1,4 @@
-"""Voice intent matcher: suggest-only, single joint -> slider, walk words only in the walk sandbox."""
+"""Voice intent matcher: suggest-only, single joint -> slider."""
 
 import pytest
 
@@ -48,16 +48,6 @@ def check_joint_slider_target_clamped_to_limits():
     assert r["joint"] == "right_elbow_joint" and r["deg"] == pytest.approx(125.2, abs=0.1)
 
 
-def check_walk_words_only_when_walk_active():
-    assert interpret("walk forward")["kind"] != "walk"
-    assert interpret("walk forward", walk_active=True)["walk"] == {"vx": 0.5, "vy": 0.0, "wz": 0.0}
-    assert interpret("turn left", walk_active=True)["walk"]["wz"] > 0
-    assert interpret("step right", walk_active=True)["walk"]["vy"] < 0
-    assert interpret("stop", walk_active=True)["walk"] == {"stop": True}
-    # body words still mean a behaviour suggestion, even in the sandbox
-    assert interpret("nod your head", walk_active=True)["kind"] == "behaviour"
-
-
 def check_parse_degrees_words_and_digits():
     assert parse_degrees("twenty five degrees") == 25
     assert parse_degrees("15°") == 15
@@ -68,13 +58,12 @@ def check_parse_degrees_words_and_digits():
 
 
 def test_voice_intent(checks):
-    """Spoken suggestions, amplitude snapping, locks, clamps, walk words and number parsing."""
+    """Spoken suggestions, amplitude snapping, locks, clamps and number parsing."""
     checks(
         check_suggestions,
         check_amplitude_snaps_to_behaviour_max,
         check_arm_behaviour_blocked_until_unlocked,
         check_stand_locked_joint_is_read_only,
         check_joint_slider_target_clamped_to_limits,
-        check_walk_words_only_when_walk_active,
         check_parse_degrees_words_and_digits,
     )

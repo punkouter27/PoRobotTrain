@@ -12,7 +12,6 @@ from robotcontrol.behaviours import stand_behaviours as SB
 from robotcontrol.behaviours import taught_poses as TP
 from robotcontrol.behaviours.neck_turn import SweepParams
 from robotcontrol.configs.joint_map import JointMap
-from robotcontrol.training import validate_head_skill as V
 
 pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
@@ -73,22 +72,6 @@ def check_runtime_behaviour_holds_the_pose(store):
     np.testing.assert_allclose(beh.reference_at(beh.run_s + 0.5), [math.radians(5), math.radians(-25)])  # settles there
     assert beh.p.max_err_deg == 15.0  # wide tracking window: the pose starts with a move
     assert "size" not in beh.describe()
-    assert V.bars("pose_right") == V.POSE_BARS and V.bars("look_at") == V.BARS["look_at"]
-    assert V._duration(hs.SKILLS["pose_right"]) == 4.0
-
-
-def check_training_env_accepts_a_pose_skill(store):
-    from robotcontrol.training.head_skill_env import HeadSkillConfig, HeadSkillEnv
-
-    TP.add_pose("down", 0, 15)
-    env = HeadSkillEnv(HeadSkillConfig(skill="pose_down", num_envs=2, nthread=1))
-    try:
-        np.testing.assert_allclose(env.cmd, 0.0)
-        np.testing.assert_allclose(env.reference(), np.tile([math.radians(15), 0.0], (2, 1)))
-        obs, rew, done, info = env.step(np.zeros((2, 2)))
-        assert obs.shape == (2, hs.obs_size(hs.SKILLS["pose_down"])) and np.isfinite(rew).all()
-    finally:
-        env.close()
 
 
 def check_service_pose_endpoints(store):
@@ -116,7 +99,5 @@ def test_taught_pose_store_and_validation(checks):
 
 
 def test_taught_pose_runtime_and_service(checks):
-    """A taught pose holds at runtime, trains, and is served over HTTP."""
-    checks(
-        check_runtime_behaviour_holds_the_pose, check_training_env_accepts_a_pose_skill, check_service_pose_endpoints
-    )
+    """A taught pose holds at runtime and is served over HTTP."""
+    checks(check_runtime_behaviour_holds_the_pose, check_service_pose_endpoints)

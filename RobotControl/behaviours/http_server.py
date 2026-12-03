@@ -111,15 +111,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
             elif self.path.startswith("/status"):
                 since = (parse_qs(urlparse(self.path).query).get("skills") or [""])[0]
                 self._send(200, svc.status(skills_since=since))
-            elif self.path.startswith("/robustness"):
-                self._send(200, svc.robustness_report())
-            elif self.path.startswith("/skills/montage"):
-                skill = (parse_qs(urlparse(self.path).query).get("skill") or [""])[0]
-                self._reply(svc.montage(skill))
-            elif self.path.startswith("/scenarios"):
-                from ..sim_features.scenarios import list_scenarios
-
-                self._send(200, {"ok": True, "scenarios": list_scenarios()})
             elif urlparse(self.path).path == "/runs":
                 self._send(200, svc.runs())
             elif urlparse(self.path).path == "/runs/export.mcap":
@@ -140,9 +131,10 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                 self.wfile.write(mcap_bytes)
             elif urlparse(self.path).path == "/stream/telemetry":
                 qs = parse_qs(urlparse(self.path).query)
-                channel = (qs.get("channel") or ["walk"])[0]
                 hz = min(30.0, max(1.0, float((qs.get("hz") or ["20"])[0])))
                 period = 1.0 / hz
+                # channel=unite: the in-app twin player (UNITE brain on the MuJoCo twin), else the service status
+                source = svc.desk.play_state if (qs.get("channel") or [""])[0] == "unite" else svc.status
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
@@ -150,7 +142,7 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                 self.end_headers()
                 try:
                     for _ in range(int(hz * 300)):
-                        payload = svc.walk_state() if channel == "walk" else svc.status()
+                        payload = source()
                         chunk = f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
                         self.wfile.write(chunk)
                         self.wfile.flush()
@@ -163,8 +155,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                 self._reply(skill_detail((qs.get("id") or [""])[0], int(ver) if ver and ver.isdigit() else None))
             elif self.path.startswith("/skills"):
                 self._send(200, svc.skills())
-            elif self.path.startswith("/walk/state"):
-                self._send(200, svc.walk_state())
             elif self.path.startswith("/robot_view.png"):
                 qs = parse_qs(urlparse(self.path).query)
                 mode = (qs.get("mode") or ["real"])[0]
@@ -200,10 +190,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                     return self._send(200, svc.stop())
                 if self.path == "/assistant/interpret":
                     return self._send(200, svc.interpret(body))
-                if self.path == "/robustness/run":
-                    return self._reply(svc.robustness_run(quick=bool(body.get("quick", False))))
-                if self.path == "/skills/train":
-                    return self._reply(svc.train_skill(body))
                 if self.path == "/skills/activate":
                     return self._reply(svc.activate_skill(body))
                 if self.path == "/skills/verify":
@@ -214,12 +200,8 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                     return self._reply(svc.push_skill(body))
                 if self.path == "/skills/share":
                     return self._reply(svc.share_skill(body))
-                if self.path == "/skills/duel":
-                    return self._reply(svc.skill_duel(body))
                 if self.path == "/gap":
                     return self._reply(svc.gap(body))
-                if self.path.startswith("/walk/"):
-                    return self._reply(svc.walk_post(self.path[len("/walk/") :], body))
                 if self.path == "/monitor":
                     return self._send(200, svc.monitor(practice=bool(body.get("practice", False))))
                 if self.path == "/snapshot":

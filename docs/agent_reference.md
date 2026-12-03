@@ -1,8 +1,12 @@
 # Agent guide — PoRobotTrain
 
-PoRobotTrain is an RL-trained Unitree R1 digital twin and sim-to-real pipeline.
+PoRobotTrain is the Unitree R1 digital twin and robot console. It does not train or evaluate brains (owner
+decision 2026-12-03): all RL training and the certified evaluation live in `../PoPunkouterSoftware`
+(`docs/unite/tools/unite_train.py`, `unite_eval.py`), and brains come from there. This repo has four jobs: observe a
+brain on the virtual R1, test and diagnose the physical R1, move parts heuristically on the stand, and deploy a
+finished ONNX to the robot.
 Read `README.md` and the relevant procedure in `docs/` before changing the
-training, simulator, deployment, or robot-control path. The file
+simulator, deployment, or robot-control path. The file
 `RobotControl/configs/r1_joint_map.yaml` is the source of truth for joint order,
 motor slots, limits, gains, and defaults.
 
@@ -13,15 +17,15 @@ The guide has three parts: **1. Coding standard** (project contracts, the .NET c
 
 ### Project contracts
 
-- Keep training, MuJoCo simulation, the browser 3D viewer, and hardware interfaces
+- Keep MuJoCo simulation, the browser 3D viewer, and hardware interfaces
   aligned with the same model, timing, joint map, and ONNX deployment contract.
   Do not silently reorder or reinterpret observations, actions, or motor slots.
 - The interface shape and hashes are pinned in `contracts.lock.json` (re-pin with
-  `scripts/pin_contract.py`, a deliberate act); new exports are gated by
-  `RobotControl/training/policy_guard.py`; every existing policy is listed in
+  `scripts/pin_contract.py`, a deliberate act); a brain runs only when its `policy.json` sidecar matches
+  (`scripts/accept_brain.ps1` checks it); every existing policy is listed in
   `agents/registry.json`. See `docs/cross_compatibility.md`.
 
-### Cross-app agent format (applies to every policy trained from now on)
+### Cross-app agent format (every brain this repo runs)
 
 PoRobotTrain is one app in a family that shares agents. The rules live in
 `PoPunkouterSoftware/docs/unite/RULES.md`; this repo is the first to conform. Four things decide whether a brain can be used
@@ -49,18 +53,14 @@ Where each piece lives:
 | the pinned shape + hashes | `contracts.lock.json` (`scripts/pin_contract.py`) |
 | the one source of interface numbers | `RobotControl/configs/contract.py` |
 | the 131-float builder + action map | `RobotControl/execution/role_interface.py` (proved against the goldens in `tests/test_role_interface.py`) |
-| the export gate | `RobotControl/training/policy_guard.py` (warns on legacy, aborts on foreign) |
+| watch a brain on the virtual R1 | `RobotControl/execution/unite_play.py` (`scripts/accept_brain.ps1` wraps it) |
 | the policy inventory | `agents/registry.json` (`scripts/agent_registry.py`) |
 | the reference builder + goldens | `PoPunkouterSoftware/docs/unite/tools/role_obs.py`, `PoPunkouterSoftware/docs/unite/creatures/*/golden_role_obs.npz` |
 | one env for every creature | `PoPunkouterSoftware/docs/unite/tools/role_env.py` |
-| a reference trainer | `PoPunkouterSoftware/docs/unite/tools/role_ppo.py` |
+| training + certified eval (not here) | `PoPunkouterSoftware/docs/unite/tools/unite_train.py`, `unite_eval.py` |
 
-Training a new policy: build observations through `role_obs`, export a plain MLP, and let
-`policy_guard.check()` run at the end of the export. `UNITE_STRICT=1` makes a legacy shape fatal — the
-runtime precondition for it is now met (`PolicyRunner` feeds 131 and drives 28 roles when the ONNX and
-its sidecar match), so flip it when the next policy is retrained, knowing it will stop the grandfathered
-Level 0 / head-skill exports by design. Never hand-write an interface constant, reorder an
-observation to make an old brain load, or invent a creature contract: stop and report instead.
+New brains are trained and exported in PoPunkouterSoftware, never here. Never hand-write an interface constant,
+reorder an observation to make an old brain load, or invent a creature contract: stop and report instead.
 
 - Headless MuJoCo (Python) is the only simulated physics; no viewer simulates the robot. Preserve the
   documented 5 ms physics step and 50 Hz policy rate.
@@ -70,24 +70,14 @@ observation to make an old brain load, or invent a creature contract: stop and r
 - Keep generated models, policies, and external reference checkouts in their
   documented locations. Do not replace or promote a policy without its
   validation gate.
-- Level 2 walking exists only in the simulated walk sandbox (`RobotControl/walk/`, `docs/level2_walk.md`). It must
-  never reach the robot: `robot_kit.py` excludes `walk/`, and the sandbox has no robot backend. A walking policy is
-  loaded only from `RobotControl/models/r1_level2_velocity/` after `robotcontrol.training.validate_level2 --promote`
-  passed (deploy.yaml `validation.policy_sha256` must match the ONNX). Training runs in Docker (`scripts/level2/`).
 - Operator console (`RobotControl/behaviours/console.py`, `docs/service_api.md` sections 4-7): poses, motions and
   modes power several joints, so they stay simulation-only (the service refuses target `real`); the pre-flight
   checklist and session limits may only add restrictions; zero offsets are stored, never applied to a controller.
-- One client: the Blazor web app (`src/`) debugs and trains with the R1 on its stand (train + validate skills, skill
-  library, every real-robot path (preview, read-only check, pre-flight, confirm, mirror), health, setup, logs,
-  assistant, robustness, walk page) and is the one place to view and play back UNITE ONNX behaviours, in its WebGPU
-  three.js 3D viewer. The web app is a five-step flow (1 Check, 2 Coded moves, 3 Train, 4 Virtual robot, 5 Real
-  robot; a step opens when the previous one is done) plus the Library (every trained skill and session). The service
-  endpoints in `docs/service_api.md` are implemented by the web app. The public showcase (`web/`) is a static site.
-- Reward penalty weights (torque², joint angular velocity², action rate, foot slip) and the curriculum
-  thresholds live in `RobotControl/configs/reward_config.json`; `Level0Config` reads them. Level 0 hangs on a stand, so `foot_slip` is inactive there.
-  The shipped Level 0 policy predates the file; changing a weight does not retrain it. Each weighted penalty is also
-  logged on its own (`pen_torque_sq`, `pen_joint_ang_vel_sq`, `pen_action_rate_sq`, `pen_foot_slip` in the env's step
-  info and a `penalties |` line in the trainers' console log; `level0_env.penalty_terms`, tested in `test_reward_config.py`).
+- One client: the Blazor web app (`src/`) works with the R1 on its stand: the brain library (installed brains and
+  their stored sessions; no Train button), every real-robot path (preview, read-only check, pre-flight, confirm,
+  mirror), health, setup, logs, assistant, the sim-vs-real gap check, and the WebGPU three.js 3D viewer, the one place
+  to view and play back UNITE ONNX behaviours. The service endpoints in `docs/service_api.md` are implemented by the
+  web app. The public showcase (`web/`) is a static site.
 
 ### Blazor control UI (`src/`, Profile A)
 
@@ -197,7 +187,7 @@ returns control and the HUD. Idle threshold, camera list and dwell time are edit
 Reward includes penalties for joint torque², joint angular velocity², action rate ‖a_t − a_{t−1}‖², and foot sliding
 (foot planar speed while in contact), each with its own weight. Reward weights, curriculum thresholds, cameras and UI
 references live in ScriptableObjects / `[SerializeField]` (Unity) or DataAssets / `UPROPERTY(EditAnywhere,
-BlueprintReadWrite)` (Unreal); Python trainers read the same values from the repo's training config. Changing a
+BlueprintReadWrite)` (Unreal); Python trainers (PoPunkouterSoftware for this repo) read the same values from their training config. Changing a
 penalty does not retrain shipped policies — note this in docs when shipped models predate the change.
 
 #### Workflow
@@ -234,19 +224,18 @@ without words) and `git config core.autocrlf false` (`.gitattributes` keeps LF e
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m ruff format --check .
 .venv\Scripts\python.exe -m pytest                       # -m integration / -m "not integration" for one tier
-.venv\Scripts\python.exe webuild.py --check
+.venv\Scripts\python.exe web\build.py --check           # showcase build + /diag checks, nothing written
 .venv\Scripts\python.exe scripts\gen_joint_catalog.py --check   # C# joint table == r1_joint_map.yaml
 # .NET control UI
 dotnet format PoRobotTrain.slnx --verify-no-changes
 dotnet build PoRobotTrain.slnx -c Release            # 0 warnings (TreatWarningsAsErrors)
 dotnet test tests\PoRobotTrain.Unit -c Release --no-build
 dotnet test tests\PoRobotTrain.Integration -c Release --no-build
-powershell -ExecutionPolicy Bypass -File scriptsun-e2eui.ps1   # browser tier; add -Headed for hardware WebGPU
+powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1   # browser tier; add -Headed for hardware WebGPU
 ```
 
-Last full run (2026-12-01): pytest 59 groups (30 unit + 29 integration, 317 checks) passed / 1 skipped; Release build
-0 warnings; Unit 48/48; Integration 34/34; E2E UI 19/19 headless. Pillow is a dev dependency (training montage,
-synthetic camera and their tests): `uv pip install --python .venv\Scripts\python.exe pillow`.
+Last full run (2026-12-03, after training moved to PoPunkouterSoftware): pytest 27 unit + 21 integration groups passed;
+Release build 0 warnings; Unit 36/36; Integration 33/33.
 
 UI changes: the before/after report under `SCREENSHOTS/` is one command. It Release-publishes this tree and the
 `-Before` ref (default `HEAD~1`, a temporary worktree), runs each with the behaviour service in simulation, shoots `/`,
@@ -254,7 +243,7 @@ UI changes: the before/after report under `SCREENSHOTS/` is one command. It Rele
 PNGs named `*_<route>_<W>x<H>.png`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name> [-Before <ref> | -BeforeDir <dir>] [-Routes /walk] [-Notes "..."]
+powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name> [-Before <ref> | -BeforeDir <dir>] [-Routes /motions] [-Notes "..."]
 # -> SCREENSHOTS/<feature>_report.html, <feature>_sidebyside.png, <feature>_{before,after}_<route>_<W>x<H>.png
 ```
 
@@ -262,25 +251,19 @@ powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name>
 owner decision 2026-11-24): 0.1 mm on a discrete or unclassified GPU, up to 0.5 mm on an integrated one;
 `tests/test_reach_tolerance.py` runs `reach_tolerance.test.mjs` with node.
 
-## Reinforcement-learning training must use UNITE
+## Reinforcement-learning training lives in PoPunkouterSoftware
 
-Owner rule (2026-11-29), for every Po app. Any new RL training in this repo, for any creature or robot, uses the UNITE
-framework at `../PoPunkouterSoftware/docs/unite`. Read its `RULES.md` before training. This applies whenever this repo
-trains an RL policy, including the first time it does.
+Owner rules (2026-11-29, 2026-12-03). Every Po RL brain uses the UNITE framework at `../PoPunkouterSoftware/docs/unite`,
+and for this repo all training and the certified evaluation run there, not here.
 
-- **Train against the creature's contract.** Use `docs/unite/creatures/<creature>/contract.json`, which fixes the
-  131-observation / 28-action role-ordered interface and the contract physics, and use the real-Earth envelope in
-  `training-envelope.json`. If the body has no contract there, stop and report. Do not invent one.
-- **Export to the UNITE format.** That means a plain-MLP ONNX with no normalisation in the graph and a sidecar beside it.
-  It must pass `tools/verify_policy.py`. It may be called portable only after it passes the 10-corner envelope eval.
+- **No trainers here.** Do not add PPO code, environments, reward configs, benchmark kits, robustness sweeps or
+  duel evaluators to this repo. Ask for a brain to be trained in PoPunkouterSoftware.
+- **Brains follow the creature's contract.** `docs/unite/creatures/<creature>/contract.json` fixes the 131-observation /
+  28-action role-ordered interface. If the body has no contract there, stop and report. Do not invent one.
 - **Read UNITE by path.** Never copy UNITE files into this repo. Loaders and observation builders here are this repo's
   own code; repos share no code.
-- **Load portable brains unchanged.** A brain trained elsewhere is not retrained or re-exported here. One example is the
-  Unitree R1 walk brain at `PoRobotTrain/logs/unite/r1_walk_*/policy.onnx`.
-- **Legacy brains are grandfathered.** Shipped non-UNITE brains keep running and are not migrated. New training runs,
-  including retrains of those brains, use UNITE.
-- **Direction: this whole repo moves onto UNITE.** Owner direction (2026-11-30): every Po RL repo ends up fully on UNITE,
-  not only its new runs. Whenever you touch training here, move it a step along `RULES.md` section 5 (Part 1 contract
-  lock, Part 2 interface and export guard, Part 3 runtime refusal, Part 5 legacy registry), and retrain a grandfathered
-  brain the UNITE way the next time it needs work. `/global/queue` on PoPunkouterSoftware tags every training job UNITE
-  or legacy; the goal is no legacy jobs left.
+- **Load portable brains unchanged.** A brain trained elsewhere is not retrained or re-exported here; accept it with
+  `scripts/accept_brain.ps1` (sidecar portability + twin playback, JSON verdict) and watch it with
+  `python -m RobotControl.execution.unite_play`.
+- **Legacy brains are grandfathered.** Shipped non-UNITE brains (Level 0, the head skills in `models/head_skills`) keep
+  running and are never migrated or promoted.

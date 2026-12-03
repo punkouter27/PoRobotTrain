@@ -22,7 +22,17 @@ stage               where                  gains       default   command
 ``low_gain``        gantry, feet touching  kp x0.5     20 s      zero
 ``supported_floor`` feet down, harness     contract    30 s      zero
 ``free``            floor                  contract    60 s      --vx/--vy/--wz (within the skill's range)
+``supine``          lying flat on its back contract    20 s      the skill command (no base command)
 ==================  =====================  ==========  ========  ==========================================
+
+Posture brains (UNITE v3.2, R49-R50; the sidecar says ``posture``) run only in their posture's stage: a gantry brain
+only in ``gantry`` (on the stand; the twin rehearses it on the gantry posture scene, pelvis welded 0.18 m above the
+standing keyframe), a supine brain only in ``supine``. A standing brain is refused in ``supine`` and a posture brain in
+every other stage. For a posture brain the three command floats carry the skill's command (``--vx/--vy/--wz`` inside
+the card's trained range; never a base velocity), the gait-phase slot its cycle clock (``configs.postures.PostureClock``),
+and ``SafetyGuard`` additionally enforces the skill's own caps from the card (joint speed as the slew limit, torque as a
+share of the effort); in ``supine`` the tilt trip measures the angle from the lying pose's up axis (chest up), so
+rolling or sitting up damps the robot.
 
 After a real run the outcome goes to the gate: a safety trip is recorded as a failure at once (with the telemetry
 log); a clean run is recorded as a pass only when the operator answers ``y`` (or passes ``--record pass``), because
@@ -46,6 +56,7 @@ import numpy as np
 
 from . import LOGS_DIR
 from .configs import contract as C
+from .configs import postures as P
 from .configs.deploy_config import DeployConfig
 from .configs.joint_map import JointMap
 from .execution.policy_runner import OnnxPolicy, PolicyRunner, build_interface
@@ -61,16 +72,57 @@ class StageProfile:
     kp_scale: float
     kd_scale: float
     duration_s: float
-    commands: bool  # may the operator give velocity commands
+    commands: bool  # may the operator give velocity commands (a standing brain)
+    postures: tuple = (P.STANDING,)  # the brain postures this stage runs (R50)
+    posture_scene: Optional[str] = None  # the twin scene for a posture brain in this stage
 
 
 STAGE_PROFILES = {
-    "gantry": StageProfile("stand", 1.0, 1.0, 20.0, False),
+    "gantry": StageProfile("stand", 1.0, 1.0, 20.0, False, (P.STANDING, "gantry"), "gantry"),
     # half the stiffness; kd x sqrt(0.5) keeps each joint's damping ratio
     "low_gain": StageProfile("stand", 0.5, math.sqrt(0.5), 20.0, False),
     "supported_floor": StageProfile("ground", 1.0, 1.0, 30.0, False),
     "free": StageProfile("ground", 1.0, 1.0, 60.0, True),
+    # lying flat on the back: nothing can fall. The gains the brain was trained with (owner 2026-12-03: the robot runs
+    # a lying-flat behaviour in the same mode it was trained in); the skill's speed/torque caps and the roll trip stay
+    "supine": StageProfile("supine", 1.0, 1.0, 20.0, False, ("supine",), "supine"),
 }
+SUPINE_UP_BODY = (1.0, 0.0, 0.0)  # lying on the back: the pelvis x axis (chest) points up
+
+
+def posture_refusal(posture: str, stage: str) -> Optional[str]:
+    """Why this brain may not run in this stage (None = it may): posture brains only in their posture's stage."""
+    prof = STAGE_PROFILES[stage]
+    if posture in prof.postures:
+        return None
+    if posture == P.STANDING:
+        return f"stage {stage} runs only {'/'.join(prof.postures)} posture brains; this is a standing brain (R50)"
+    return (
+        f"this is a {posture} posture brain: it runs only in stage {G.POSTURE_STAGES[posture][0]} "
+        f"(R50, verify_policy --require-posture {posture}), not in {stage}"
+    )
+
+
+def stage_scene(stage: str, posture: str) -> str:
+    prof = STAGE_PROFILES[stage]
+    return prof.posture_scene if posture != P.STANDING and prof.posture_scene else prof.scene
+
+
+def safety_config(stage: str, posture: str, card: dict, max_tilt_deg: float) -> SafetyConfig:
+    """SafetyGuard for this stage: the posture's up axis for the tilt trip, a posture skill's caps (only tighter)."""
+    kw = {"max_tilt_deg": max_tilt_deg}
+    if stage == "supine":
+        kw["up_axis_body"] = SUPINE_UP_BODY
+    lim = P.limits_of_card(card) if posture != P.STANDING else None
+    if lim:
+        speed = float(lim.get("max_joint_speed_rad_s", 0.0))
+        if speed > 0:
+            kw["max_slew_arms_head"] = min(SafetyConfig.max_slew_arms_head, speed)
+            kw["max_slew_legs_waist"] = min(SafetyConfig.max_slew_legs_waist, speed)
+        frac = float(lim.get("max_torque_frac", 1.0))
+        if 0.0 < frac <= 1.0:
+            kw["effort_frac"] = frac
+    return SafetyConfig(**kw)
 
 
 def unite_deploy_config(brain_dir: Path, contract: C.Contract) -> DeployConfig:
@@ -98,10 +150,13 @@ def skill_command_range(card: dict) -> dict:
     return {k: tuple(ranges.get(k, (0.0, 0.0))) for k in ("vx", "vy", "wz")}
 
 
-def command_vector(card: dict, vx: float, vy: float, wz: float, allowed: bool) -> np.ndarray:
-    """The constant velocity command for this run: zero unless the stage allows commands, and never outside the
-    range the brain was trained on (a stand brain only ever saw zero)."""
+def command_vector(card: dict, vx: float, vy: float, wz: float, allowed: bool, posture: str = P.STANDING) -> np.ndarray:
+    """The constant command for this run: zero unless the stage allows commands, and never outside the range the
+    brain was trained on (a stand brain only ever saw zero). A posture brain's command is its skill command (never a
+    base velocity), allowed in its one stage within the card's trained range."""
     want = {"vx": vx, "vy": vy, "wz": wz}
+    if posture != P.STANDING:
+        allowed = True
     if not allowed:
         if any(abs(v) > 0 for v in want.values()):
             raise SystemExit("this stage runs with a zero command; velocity commands start at stage 'free'")
@@ -112,6 +167,20 @@ def command_vector(card: dict, vx: float, vy: float, wz: float, allowed: bool) -
         if not lo - 1e-9 <= v <= hi + 1e-9:
             raise SystemExit(f"--{k} {v} is outside the brain's trained range [{lo}, {hi}]")
     return np.array([vx, vy, wz], dtype=np.float64)
+
+
+def telemetry_line(d: dict) -> str:
+    """One ``@telemetry {...}`` line for the behaviour service's live panels (q in degrees, IMU, safety)."""
+    pkt = {
+        "t": round(float(d["t"]), 2),
+        "phase": "stage",
+        "q_deg": None if d["q_act"] is None else [round(float(np.degrees(v)), 1) for v in d["q_act"]],
+        "imu_rpy_deg": None if d["rpy_deg"] is None else [round(float(v), 1) for v in d["rpy_deg"]],
+        "command": [round(float(v), 3) for v in d["command"]],
+        "safety": d["safety"],
+        "tripped": bool(d["tripped"]),
+    }
+    return "@telemetry " + json.dumps(pkt, separators=(",", ":"))
 
 
 def build_runner(
@@ -127,17 +196,24 @@ def build_runner(
     realtime: bool = True,
     log_dir: Optional[Path] = LOGS_DIR / "unite_runs",
     max_tilt_deg: float = 25.0,
+    telemetry_lines: bool = False,
 ):
     """(interface, runner, log stem) for one stage; the interface is not connected yet."""
     f = G._files(brain_dir)
     contract = C.load()
     jm = JointMap.load()
     prof = STAGE_PROFILES[stage]
+    posture = P.brain_posture(brain_dir)
+    why = posture_refusal(posture, stage)
+    if why:
+        raise SystemExit(f"refusing: {why}")
+    card = json.loads(f["card"].read_text(encoding="utf-8"))
     deploy = unite_deploy_config(brain_dir, contract)
     policy = OnnxPolicy(f["onnx"])
     extra = {"observe_only": True} if target == "real" and observe else {}
+    scene = stage_scene(stage, posture)
     itf = build_interface(
-        target, jm, scene=prof.scene, iface=iface, dry_run=dry_run, render=render, policy_dt=deploy.step_dt, **extra
+        target, jm, scene=scene, iface=iface, dry_run=dry_run, render=render, policy_dt=deploy.step_dt, **extra
     )
     stem = f"{Path(brain_dir).name}_{stage}_{target}_{time.strftime('%Y%m%d_%H%M%S')}"
     runner = PolicyRunner(
@@ -146,11 +222,14 @@ def build_runner(
         deploy,
         jm,
         command_fn=lambda t, s: command,
-        safety=SafetyGuard(jm, SafetyConfig(max_tilt_deg=max_tilt_deg)),
+        safety=SafetyGuard(jm, safety_config(stage, posture, card, max_tilt_deg)),
         log_dir=None if log_dir is None else str(log_dir),
         log_stem=stem,
         realtime=realtime,
+        status_hz=5.0 if telemetry_lines else 2.0,
+        status_fn=(lambda d: print(telemetry_line(d), flush=True)) if telemetry_lines else None,
         auto_reset=False,  # a fall ends the run on the twin too, so the rehearsal fails like the robot would
+        posture_clock=P.PostureClock() if posture != P.STANDING else None,
     )
     if runner.role is None:
         raise SystemExit(f"{f['onnx']} is not a UNITE role policy ({contract.n_obs}/{contract.n_action})")
@@ -167,11 +246,19 @@ def run_stage(a) -> int:
     prof = STAGE_PROFILES[stage]
     f = G._files(brain_dir)
     card = json.loads(f["card"].read_text(encoding="utf-8"))
-    command = command_vector(card, a.vx, a.vy, a.wz, prof.commands)
+    posture = P.brain_posture(brain_dir)
+    refusal = posture_refusal(posture, stage)
+    if refusal:  # before the gate, before any interface: a posture brain in a standing stage or vice versa
+        log.error("refusing: %s", refusal)
+        return 5
+    command = command_vector(card, a.vx, a.vy, a.wz, prof.commands, posture)
     moves_robot = a.target == "real" and not a.observe and not a.dry_run
 
-    st = G.status(brain_dir)
-    gate = st["stages"][stage]
+    if G.gate_available():  # the laptop: the full R43 gate (posture-aware: verify_policy --require-posture)
+        gate = G.stage_verdict(G.status(brain_dir), stage)
+    else:  # the robot's Jetson: the ticket the laptop's gate issued for this brain and stage (robot_gate push)
+        gate = {**G.ticket_allows(brain_dir, stage), "passed": False}
+        gate["allowed"] = gate.pop("ok")
     if moves_robot and not gate["allowed"]:
         log.error("deploy gate: %s is BLOCKED for this brain - %s", stage, "; ".join(gate["why"]))
         log.error("see: python -m RobotControl.tools.robot_gate status %s", brain_dir)
@@ -187,7 +274,8 @@ def run_stage(a) -> int:
             log.error("no interface with a 192.168.123.x address; pass --iface explicitly")
             return 3
     if moves_robot and not a.yes:
-        print(f"REAL ROBOT, stage {stage}: {prof.scene}, kp x{prof.kp_scale:g}, {a.duration or prof.duration_s:g} s.")
+        where = {"supine": "lying flat on its back", "gantry": "on the stand"}.get(stage, prof.scene)
+        print(f"REAL ROBOT, stage {stage}: {where}, kp x{prof.kp_scale:g}, {a.duration or prof.duration_s:g} s.")
         print("Emergency stop in hand, area clear, spotter ready.")
         if input("Type the stage name to start: ").strip() != stage:
             print("not started")
@@ -204,6 +292,7 @@ def run_stage(a) -> int:
         render=a.render,
         realtime=not a.no_realtime,
         log_dir=Path(a.log_dir),
+        telemetry_lines=a.telemetry_lines,
     )
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -215,6 +304,8 @@ def run_stage(a) -> int:
     telemetry = Path(a.log_dir) / f"{stem}.npz"
     summary = {
         "stage": stage,
+        "posture": posture,
+        "command": [round(float(v), 4) for v in command],
         "target": a.target + (" (observe)" if a.observe else "") + (" (dry-run)" if a.dry_run else ""),
         "steps": result["steps"],
         "seconds": round(float(result["t"]), 2),
@@ -228,6 +319,10 @@ def run_stage(a) -> int:
     if not moves_robot:
         return 2 if summary["tripped"] else 0
     log_path = telemetry if telemetry.exists() else None
+    if not G.gate_available():  # on the robot: the record lives on the laptop with the gate
+        verdict = "--fail" if summary["tripped"] else "--pass|--fail"
+        print(f"record on the laptop: scp the log, then robot_gate stage <brain_dir> {stage} {verdict} --log <log>")
+        return 2 if summary["tripped"] else 0
     if summary["tripped"]:
         G.record_stage(brain_dir, stage, passed=False, log=log_path, note=f"safety trip: {result['safety']}")
         log.error("stage %s FAILED (safety trip), recorded; back to the twin (step 3 or 4)", stage)
@@ -261,6 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--record", choices=["pass", "fail"], help="real: record the outcome without asking")
     ap.add_argument("--note", default="")
     ap.add_argument("--yes", action="store_true", help="real: skip typing the stage name")
+    ap.add_argument("--telemetry-lines", action="store_true", help="print @telemetry JSON lines (behaviour service)")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap
 

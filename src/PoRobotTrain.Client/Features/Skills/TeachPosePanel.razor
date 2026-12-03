@@ -7,12 +7,13 @@
 
 @* #14 Teach a pose by demonstration, head only (docs/sim_features.md): set the head with the two sliders (the
    virtual robot follows when a slider is released), name it and save. Each taught pose becomes the head skill
-   pose_<id>, trained and validated by the same train flow and gate as every other skill. Head pitch + yaw only. *@
+   pose_<id>, which runs once a brain for it (trained in PoPunkouterSoftware, not here) passed the same validation gate
+   as every other skill. Head pitch + yaw only. *@
 <section class="po-card sk-card">
     <div class="ctrl-top">
         <div>
             <b class="sk-title">Teach a pose (head only)</b>
-            <div class="po-muted">Turn the virtual robot's head where you want it, name the pose and save it. Training turns it into a skill that holds that head angle.</div>
+            <div class="po-muted">Turn the virtual robot's head where you want it, name the pose and save it. It becomes a skill that holds that head angle once a brain for it is installed.</div>
         </div>
         <span class="po-pill @(_poses is null ? string.Empty : "po-pill--blue")">@(_poses is null ? "…" : $"{_poses.Count} TAUGHT")</span>
     </div>
@@ -66,7 +67,6 @@
                             <span class="btn-row">
                                 <RadzenButton class="po-plain po-chip" title="Show this pose on the 3D view" Click="() => Show(p)">Show</RadzenButton>
                                 <RadzenButton class="po-plain po-chip" Disabled="@(!IsIdle || _busy)" title="Move the simulated stand robot's head there (POST /poses/preview, virtual robot only)" Click="() => PlayAsync(p)">Play on virtual robot</RadzenButton>
-                                <RadzenButton class="po-plain po-chip" Disabled="@(!IsIdle)" title="@($"Train and validate skill {p.SkillId} on this PC")" Click="() => OnTrain.InvokeAsync(p.SkillId)">@(skill is "untrained" or null ? "Train" : "Retrain")</RadzenButton>
                                 @if (_confirmDelete == p.IdText)
                                 {
                                     <span class="po-muted">Delete @p.Name?</span>
@@ -96,8 +96,6 @@
     [Parameter] public IReadOnlyList<SkillInfoDto> Skills { get; set; } = [];
     [Parameter] public bool Online { get; set; }
     [Parameter] public bool IsIdle { get; set; }
-    /// <summary>The page's train flow (POST /skills/train) for skill pose_&lt;id&gt;.</summary>
-    [Parameter] public EventCallback<string> OnTrain { get; set; }
 
     private double _yaw;
     private double _pitch;
@@ -123,7 +121,7 @@
         "ready" => "READY",
         "failed" => "DIDN'T PASS",
         "unvalidated" => "NEEDS CHECKING",
-        _ => "NEEDS TRAINING",
+        _ => "NO BRAIN",
     };
 
     protected override Task OnInitializedAsync() => LoadAsync();
@@ -175,7 +173,7 @@
             var (res, err) = await ConsoleApi.SaveTaughtPoseAsync(req);
             if (res is { Ok: true })
             {
-                _toast = $"Saved \"{req.Name}\" as skill {res.Pose?.SkillId ?? "pose_…"}. Press Train to learn it.";
+                _toast = $"Saved \"{req.Name}\" as skill {res.Pose?.SkillId ?? "pose_…"}.";
                 _name = string.Empty;
                 await LoadAsync();
             }

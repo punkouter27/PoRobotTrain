@@ -1,8 +1,11 @@
 # PoRobotTrain: Unitree R1 digital twin and sim-to-real pipeline
 
-Train behaviours for a Unitree R1 EDU (A5 arms, 26 motors) in headless MuJoCo, watch them play back in the Blazor
-console's WebGPU 3D viewer, then run the **same ONNX file and the same controller code** on the real robot
-through Unitree SDK2. Start trivially safe (robot on its stand, head and one arm only) and expand level by level.
+Watch brains for a Unitree R1 EDU (A5 arms, 26 motors) play on the headless MuJoCo twin and in the Blazor
+console's WebGPU 3D viewer, diagnose the real robot, move parts heuristically on the stand, then run the **same ONNX
+file and the same controller code** on the real robot through Unitree SDK2.
+
+**No training here.** Brains are trained and evaluated in the sibling repo `PoPunkouterSoftware`
+(`docs/unite/tools/unite_train.py`, `unite_eval.py`); this repo only observes, diagnoses and deploys them.
 
 ```
 RobotControl/configs/r1_joint_map.yaml    <- single source of truth: joint order, motor slots, limits, gains
@@ -11,10 +14,10 @@ RobotControl/configs/r1_joint_map.yaml    <- single source of truth: joint order
 scripts/build_mjcf.py  -> mjcf/{r1_twin, r1_twin_stand, scene_*}.xml
           |
           v
-RobotControl/training/train_level0.py  -> RobotControl/models/r1_level0_upperbody/{policy.onnx, deploy.yaml, baseline_rollout.npz}
+PoPunkouterSoftware (unite_train.py, unite_eval.py)  -> <brain>/{policy.onnx, policy.json}
           |
           v
-RobotControl/training/validate_level0.py  (verification gate: fidelity + contact + passivity)   -> logs/level0_validation/report.md
+scripts/accept_brain.ps1 -Brain <brain>/policy.onnx   (sidecar portability + twin playback, JSON verdict)
           |
           v
 robotcontrol.main_runner --target sim | real     (identical code; only the transport changes)
@@ -26,23 +29,23 @@ robotcontrol.main_runner --target sim | real     (identical code; only the trans
 |---|---|---|---|
 | 0 | Head yaw sweep, right arm raise/lower | 7 joints, 23-dim obs | hanging on the stand, legs passive, waist + left arm held at default |
 | 1 | Voice-triggered poses with spoken confirmation | arms, waist, head | standing (stand controller) |
-| 2 | Omnidirectional walking (Unitree mjlab velocity policy) | 24 joints, 83-dim obs | ground; for now only in the simulated **walk sandbox** (`docs/level2_walk.md`) |
+| 2 | Omnidirectional walking (UNITE brain from PoPunkouterSoftware) | 131 → 28 | ground; observed on the twin with `unite_play` |
 | 3 | Camera-driven following | Level 2 + perception commands | ground |
 | 4 | Ball search, approach, align, kick, recover | walk + kick policies with alpha-blend | ground |
 
 ## Quick start (Windows, this machine)
 
 ```powershell
-# 1. Python env (already created): .venv with Python 3.11, mujoco 4.1.0, torch 2.11+cu128, onnxruntime
+# 1. Python env (already created): .venv with Python 3.11, mujoco 4.1.0, onnxruntime
 # 2. Build the MJCF twin from Unitree's official model + joint map, and validate it
 .venv\Scripts\python.exe scripts\build_mjcf.py
 .venv\Scripts\python.exe scripts\validate_mjcf.py
 
-# 3. Train Level 0 (about 20 min on the RTX 5070 Ti; 512 envs, 1500 PPO iterations)
-.venv\Scripts\python.exe -u RobotControl\training\train_level0.py --iters 1500 --num-envs 512
+# 3. Accept a brain trained in PoPunkouterSoftware (prints a JSON verdict; exit 0 = accepted)
+pwsh -File scripts\accept_brain.ps1 -Brain ..\PoPunkouterSoftware\docs\unite\behaviour_runs\r1_walk_v3\policy.onnx -Seconds 5
 
-# 4. Verification gate (must print ALL CHECKS PASSED before anything goes to the robot)
-.venv\Scripts\python.exe RobotControl\training\validate_level0.py
+# 4. Watch it on the virtual R1 (headless MuJoCo, same loader as the robot)
+.venv\Scripts\python.exe -m RobotControl.execution.unite_play <brain>\policy.onnx
 
 # 5. Inspect / validate / pack the ONNX for deployment
 .venv\Scripts\python.exe -m robotcontrol.tools.onnx_inspect  RobotControl\models\r1_level0_upperbody\policy.onnx
@@ -57,21 +60,13 @@ robotcontrol.main_runner --target sim | real     (identical code; only the trans
 
 See `docs/sim_to_real_level0.md` for the robot procedure.
 
-## Training: UNITE head skills on the GPU
+## Brains come from PoPunkouterSoftware
 
-Head skills (Hold Centre, taught poses) are trained the UNITE way: the R1 stands free on the floor across the
-whole real-Earth envelope and holds its head on target (`docs/cross_compatibility.md`, "Head skills are trained
-full-body on the floor"). That trainer runs on MuJoCo Warp in a second environment, `.venv-train`:
-
-```powershell
-uv venv .venv-train --python 3.12
-uv pip install --python .venv-train\Scripts\python.exe mujoco==4.1.0 mujoco-warp==4.1.0 warp-lang==1.19.0 numpy `
-    torch==2.14.1+cu130 onnx onnxruntime pyyaml --extra-index-url https://download.pytorch.org/whl/cu130 `
-    --index-strategy unsafe-best-match
-uv pip install --python .venv-train\Scripts\python.exe --no-deps -e RobotControl
-# what the web app's Train button runs (hours on the RTX 5070 Ti):
-.venv\Scripts\python.exe -u -m robotcontrol.training.train_head_skill hold_centre
-```
+Head skills (Hold Centre, taught poses) and every other UNITE brain are trained and certified in
+`PoPunkouterSoftware`. A finished brain folder (`policy.onnx` + `policy.json`) installed under
+`RobotControl/models/head_skills/<skill>/` shows up on the Skills page; check any brain first with
+`scripts/accept_brain.ps1`. Legacy head skills already installed keep running unchanged; they are never migrated
+or retrained.
 
 ## ONNX policy contract
 
@@ -84,14 +79,14 @@ uv pip install --python .venv-train\Scripts\python.exe --no-deps -e RobotControl
 ## Repository layout
 
 ```
-RobotControl/           Python package `robotcontrol` (interfaces, execution, tools, training, configs)
+RobotControl/           Python package `robotcontrol` (interfaces, execution, behaviours, tools, configs)
 mjcf/                   MuJoCo models (r1_twin*, scene_*) + meshes, generated by scripts/build_mjcf.py
 scripts/                MJCF generator and validator, web twin asset builder, robot setup
 web/                    static showcase site + /diag (web/build.py), deployed to swa-porobottrain
 src/                    Blazor WASM control UI + .NET API; browser 3D twin assets in Client/wwwroot/twin (docs/web_twin.md)
 docs/                   setup and procedures
 external/               reference clones (unitree_mujoco, unitree_sdk2_python, unitree_rl_mjlab) - not committed
-logs/                   training logs, validation reports - not committed
+logs/                   acceptance evidence, validation and gap reports - not committed
 SCREENSHOTS/            local before/after reports for UI changes (<feature>_report.html), made by scripts/screenshots.ps1 (not committed)
 ```
 
@@ -102,7 +97,7 @@ shoots the local Release publish at 1366x768 and 390x844 (never the live site) a
 
 ## Sources
 
-Unitree R1 model: `unitreerobotics/unitree_mujoco` and `unitree_ros` (head joints, camera). Gains and training
+Unitree R1 model: `unitreerobotics/unitree_mujoco` and `unitree_ros` (head joints, camera). Gains and
 conventions: `unitreerobotics/unitree_rl_mjlab`. Real-robot interface: `unitreerobotics/unitree_sdk2_python`
 (`example/r1/low_level`).
 
@@ -112,23 +107,16 @@ The control UI shows a live three.js / WebGPU twin with limit, error and tempera
 slider-preview poses, reach clouds and browser-side policy parity on `/diag`. Build its assets with
 `scripts/build_web_twin.py --compress`; details and the library-by-library map are in `docs/web_twin.md`.
 
-## Voice, robustness explorer, walk sandbox
+## Voice
 
-Three features available in the Blazor control UI, served by the behaviour service
-(`python -m robotcontrol.behaviours.service`; API contract `docs/service_api.md`):
-
-- **Voice commands** (`docs/voice.md`): speak a request and the panel answers out loud. Voice only *suggests* a
-  selection; the gates are unchanged.
-- **Robustness explorer** (`docs/robustness.md`): `python -m robotcontrol.tools.robustness_sweep [--quick]` runs the
-  deployed Level 0 policy on 91 perturbed twins (mass, friction, gains, latency, noise, torque limit).
-- **Walk sandbox** (`docs/level2_walk.md`): drive the R1 around a course with WASD, a gamepad or your voice. It runs
-  the Level 2 velocity policy in headless MuJoCo. Simulation only: the robot
-  kit excludes it, and a policy loads only after `python -m robotcontrol.training.validate_level2 --promote` passed.
+**Voice commands** (`docs/voice.md`), served by the behaviour service (`python -m robotcontrol.behaviours.service`;
+API contract `docs/service_api.md`): speak a request and the panel answers out loud. Voice only *suggests* a
+selection; the gates are unchanged.
 
 ## Operator console
 
 The Blazor UI opens on a short "What do you want to do?" chooser (try a motion on the twin, check the real robot, run on
-the real robot, walk). Running on the robot shows its four gates as a progress bar; expert tools stay behind the
+the real robot). Running on the robot shows its four gates as a progress bar; expert tools stay behind the
 **Advanced** switch, and a header badge always says TWIN ONLY or REAL ROBOT CONNECTED.
 
 The behaviour service also provides 20 features modelled on the Unitree Explore app. The Blazor UI shows them on
@@ -139,7 +127,7 @@ The contract is in `docs/service_api.md` sections 4-7 and the code is in `RobotC
 | Area | Features |
 |---|---|
 | Monitoring (read-only) | Health summary, alarm and fault log (CSV export), battery estimate, motor temperature trends, head camera (twin view), versions and policy gates, IMU check |
-| Control (simulation only) | Modes (damp / hold / zero torque), named poses, record and replay (teach mode), timeline editor, local motion store (checksummed import/export), session limits that can only tighten, touch thumbsticks for the walk sandbox |
+| Control (simulation only) | Modes (damp / hold / zero torque), named poses, record and replay (teach mode), timeline editor, local motion store (checksummed import/export), session limits that can only tighten |
 | Setup | Joint zero-offset wizard (stored, never applied), network and connection profiles |
 | Help | `docs/*.md` per page, and a local chat assistant with memory that answers status questions and stays suggest-only |
 

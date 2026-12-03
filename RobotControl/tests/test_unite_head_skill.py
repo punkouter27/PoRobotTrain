@@ -57,19 +57,6 @@ def check_pack_matches_role_interface_reference():
         np.testing.assert_allclose(got, want, atol=1e-6)
 
 
-def check_env_projected_gravity_matches_runtime():
-    from robotcontrol.interfaces.base_interface import projected_gravity_from_quat
-
-    pytest.importorskip("mujoco")
-    from robotcontrol.training.head_skill_env import _projected_gravity
-
-    rng = np.random.default_rng(1)
-    qs = np.stack([_quat(rng) for _ in range(16)])
-    np.testing.assert_allclose(
-        _projected_gravity(qs), np.stack([projected_gravity_from_quat(q) for q in qs]), atol=1e-9
-    )
-
-
 def check_layout_round_trips_through_deploy_table():
     u = hs.UniteLayout.from_contract()
     v = hs.UniteLayout(u.table)  # what the robot reads from deploy.yaml / deploy.json
@@ -101,7 +88,6 @@ def test_unite_head_skill(checks):
     checks(
         check_layout_comes_from_the_contract,
         check_pack_matches_role_interface_reference,
-        check_env_projected_gravity_matches_runtime,
         check_layout_round_trips_through_deploy_table,
         check_a_v2_onehot_table_is_refused,
         check_only_command_free_skills_train_as_unite,

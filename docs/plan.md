@@ -2,15 +2,18 @@
 
 Source: [prd.md](prd.md) · 2026-11-30 · status: **awaiting owner approval, no code changed yet**
 
+> **2026-12-03 owner decision:** PoRobotTrain no longer trains or evaluates brains. All training and the certified
+> evaluation run in PoPunkouterSoftware (`docs/unite/tools/unite_train.py`, `unite_eval.py`); this app observes,
+> diagnoses and deploys the finished brains. Training stories below are fulfilled there, not in this app.
+
 Each slice is shippable on its own and ends with the repo's full verify (AGENTS.md part 3). UI slices also get a
 before/after report in `SCREENSHOTS/`. No slice starts a real-robot session; every hardware step is handed to the owner.
 
 ## Technical assumptions (existing stack, unchanged)
 
 - Operator app = Blazor WASM client + .NET API (`src/`), talking to the Python behaviour service (`RobotControl/behaviours/service.py`).
-- Training: `robotcontrol.training.train_head_skill` (`--stand` = stand behaviour, minutes, strict 131/28, not portable;
-  default = world behaviour, full-body floor, hours, portable only if every envelope corner passes).
-- Every new brain: 131 obs / 28 actions from `RobotControl/configs/contract.py`, plain MLP, `policy_guard` at export.
+- Training: none here (2026-12-03). Brains are trained and evaluated in PoPunkouterSoftware.
+- Every brain this app runs: 131 obs / 28 actions from `RobotControl/configs/contract.py`, plain MLP, `policy.json` sidecar.
   Creature contract: `PoPunkouterSoftware/docs/unite/creatures/unitree_r1_a5` (exists).
 - Legacy brains in `agents/registry.json` stay as they are.
 

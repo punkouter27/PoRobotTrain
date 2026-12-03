@@ -2,6 +2,10 @@
 
 Status: draft for owner review · 2026-11-30 · implementation-agnostic (no frameworks, storage or architecture here)
 
+> **2026-12-03 owner decision:** PoRobotTrain no longer trains or evaluates brains. All training and the certified
+> evaluation run in PoPunkouterSoftware (`docs/unite/tools/unite_train.py`, `unite_eval.py`); this app observes,
+> diagnoses and deploys the finished brains. Training stories below are fulfilled there, not in this app.
+
 ## 1. Executive summary and vision
 
 **Problem.** Owning a Unitree R1 does not tell you how to give it new behaviours, or whether it is healthy enough to

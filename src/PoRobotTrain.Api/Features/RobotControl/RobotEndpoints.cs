@@ -36,18 +36,9 @@ public static class RobotEndpoints
         group.MapPost("/stop", async (IRobotControlClient client, CancellationToken ct) =>
             await ExecuteCommandAsync(() => client.StopAsync(ct)));
 
-        // Voice intent (suggest-only), robustness explorer and the simulation-only walk sandbox (docs/service_api.md)
+        // Voice intent (suggest-only, docs/service_api.md)
         group.MapPost("/assistant/interpret", async (AssistantInterpretRequest req, IRobotControlClient client, CancellationToken ct) =>
             await ExecuteAsync(() => client.InterpretAsync(req, ct)));
-
-        group.MapGet("/robustness", async (IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteAsync(() => client.GetRobustnessAsync(ct)));
-
-        group.MapPost("/robustness/run", async (RobustnessRunRequest? req, IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteCommandAsync(() => client.RunRobustnessAsync(req ?? new RobustnessRunRequest(), ct)));
-
-        group.MapGet("/walk/state", async (IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteAsync(() => client.GetWalkStateAsync(ct)));
 
         // docs/prd.md E2, gate 3: the owner's verdict on a session. Checked with the page's validators, then forwarded;
         // the service checks the gate order again (a brain is verified only after its virtual and real-robot gates).
@@ -56,35 +47,6 @@ public static class RobotEndpoints
 
         group.MapPost("/skills/reject", (RejectSkillRequest req, IValidator<RejectSkillRequest> validator, IRobotControlClient client, CancellationToken ct) =>
             Refuse(validator, req) is { } bad ? Task.FromResult(bad) : ForwardJsonAsync("skills/reject", req, RobotJsonContext.Default.RejectSkillRequest, client, ct));
-
-        group.MapPost("/walk/start", async (WalkStartRequest? req, IValidator<WalkStartRequest> validator, IRobotControlClient client, CancellationToken ct) =>
-            Refuse(validator, req ?? new WalkStartRequest())
-            ?? await ExecuteCommandAsync(() => client.WalkStartAsync(req ?? new WalkStartRequest(), ct)));
-
-        group.MapPost("/walk/command", async (WalkCommandRequest req, IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteCommandAsync(() => client.WalkCommandAsync(req, ct)));
-
-        group.MapPost("/walk/reset", async (IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteCommandAsync(() => client.WalkResetAsync(ct)));
-
-        group.MapPost("/walk/stop", async (IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteCommandAsync(() => client.WalkStopAsync(ct)));
-
-        // simulation features (docs/sim_features.md): props, replay, action filter, scenario scripts. Checked here with
-        // the same validators the page uses, then forwarded; the service checks again.
-        group.MapPost("/walk/throw", async (WalkThrowRequest req, IValidator<WalkThrowRequest> validator, IRobotControlClient client, CancellationToken ct) =>
-            Refuse(validator, req) ?? await ExecuteCommandAsync(() => client.WalkThrowAsync(req, ct)));
-
-        group.MapPost("/walk/replay", async (WalkReplayRequest req, IValidator<WalkReplayRequest> validator, IRobotControlClient client, CancellationToken ct) =>
-            Refuse(validator, req) ?? await ExecuteCommandAsync(() => client.WalkReplayAsync(req, ct)));
-
-        group.MapPost("/walk/filter", async (WalkFilterRequest req, IValidator<WalkFilterRequest> validator, IRobotControlClient client, CancellationToken ct) =>
-            Refuse(validator, req) ?? await ExecuteCommandAsync(() => client.WalkFilterAsync(req, ct)));
-
-        group.MapPost("/walk/scenario", async (WalkScenarioRequest req, IRobotControlClient client, CancellationToken ct) =>
-            req.Stop != true && string.IsNullOrWhiteSpace(req.Id)
-                ? Results.BadRequest(new CommandResultDto(false, "Pick a scenario."))
-                : await ExecuteCommandAsync(() => client.WalkScenarioAsync(req, ct)));
 
         MapConsole(group);
 
@@ -110,7 +72,7 @@ public static class RobotEndpoints
             Microsoft.Extensions.Options.IOptions<RobotServiceOptions> opts,
             CancellationToken ct) =>
         {
-            var ch = Uri.EscapeDataString(string.IsNullOrWhiteSpace(channel) ? "walk" : channel);
+            var ch = Uri.EscapeDataString(string.IsNullOrWhiteSpace(channel) ? "status" : channel);
             var rate = Math.Clamp(hz ?? 20, 1, 30);
             var client = httpFactory.CreateClient();
             client.BaseAddress = new Uri(opts.Value.BaseUrl);
@@ -161,8 +123,11 @@ public static class RobotEndpoints
         "motions/record", "motions/{name}", "motions/{name}/export", "player", "calibration/offsets", "network",
         "preflight", "docs", "docs/{name}", "assistant/chat/history", "diagnostics",
         "skills", "skills/detail",
-        // simulation features (docs/sim_features.md): scenario list, logged runs, training montage, MCAP export
-        "scenarios", "runs", "runs/export.mcap", "skills/montage",
+        // robot diagnosis (docs/sim_features.md): logged runs, MCAP export
+        "runs", "runs/export.mcap",
+        // UNITE brains and robot bench work (docs/service_api.md section 9)
+        "unite/brains", "unite/accept", "unite/play", "unite/gate", "unite/runs", "bringup/reports", "supine",
+        "camera/status", "camera/real",
     ];
 
     internal static readonly string[] ConsolePosts =
@@ -171,9 +136,13 @@ public static class RobotEndpoints
         "motions/import", "motions/play", "motions/record/start", "motions/record/stop", "player/stop",
         "calibration/capture", "calibration/save", "network/test", "network/profiles", "network/profiles/delete",
         "network/active", "preflight", "preflight/reset", "assistant/chat", "assistant/chat/reset", "diagnostics/run",
-        "skills/train", "skills/activate", "skills/push", "skills/share",
-        // simulation features (docs/sim_features.md): policy duel, sim-to-real gap check, taught head poses
-        "skills/duel", "gap", "poses", "poses/delete",
+        "skills/activate", "skills/push", "skills/share",
+        // robot diagnosis and taught poses (docs/sim_features.md): sim-to-real gap check, taught head poses
+        "gap", "poses", "poses/delete",
+        // UNITE brains and robot bench work (docs/service_api.md section 9): real-robot actions are gated by the service
+        "unite/brains/dirs", "unite/accept", "unite/play/start", "unite/play/command", "unite/play/stop",
+        "unite/gate/push", "unite/stage/start", "unite/stage/fetch_log", "bringup/report", "supine/run", "supine/fit",
+        "supine/diff", "jog",
     ];
 
     private static void MapConsole(RouteGroupBuilder group)

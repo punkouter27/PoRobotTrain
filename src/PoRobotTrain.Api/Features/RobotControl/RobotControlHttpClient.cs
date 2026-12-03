@@ -53,40 +53,6 @@ public sealed class RobotControlHttpClient(HttpClient http) : IRobotControlClien
         return result ?? new AssistantInterpretResponse(false, "unknown", Note: $"HTTP {(int)resp.StatusCode}");
     }
 
-    public async Task<RobustnessReportDto> GetRobustnessAsync(CancellationToken ct = default) =>
-        await http.GetFromJsonAsync<RobustnessReportDto>("/robustness", ct) ?? new RobustnessReportDto(false);
-
-    public Task<CommandResultDto> RunRobustnessAsync(RobustnessRunRequest request, CancellationToken ct = default) =>
-        PostAsync("/robustness/run", request, ct);
-
-    public async Task<WalkStateDto> GetWalkStateAsync(CancellationToken ct = default) =>
-        await http.GetFromJsonAsync<WalkStateDto>("/walk/state", ct)
-        ?? throw new InvalidOperationException("Python behaviour service returned an empty walk state.");
-
-    public Task<CommandResultDto> WalkStartAsync(WalkStartRequest request, CancellationToken ct = default) =>
-        PostAsync("/walk/start", request, ct);
-
-    public Task<CommandResultDto> WalkCommandAsync(WalkCommandRequest request, CancellationToken ct = default) =>
-        PostAsync("/walk/command", request, ct);
-
-    public Task<CommandResultDto> WalkResetAsync(CancellationToken ct = default) =>
-        PostAsync("/walk/reset", new { }, ct);
-
-    public Task<CommandResultDto> WalkStopAsync(CancellationToken ct = default) =>
-        PostAsync("/walk/stop", new { }, ct);
-
-    public Task<CommandResultDto> WalkThrowAsync(WalkThrowRequest request, CancellationToken ct = default) =>
-        PostAsync("/walk/throw", request, ct);
-
-    public Task<CommandResultDto> WalkReplayAsync(WalkReplayRequest request, CancellationToken ct = default) =>
-        PostAsync("/walk/replay", request, ct);
-
-    public Task<CommandResultDto> WalkFilterAsync(WalkFilterRequest request, CancellationToken ct = default) =>
-        PostAsync("/walk/filter", request, ct);
-
-    public Task<CommandResultDto> WalkScenarioAsync(WalkScenarioRequest request, CancellationToken ct = default) =>
-        PostAsync("/walk/scenario", request, ct);
-
     public async Task<ForwardResult> ForwardAsync(HttpMethod method, string pathAndQuery, byte[]? body, CancellationToken ct = default)
     {
         using var req = new HttpRequestMessage(method, pathAndQuery);

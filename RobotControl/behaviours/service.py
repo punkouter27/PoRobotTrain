@@ -10,16 +10,10 @@ Endpoints (JSON):
                                powered run on the robot + live stream of its measured angles
   POST /stop                   interrupt whatever is running (robot: Ctrl-C -> head released, then exit)
   POST /assistant/interpret    plain words -> suggestion (voice), never starts anything
-  GET  /robustness             latest robustness sweep report (logs/robustness/latest.json)
-  POST /robustness/run         run the robustness sweep as job "robustness"
-  GET  /walk/state, POST /walk/start|command|reset|stop   Level 2 walk sandbox (simulation only)
-  POST /walk/throw|replay|filter|scenario, GET /scenarios   walk sandbox extras (docs/sim_features.md)
-  POST /skills/duel, GET /runs, POST /gap, GET /skills/montage?skill=   skill tools (simulation / log files only)
+  GET  /runs, POST /gap        sim-vs-real gap check over logged runs (log files only)
   GET  /poses, POST /poses, POST /poses/delete   taught head poses -> skills pose_<id> (+ the console's presets)
-  GET  /skills                 trained head skills: state (untrained|unvalidated|failed|ready), validation metrics
-  POST /skills/train {"behaviour": id | "all", "iters": n?}
-                               train + export + validate on this PC (job "train", "@progress k/n"); never the robot
-  GET  /skills/detail?id=<skill>&version=<n>   training curve (train_log.csv) + the full validation report
+  GET  /skills                 installed head-skill brains: state (untrained|unvalidated|failed|ready), validation
+  GET  /skills/detail?id=<skill>&version=<n>   the validation report + training record of one stored version
   POST /skills/activate {"behaviour", "version"}   make a stored version that passed the gate the active one
   POST /skills/verify {"behaviour", "version", "note"?}   gate 3: the owner marks a session stand-proven (docs/prd.md E2)
   POST /skills/reject {"behaviour", "version", "note"}    the owner rejects it at gate 3: back to "virtual passed"
@@ -29,6 +23,8 @@ Endpoints (JSON):
   store, calibration, network, pre-flight, docs, chat): behaviours/console.py
   Contract for the last four groups: docs/service_api.md
 params: {"behaviour": "neck_turn", "amplitude": deg, "freq": Hz, "duration": s}
+No training here: brains are trained and evaluated in PoPunkouterSoftware (docs/unite/tools/unite_train.py,
+unite_eval.py) and only installed, played, checked and copied to the robot by this app.
 A trained head skill (kind "trained") is refused everywhere until its validation passed for its exact ONNX file; its
 read-only /check first copies that file to the robot (behaviours/skill_push.py).
 
@@ -75,10 +71,10 @@ from .mirror import ROBOT, ROBOT_DIR, robot_stream
 from .move_joint import validate_move_request
 from .robot_view import StandRenderer
 from .stand_behaviours import BEHAVIOUR_SPECS
+from .unite_desk import UniteDesk
 from .voice_intent import interpret as interpret_intent
 
 CHECK_VALID_S = 300.0
-ROBUSTNESS_REPORT = PROJECT_ROOT / "logs/robustness/latest.json"
 # the UNITE brain store (RULES.md R44): read by path, never imported or copied (R26/R27)
 UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 UNITE_BRAINS_TOOL = UNITE_DIR / "tools" / "brains.py"
@@ -174,7 +170,11 @@ def trained_why_not(behaviour: str) -> Optional[str]:
     if behaviour not in head_skills.SKILLS:
         return None
     st = head_skills.skill_status(behaviour)
-    return None if st["state"] == "ready" else f"{head_skills.SKILLS[behaviour].label}: {st['reason']} - train it first"
+    return (
+        None
+        if st["state"] == "ready"
+        else f"{head_skills.SKILLS[behaviour].label}: {st['reason']} - no validated brain"
+    )
 
 
 # one training session (stored version) as the Library lists it
@@ -226,9 +226,7 @@ def skills_report() -> list:
                     for v in versions
                 ],  # fmt: skip
                 "robot": robot,
-                # UNITE: can Train make a UNITE brain for it, and is the brain that runs now a UNITE one
-                "trainable": not head_skills.unite_why_not(sid),
-                "train_why_not": head_skills.unite_why_not(sid),
+                # UNITE: is the brain that runs now a UNITE one
                 "interface": head_skills.brain_interface(st.get("dir")),
                 # docs/prd.md: stand (never leaves the stand) / world (may, once stand-proven) / legacy; + portable
                 **head_skills.brain_kind(st.get("dir")),
@@ -249,42 +247,19 @@ def unite_store_shas() -> set:
 
 
 def skill_detail(skill_id: str, version: Optional[int]) -> dict:
-    """Training curve and the full validation report of one version (default: the active one)."""
-    import csv as _csv
-
+    """The full validation report and training record of one version (default: the active one)."""
     if skill_id not in head_skills.SKILLS:
         return {"ok": False, "error": f"{skill_id!r} is not a trained skill", "_code": 404}
     v = version or skill_versions.active_version(skill_id)
     folder = skill_versions.versions_dir(skill_id) / f"v{v}" if v else None
     if not folder or not folder.is_dir():
         return {"ok": False, "error": "no such version", "_code": 404}
-    curve = {"iter": [], "track_err_deg": [], "reward": [], "time_s": []}
-    log = folder / "train_log.csv"
-    if log.exists():
-        # two trainers, two logs: the stand trainer (iter, time_s, reward_mean, track_err_deg, ...) and the UNITE
-        # floor trainer (iter, wall_s, mean_return, ...; no head error in degrees, so that curve stays empty)
-        with open(log, encoding="utf-8") as f:
-            for row in _csv.DictReader(f):
-                try:
-                    it = int(row["iter"])
-                    reward = float(row.get("reward_mean") or row.get("mean_return") or "nan")
-                    t = float(row.get("time_s") or row.get("wall_s") or "nan")
-                    err = row.get("track_err_deg")
-                except (KeyError, TypeError, ValueError):
-                    continue  # a malformed row never takes the whole detail view down
-                curve["iter"].append(it)
-                curve["reward"].append(reward if math.isfinite(reward) else 0.0)
-                curve["time_s"].append(t if math.isfinite(t) else 0.0)
-                if err not in (None, ""):
-                    curve["track_err_deg"].append(float(err))
-        if len(curve["track_err_deg"]) != len(curve["iter"]):
-            curve["track_err_deg"] = []
     try:
         validation = json.loads((folder / "validation.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         validation = {}
     meta = load_yaml(folder / "deploy.yaml").get("metadata") or {}
-    return {"ok": True, "skill": skill_id, "version": v, "curve": curve, "validation": validation, "training": meta}
+    return {"ok": True, "skill": skill_id, "version": v, "validation": validation, "training": meta}
 
 
 def runner_args(p: dict) -> list:
@@ -303,9 +278,8 @@ class Service:
     def __init__(self):
         self.lock = threading.Lock()
         self.lines = collections.deque(maxlen=200)
-        self.job: Optional[str] = None  # "preview" | "check" | "run" | "monitor" | "snapshot" | "robustness" | "walk"
+        self.job: Optional[str] = None  # "preview" | "check" | "run" | "monitor" | "snapshot" | "push" | "share" | ...
         self.progress: Optional[dict] = None  # {"job", "done", "total"} from a job's "@progress k/n" lines
-        self.walk = None  # WalkSandbox, created on first use (loads MuJoCo + the Level 2 policy)
         self.proc: Optional[subprocess.Popen] = None
         self.previewed: Optional[dict] = None
         self.checked: Optional[dict] = None
@@ -327,6 +301,7 @@ class Service:
         self.calibration = SimCalibration.load(jm=self.jm)
         self.stand_renderer = StandRenderer(self.jm)
         self.console = Console(self)
+        self.desk = UniteDesk(self)  # UNITE library, twin player, bring-up, lying-flat tests, jog, camera
         self._skills: Optional[dict] = None
         self._skills_at = 0.0
         self._skills_lock = threading.Lock()  # one refresh at a time; parallel polls reuse it
@@ -464,11 +439,8 @@ class Service:
 
     def _pump(self, job: str, proc: subprocess.Popen, p: dict) -> None:
         reason = ""
-        who = (
-            "practice"
-            if p.get("_practice")
-            else ("virtual" if job in ("preview", "move_virtual") else "pc" if job == "train" else "real")
-        )
+        sim_jobs = ("preview", "move_virtual", "stage_sim", "supine_sim")
+        who = "practice" if p.get("_practice") else ("virtual" if job in sim_jobs else "real")
         stand_run = job == "run" and who == "real" and p.get("behaviour") in head_skills.SKILLS
         samples: list = []  # (target_deg, measured_deg) of the primary joint: evidence for the physical gate
         for line in proc.stdout:
@@ -479,15 +451,6 @@ class Service:
             if pm:
                 prev = self.progress if isinstance(self.progress, dict) else {}
                 self.progress = {**prev, "job": job, "done": int(pm.group(1)), "total": int(pm.group(2))}
-                continue
-            if line.startswith("@train_stats "):
-                try:
-                    stats = json.loads(line[13:].strip())
-                    if isinstance(stats, dict):
-                        prev = self.progress if isinstance(self.progress, dict) else {"job": job, "done": 0, "total": 0}
-                        self.progress = {**prev, **stats, "job": job}
-                except ValueError:
-                    pass
                 continue
             if "post-quantum" in line or "store now" in line or "pq.html" in line or not line.strip():
                 continue
@@ -856,66 +819,15 @@ class Service:
         threading.Thread(target=self._consume_stream, args=("snapshot", True, 1), daemon=True).start()
         return {"ok": True}
 
-    # ------------------------------------------------------------------ voice + robustness (docs/service_api.md)
+    # ------------------------------------------------------------------ voice (docs/service_api.md)
     def interpret(self, body: dict) -> dict:
         return interpret_intent(
-            str(body.get("text", "")),
-            arm_unlocked=bool(body.get("arm_unlocked", False)),
-            walk_active=bool(body.get("walk_active", False)),
-            jm=self.jm,
+            str(body.get("text", "")), arm_unlocked=bool(body.get("arm_unlocked", False)), jm=self.jm
         )
 
-    def robustness_report(self) -> dict:
-        try:
-            rep = json.loads(ROBUSTNESS_REPORT.read_text(encoding="utf-8"))
-            rep["available"] = True
-            return rep
-        except FileNotFoundError:
-            return {"available": False}
-        except (OSError, json.JSONDecodeError) as e:
-            return {"available": False, "error": f"unreadable report: {e}"}
-
-    def robustness_run(self, quick: bool) -> dict:
-        with self.lock:
-            if self.job:
-                return {"ok": False, "error": f"{self.job} is running", "_code": 409}
-            cmd = [sys.executable, "-u", "-m", "robotcontrol.tools.robustness_sweep"] + (["--quick"] if quick else [])
-            self.progress = {"job": "robustness", "done": 0, "total": 0}
-            self._start("robustness", cmd, {"amplitude": 0.0})
-        return {"ok": True}
-
-    # ------------------------------------------------------------------ trained head skills (this PC only)
+    # ------------------------------------------------------------------ installed head-skill brains (this PC only)
     def skills(self) -> dict:
         return {"ok": True, "skills": skills_report()}
-
-    def train_skill(self, body: dict) -> dict:
-        sid = str(body.get("behaviour") or body.get("skill") or "")
-        if sid != "all" and sid not in head_skills.SKILLS:
-            return {"ok": False, "error": f"{sid!r} is not a trainable skill", "_code": 400}
-        why = head_skills.unite_why_not(sid) if sid != "all" else ""
-        if why:  # this app trains UNITE brains only (RULES.md R6-R11)
-            return {"ok": False, "error": why, "_code": 400}
-        cmd = [sys.executable, "-u", "-m", "robotcontrol.training.train_head_skill", sid]
-        iters = body.get("iters")
-        if iters is not None:
-            n = int(iters)
-            if not 1 <= n <= 3000:
-                return {"ok": False, "error": "iters must be in [1, 3000]", "_code": 400}
-            cmd += ["--iters", str(n)]
-        ce = body.get("checkpoint_every")
-        if ce is not None:
-            n = int(ce)
-            if not 0 <= n <= 3000:
-                return {"ok": False, "error": "checkpoint_every must be in [0, 3000]", "_code": 400}
-            if n:
-                cmd += ["--checkpoint-every", str(n)]
-        with self.lock:
-            if self.job:
-                return {"ok": False, "error": f"{self.job} is running", "_code": 409}
-            self.progress = {"job": "train", "done": 0, "total": 0}
-            self._start("train", cmd, {"amplitude": 0.0, "behaviour": sid})
-            self._skills_at = 0.0
-        return {"ok": True}
 
     def _record_stand_run(self, skill_id: str, samples: list, ok: bool, reason: str) -> None:
         """Gate 2 (docs/prd.md E2): judge a powered stand run against the exact file the robot ran (its copy record)."""
@@ -1043,7 +955,7 @@ class Service:
             return {
                 "ok": False,
                 "error": f"{head_skills.SKILLS[sid].label}'s active brain is legacy, not UNITE: only UNITE brains go to "
-                "the shared store. Train it again to make a UNITE brain.",
+                "the shared store.",
                 "_code": 400,
             }
         bk = head_skills.brain_kind(folder)
@@ -1055,7 +967,7 @@ class Service:
                    if bk["kind"] == "stand"
                    else "world behaviour that is not portable yet (it has not passed every real-world condition "
                    "check), so other UNITE apps cannot use it.")
-                + " Train a world behaviour that earns 'portable' to share it.",
+                + " Only a world behaviour that earned 'portable' (in PoPunkouterSoftware) can be shared.",
                 "_code": 400,
             }  # fmt: skip
         if not UNITE_BRAINS_TOOL.is_file():
@@ -1075,101 +987,7 @@ class Service:
             self._skills_at = 0.0
         return {"ok": True}
 
-    # ------------------------------------------------------------------ Level 2 walk sandbox (simulation only)
-    def _walk(self):
-        if self.walk is None:
-            from ..walk.sandbox import WalkSandbox
-
-            self.walk = WalkSandbox(log=self.log)
-        return self.walk
-
-    def walk_state(self) -> dict:
-        return self._walk().state()
-
-    def walk_stop(self) -> dict:
-        res = self._walk().stop()
-        with self.lock:
-            if self.job == "walk":
-                self.job = None
-                self.last_result = "walk stopped"
-        return res
-
-    def walk_post(self, action: str, body: dict) -> dict:
-        w = self._walk()
-        if action == "start":
-            with self.lock:
-                if self.job and self.job != "walk":
-                    return {"ok": False, "error": f"{self.job} is running", "_code": 409}
-                self.job = "walk"  # reserve the job slot while the scene loads
-            try:
-                seed, difficulty = int(body.get("seed", 0)), float(body.get("difficulty", 0.5))
-            except (TypeError, ValueError):
-                seed, difficulty = None, None
-            if seed is None:
-                res = {"ok": False, "error": "seed must be an integer and difficulty a number"}
-            else:
-                res = w.start(str(body.get("course", "loop")), str(body.get("mode", "policy")), seed, difficulty)
-            return self._walk_started(res)
-        if action == "scenario":
-            if body.get("stop"):
-                return w.stop_scenario()
-            from ..sim_features import scenarios
-
-            try:
-                sc = scenarios.load(str(body.get("id", "")))
-            except ValueError as e:
-                return {"ok": False, "error": str(e), "_code": 404}
-            if sc["target"] != "walk":
-                return {"ok": False, "error": f"scenario {sc['id']!r} is a {sc['target']} scenario", "_code": 400}
-            with self.lock:
-                if self.job and self.job != "walk":
-                    return {"ok": False, "error": f"{self.job} is running", "_code": 409}
-                self.job = "walk"
-            return self._walk_started(w.run_scenario(sc))
-        if action == "throw":
-            try:
-                speed, from_deg = float(body.get("speed", 4.0)), float(body.get("from_deg", 0.0))
-            except (TypeError, ValueError):
-                return {"ok": False, "error": "speed and from_deg must be numbers"}
-            return w.throw(str(body.get("kind", "ball")), speed, from_deg)
-        if action == "replay":
-            return w.replay_post(body)
-        if action == "filter":
-            return w.set_filter(body.get("alpha"), body.get("apply"))
-        if action == "command":
-            vx, vy, wz = self.console.limits.scale_walk(
-                float(body.get("vx", 0.0)), float(body.get("vy", 0.0)), float(body.get("wz", 0.0))
-            )
-            return w.command(vx, vy, wz)
-        if action == "reset":
-            return w.reset()
-        if action == "stop":
-            return self.walk_stop()
-        return {"ok": False, "error": f"unknown walk action {action!r}", "_code": 404}
-
-    def _walk_started(self, res: dict) -> dict:
-        if not res.get("ok"):
-            with self.lock:
-                if self.job == "walk" and not (self.walk and self.walk.running):
-                    self.job = None
-        else:
-            self.last_result = ""
-        return res
-
-    # ------------------------------------------------------------------ skill tools + taught poses (simulation only)
-    def skill_duel(self, body: dict) -> dict:
-        from ..tools.skill_duel import duel
-
-        sid = str(body.get("skill") or "")
-        if sid not in head_skills.SKILLS:
-            return {"ok": False, "error": f"{sid!r} is not a trained skill", "_code": 400}
-        try:
-            a = None if body.get("a") is None else int(body["a"])
-            b = None if body.get("b") is None else int(body["b"])
-            return {"ok": True, "result": duel(sid, a, b, str(body.get("scenario") or "lab_stress"))}
-        except (TypeError, ValueError) as e:
-            return {"ok": False, "error": str(e), "_code": 400}
-
+    # ------------------------------------------------------------------ gap check + taught poses (simulation only)
     def runs(self) -> dict:
         from ..tools.gap_check import list_runs
 
@@ -1182,17 +1000,6 @@ class Service:
             return gap(str(body.get("a") or ""), str(body.get("b") or ""), float(body.get("tol_deg", 5.0)))
         except (TypeError, ValueError) as e:
             return {"ok": False, "error": str(e), "_code": 400}
-
-    def montage(self, skill_id: str) -> dict:
-        from ..tools.training_montage import montage_status
-
-        res = montage_status(skill_id)
-        if not res.get("ok"):
-            res.setdefault("reason", res.get("error"))
-            # nothing to show yet is an empty state, not a bad request: reply 200 so the browser logs no error
-            if str(res.get("error", "")).startswith(("no checkpoints", "montage not built")):
-                res["_code"] = 200
-        return res
 
     def poses_get(self) -> dict:
         """The console's preset poses (unchanged) followed by the taught poses; a taught entry carries both shapes
@@ -1213,7 +1020,7 @@ class Service:
         except ValueError as e:
             return {"ok": False, "error": str(e), "_code": 400}
         self._skills_at = 0.0
-        self.log(f"taught pose {pose['name']!r} saved as skill {pose['skill']} (train it to use it)")
+        self.log(f"taught pose {pose['name']!r} saved as skill {pose['skill']} (it needs an installed brain to run)")
         return {"ok": True, "pose": pose}
 
     def poses_delete(self, body: dict) -> dict:
@@ -1241,9 +1048,6 @@ class Service:
     def stop(self) -> dict:
         with self.lock:
             job, proc = self.job, self.proc
-        if job == "walk" and self.walk is not None:
-            self.log("STOP requested (walk)")
-            return self.walk_stop()
         if job in ("motion", "pose", "mode"):
             self.log(f"STOP requested ({job})")
             self.console.player.stop()
@@ -1260,7 +1064,7 @@ class Service:
         if not proc:
             return {"ok": True, "note": "nothing running"}
         self.log(f"STOP requested ({job})")
-        if job in ("run", "move_real") and not getattr(self, "_job_is_practice", False):
+        if job in ("run", "move_real", "stage_real", "supine_real") and not getattr(self, "_job_is_practice", False):
             try:  # Ctrl-C through the remote pty -> runner releases the head
                 proc.stdin.write("\x03")
                 proc.stdin.flush()
@@ -1272,7 +1076,7 @@ class Service:
             try:
                 r = subprocess.run(
                     ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ROBOT,
-                     "pkill -INT -f robotcontrol.behaviours."],
+                     "pkill -INT -f 'robotcontrol[.](behaviours[.]|unite_runner|tools[.]supine_tests)'"],
                     timeout=15,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,

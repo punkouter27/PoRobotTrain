@@ -3,8 +3,8 @@ an ordinary trained head skill ``pose_<id>`` (hold that head angle; head pitch +
 
 Store: ``RobotControl/configs/taught_poses.json`` = ``{"poses": [{"id", "name", "yaw_deg", "pitch_deg"}]}``.
 ``head_skills`` adds one ``HeadSkill`` per pose at import (command [0, 0, 0] like Hold Centre, reference = the fixed
-pose), so ``/skills``, ``/skills/train``, the training env, the validation gate, and the runner treat
-it like every other skill: it runs only after its own validation passed for its exact ONNX file.
+pose), so ``/skills``, the validation gate and the runner treat it like every other skill: it runs only after a
+brain for it (trained in PoPunkouterSoftware, not here) passed its own validation for its exact ONNX file.
 """
 
 from __future__ import annotations

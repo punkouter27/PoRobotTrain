@@ -5,7 +5,6 @@ import math
 import tempfile
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from robotcontrol.behaviours.backends import SimBackend
@@ -21,7 +20,6 @@ from robotcontrol.tools.calibrate_sim import (
     simulate_behaviour_trajectory,
 )
 from robotcontrol.tools.sim_real_diff import compare
-from robotcontrol.training.level0_env import Level0Config, Level0StandEnv
 
 pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
@@ -153,32 +151,15 @@ def check_resolve_sweep_prefers_the_log_and_reports_overrides(tmp_path):
     assert amp == 20.0 and overrides and "amplitude" in overrides[0]
 
 
-def check_level0_env_randomizes_calibrated_friction_and_damping():
-    env = Level0StandEnv(Level0Config(num_envs=4, nthread=1, episode_length_s=0.4))
-    try:
-        d0 = env.models[0].dof_damping[env.hinge_dofs].copy()
-        d1 = env.models[1].dof_damping[env.hinge_dofs].copy()
-        assert not np.allclose(d0, d1)
-        env.set_eval(True)
-        env.reset(np.array([0, 1]))
-        assert np.allclose(
-            env.models[0].dof_damping[env.hinge_dofs],
-            env.models[1].dof_damping[env.hinge_dofs],
-        )
-    finally:
-        env.close()
-
-
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
 def test_sim_calibration_model(checks):
-    """Calibration file, realistic sim backend and calibrated randomisation."""
+    """Calibration file and the realistic sim backend."""
     checks(
         check_sim_calibration_loads_and_differentiates_joint_classes,
         check_sim_backend_applies_delay_noise_bemf_and_compliant_stand,
         check_mujoco_interface_realistic_mode_preserves_contract,
-        check_level0_env_randomizes_calibrated_friction_and_damping,
     )
 
 

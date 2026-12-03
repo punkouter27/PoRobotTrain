@@ -17,8 +17,7 @@ Both matchers return the same suggestion fields and reply templates (`docs/servi
 - A request about one joint ("move the right elbow 40 degrees") points at that joint's slider. It is never turned
   into a multi-joint behaviour, and legs and waist answer "locked on the stand".
 - Arm behaviours stay blocked until "Unlock arm motions" is ticked.
-- The only thing voice drives directly is the **walk sandbox** (simulation only): "walk forward", "turn left",
-  "step right", "faster", "slower", "stop".
+- Voice drives nothing directly; it only selects.
 - Voice is not an emergency stop. The remote (L2+B for 5 s) is.
 
 ## Examples
@@ -30,6 +29,5 @@ Both matchers return the same suggestion fields and reply templates (`docs/servi
 | "wave hello" | Hand Wave (needs arm motions unlocked) |
 | "move the right elbow 40 degrees" | use the Right elbow slider (40°) |
 | "bend the left knee" | Left knee is locked on the stand |
-| in the walk sandbox: "walk forward" / "turn left" / "stop" | sets the sandbox velocity command |
 
 Tests: `RobotControl/tests/test_voice_intent.py`.

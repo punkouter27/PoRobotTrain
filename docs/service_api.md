@@ -1,4 +1,7 @@
-# Behaviour service API: voice, robustness, walk sandbox, operator console
+# Behaviour service API: voice, operator console, installed brains
+
+No training or brain evaluation here (owner decision 2026-12-03): brains are trained and certified in
+PoPunkouterSoftware. The service plays installed brains, diagnoses the robot and moves parts on the stand.
 
 `python -m robotcontrol.behaviours.service` (127.0.0.1:8765) is the backend of the **Blazor control UI** (`src/`),
 through the .NET API proxy at `/api/robot/...`. The web app implements every endpoint below.
@@ -11,13 +14,9 @@ All bodies are JSON. Errors come back as `{"ok": false, "error": "..."}` (HTTP 4
 | Feature | Service | .NET API (Blazor) |
 |---|---|---|
 | Voice intent | `POST /assistant/interpret` | `POST /api/robot/assistant/interpret` |
-| Robustness report | `GET /robustness` | `GET /api/robot/robustness` |
-| Robustness run | `POST /robustness/run` | `POST /api/robot/robustness/run` |
-| Walk state | `GET /walk/state` | `GET /api/robot/walk/state` |
-| Walk start / stop / reset | `POST /walk/start`, `/walk/stop`, `/walk/reset` | `POST /api/robot/walk/start` ... |
-| Walk command | `POST /walk/command` | `POST /api/robot/walk/command` |
-| Trained skills | `GET /skills` | `GET /api/robot/skills` |
-| Train a skill | `POST /skills/train` | `POST /api/robot/skills/train` |
+| Installed skills (brains) | `GET /skills` | `GET /api/robot/skills` |
+| Sim-vs-real gap check | `GET /runs`, `POST /gap` | `GET /api/robot/runs`, `POST /api/robot/gap` |
+| UNITE brains, R1 bench (section 9) | `/unite/...`, `/bringup/...`, `/supine/...`, `/jog`, `/camera/...` | the same paths under `/api/robot/` |
 
 ---
 
@@ -31,24 +30,22 @@ Speech to text and text to speech run in the client:
 
 The recognised text is interpreted into a **suggestion**. Voice never starts, checks or runs a robot behaviour;
 the client fills in the selection exactly as a click would, and Steps 1 + 2 + the confirm dialog still gate any run.
-The one exception is the walk sandbox (simulation only): a walk intent sets the sandbox velocity command directly.
 
 ### `POST /assistant/interpret`
 
-Request: `{"text": "nod the head twenty degrees", "arm_unlocked": false, "walk_active": false}`
+Request: `{"text": "nod the head twenty degrees", "arm_unlocked": false}`
 
 Response (always HTTP 200):
 
 ```json
 {
   "ok": true,
-  "kind": "behaviour",            // "behaviour" | "joint" | "walk" | "unknown"
+  "kind": "behaviour",            // "behaviour" | "joint" | "unknown"
   "id": "neck_nod",               // behaviour id (kind=behaviour)
   "label": "Neck Nod",
   "amplitude": 20.0,              // snapped to 10/20/30 and the behaviour's max, or null
   "joint": null,                  // joint name (kind=joint)
   "deg": null,                    // clamped slider target (kind=joint), or null
-  "walk": null,                   // kind=walk: {"vx": 0.5, "vy": 0.0, "wz": 0.0} or {"stop": true}
   "blocked": false,               // arm behaviour while arm motions are locked
   "score": 0.82,
   "note": "Neck Nod at 20°. Still needs Step 1 (virtual) and Step 2 (check) before any run.",
@@ -58,7 +55,7 @@ Response (always HTTP 200):
 
 `note` is what the panel shows. `say` is what the client speaks: short and spoken-friendly, no symbols.
 The service matcher (`robotcontrol/behaviours/voice_intent.py`) is lexical and deterministic. The Blazor UI keeps
-its MiniLM matcher (`assistant.js`) and fills in the same fields, including `say` and `walk`, with the same templates.
+its MiniLM matcher (`assistant.js`) and fills in the same fields, including `say`, with the same templates.
 
 Spoken reply templates:
 
@@ -67,149 +64,8 @@ Spoken reply templates:
 | behaviour | `"{label}, {amplitude in words} degrees, selected. Run it on the virtual robot first."` (no amplitude: drop that part) |
 | behaviour, blocked | `"{label} needs arm motions unlocked first."` |
 | joint | `"Use the {label} slider."` / stand-locked: `"{label} is locked on the stand."` |
-| walk | `"Walking forward."`, `"Turning left."`, `"Stopping."` and so on |
 | unknown | `"Sorry, I did not catch a safe motion. Try: turn the head twenty degrees."` |
 
-Walk phrases (only when `walk_active`): forward / back(ward) / left / right (sidestep) / turn left / turn right /
-faster / slower / stop. Velocity steps: vx ±0.5 m/s (faster: 1.0), vy ±0.3 m/s, wz ±0.6 rad/s.
-
----
-
-## 2. Robustness explorer (idea #19)
-
-`python -m robotcontrol.tools.robustness_sweep [--quick]` runs the deployed Level 0 `policy.onnx` (onnxruntime,
-batched) on many perturbed copies of the headless MuJoCo stand twin at once. Every copy runs the validation sweep
-command (head yaw ±30° @ 0.25 Hz, shoulder pitch sweep @ 0.15 Hz), and the sweep records tracking error,
-acceleration and safety trips. Output goes to `logs/robustness/`: `latest.json` (schema below), `report.md` and
-`heatmap.png`.
-
-### `GET /robustness`
-
-`{"available": false}` when no sweep has run yet, else the content of `logs/robustness/latest.json`:
-
-```json
-{
-  "available": true,
-  "created_at": "2026-11-21T10:00:00Z",
-  "policy": "RobotControl/models/r1_level0_upperbody/policy.onnx",
-  "policy_sha256": "…",
-  "quick": false,
-  "duration_s": 54.2,
-  "rollout_s": 8.0,
-  "thresholds": {"mean_err_deg": 3.0, "max_acc": 80.0, "warn_mean_err_deg": 2.0, "warn_acc": 60.0},
-  "num_cases": 91,
-  "nominal": {"mean_err_deg": 0.9, "max_err_deg": 3.1, "max_acc": 22.0, "acc_joint": "head_yaw_joint",
-              "jitter": 0.01, "trips": 0, "finite": true, "verdict": "pass"},
-  "sensitivity": [
-    {"id": "mass", "label": "Body mass", "unit": "×", "nominal": 1.0,
-     "levels": [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
-     "cells": [{"mean_err_deg": 1.1, "max_err_deg": 3.0, "max_acc": 25.0, "trips": 0, "verdict": "pass"}, "…"]}
-  ],
-  "interaction": {
-    "x": {"id": "gain", "label": "Motor gains kp/kd", "unit": "×", "levels": [0.6, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5]},
-    "y": {"id": "latency_ms", "label": "Action latency", "unit": "ms", "levels": [0, 10, 20, 30, 40, 60, 80]},
-    "cells": [["…one cell per x level…"], "…one row per y level…"]
-  },
-  "summary": {"pass": 80, "warn": 7, "fail": 4, "worst": "latency_ms=80 ms, gain=0.6×: mean error 6.2°"}
-}
-```
-
-Sensitivity factors (one at a time, everything else nominal), in this order: `mass` (×), `friction` (joint
-frictionloss + damping ×), `gain` (kp/kd ×), `latency_ms`, `noise` (sensor noise × the training noise),
-`torque` (actuator torque limit ×). Quick mode runs 5 levels per factor and a 5×5 interaction grid.
-
-Every cell has the fields shown for `nominal`: `acc_joint` is the joint with the largest acceleration and `jitter` is the mean |Δaction| per step (informational; the Level 0 gate allows 0.05). A non-finite cell has `finite: false` and null metrics.
-
-Cell verdict: `fail` if mean error > 3° or max acceleration > 80 rad/s² or trips > 0 or non-finite state;
-`warn` if mean error > 2° or max acceleration > 60 rad/s²; else `pass`. Status colours (good / warning / critical)
-always come with the verdict word or icon.
-
-### `POST /robustness/run`
-
-Body `{"quick": true}`. Starts the sweep as service job `robustness`; refused (409) while another job runs.
-While it runs, `/status` shows `job: "robustness"` and `"progress": {"job": "robustness", "done": k, "total": n}`
-(null when idle; parsed from the tool's `@progress k/n` lines, which are kept out of `lines`). When it finishes,
-`GET /robustness` returns the new report. A full sweep (91 twins) takes about 15 s, a quick one (56) about 8 s.
-
----
-
-## 3. Level 2 walk sandbox (idea #20), simulation only
-
-The service runs a headless MuJoCo ground scene (`mjcf/scene_ground.xml` plus the course boxes from
-`robotcontrol/walk/course.py`, added at load; calibrated joint dynamics; 5 ms physics, 50 Hz policy) with the Level 2 velocity policy from `RobotControl/models/r1_level2_velocity/`. That folder holds a
-policy only after `RobotControl/training/validate_level2.py` passed. Walking never targets the real robot: the
-sandbox has no real backend, and the robot kit does not ship Level 2.
-
-Policy contract (Unitree mjlab `r1_velocity`): obs 83 = `base_ang_vel(3)`, `projected_gravity(3)`,
-`velocity_commands(3)`, `gait_phase(2)`, `joint_pos_rel(24)`, `joint_vel_rel(24)`, `last_action(24)`.
-Actions are 24, in joint-map `policy_index` 0–23 order (legs, waist, arms; the head is held at default).
-Exact term definitions and scales come from the policy's `deploy.yaml`.
-
-The Blazor twin polls `/walk/state` and draws the robot from it; it never simulates the robot.
-
-### `GET /walk/state`
-
-```json
-{
-  "ok": true,
-  "policy_available": true,
-  "policy_reason": null,          // e.g. "no validated Level 2 policy in RobotControl/models/r1_level2_velocity"
-  "running": true,
-  "mode": "policy",               // "policy" | "hold" | "free_hold"
-  "course": "loop",               // "flat" | "loop" | "procedural"
-  "courses": ["flat", "loop", "procedural"], "modes": ["policy", "hold", "free_hold"],
-  "seed": null, "difficulty": null,   // procedural only
-  "t": 12.34,                     // sim time, s
-  "cmd": [0.5, 0.0, 0.0],         // applied velocity command vx, vy (m/s), wz (rad/s), after clamping
-  "cmd_limits": {"vx": [-0.5, 1.0], "vy": [-0.5, 0.5], "wz": [-0.5, 0.5]},   // from the policy's deploy.yaml
-  "base": {"pos": [1.2, 0.1, 0.78], "quat": [1, 0, 0, 0], "lin_vel": [0.48, 0.0, 0.0], "yaw": 0.02},
-  "q": [/* 26 joint angles, rad, joint-map order (head included) */],
-  "joint_names": ["left_hip_pitch_joint", "…26 names…"],
-  "fallen": false,
-  "falls": 0,
-  "checkpoint": {"index": 2, "total": 6, "next": [4.0, 2.0, 0.0]},
-  "lap": {"current_s": 8.1, "last_s": 31.2, "best_s": 29.7, "laps": 2},
-  "geometry": {                   // static per course; clients build the course from this
-    "checkpoints": [[3.0, 0.0, 0.0], "…"],
-    "checkpoint_radius": 0.5,
-    "boxes": [{"name": "ramp", "pos": [6, 0, 0.05], "size": [1.0, 0.6, 0.05], "quat": [0.999, 0, 0.035, 0], "rgba": [0.4, 0.45, 0.55, 1]}]
-  },
-  // simulation-only extras, docs/sim_features.md (null before Start):
-  "physics": {"com", "com_vel", "capture_point", "support", "cp_margin_m", "contacts"},
-  "motors": {"names", "speed", "torque", "torque_frac"}, "thermal": {"temp_c", "hottest", "hottest_c", "warn", "limit"},
-  "battery": {"soc_pct", "power_w", "minutes_left"}, "action_filter": {"alpha", "apply", "raw", "filtered", "jitter"},
-  "props": [], "fall_analysis": null, "falls_log": [],
-  "replay": {"active": false, "speed": 0.25, "t": 0.0, "duration_s": 3.0, "auto_on_fall": false},
-  "scenario": null
-}
-```
-
-The extras are specified field by field in `docs/sim_features.md` (walk sandbox section). While a replay is active,
-`t`, `base`, `q`, `props` and `physics` are the replayed frame, and `replay.t` is the position inside the replay
-window (0..`duration_s`, sim seconds).
-
-Before Start (`running: false`) the state still carries `policy_available`, `policy_reason`, `courses`, `course`,
-`geometry` and `mode: null`, so clients can draw the course; the live fields appear once it runs.
-
-MuJoCo world frame, metres, z up, quaternions `(w, x, y, z)`, box `size` = half extents (MuJoCo convention).
-
-### Commands
-
-| endpoint | body | effect |
-|---|---|---|
-| `POST /walk/start` | `{"course": "loop", "mode": "policy"}` | load the policy and scene, reset at the start, start stepping in real time; 409 if another job runs, 400 + `policy_reason` if no validated policy. `"mode": "hold"` always works: no policy, every joint is PD-held at its default pose and the pelvis hangs in a soft *virtual harness* (a weld, because the R1 cannot balance passively and would tip over in about 1 s). It tests the scene and rendering; velocity commands are ignored and `cmd_limits` are all `[0, 0]`. `/walk/state` then reports `"mode": "hold"`, and clients must label it "Hold pose: no walking policy (held by a virtual harness)" |
-| `POST /walk/command` | `{"vx": 0.5, "vy": 0, "wz": 0}` | set the velocity command (clamped to `cmd_limits`). **Watchdog:** with no command for 0.5 s the command decays to zero, so a lost client stops the robot |
-| `POST /walk/reset` | `{}` | back to the start pose, lap timer reset |
-| `POST /walk/stop` | `{}` | stop stepping |
-| `POST /walk/start` (extras) | `{"course": "procedural", "mode": "free_hold", "seed": 0, "difficulty": 0.5}` | `free_hold` = the PD hold WITHOUT the harness: the robot tips over in about a second (physics overlay, fall analysis, replay without a walking policy). `seed` / `difficulty` (0..1) only matter for `procedural` |
-| `POST /walk/throw` | `{"kind": "ball\|box", "speed": 4.0, "from_deg": 0.0}` | a prop 2 m from the pelvis at pelvis height, flying at it (speed 1..8 m/s; from_deg 0 = in front, 90 = robot's left). Ball r 0.10 m 0.45 kg, box 0.25 m 2 kg; at most 4 (oldest recycled). Not running -> ok false |
-| `POST /walk/replay` | `{"seconds": 3, "speed": 0.25}` \| `{"stop": true}` \| `{"auto_on_fall": true}` | replay the last 1..10 s at 0.1..1x; the simulation pauses meanwhile. `auto_on_fall` replays 3 s at 0.25x one second after every fall |
-| `POST /walk/filter` | `{"alpha": 0.5, "apply": false}` | action low-pass (EMA); applied to the walk sim only when `apply` is on |
-| `POST /walk/scenario` | `{"id": "push_test"}` \| `{"stop": true}` | (re)start with the scenario's course / mode / seed and play its steps on sim time (`RobotControl/scenarios/`, target `walk`); 404 unknown id, 400 a lab scenario. A `"fallback_mode"` in the file is used when its mode is `policy` and no validated policy exists |
-| `GET /scenarios` | | `{"ok", "scenarios": [{"id", "name", "target", "description", "duration_s"}]}` |
-
-Clients send `/walk/command` at about 20 Hz while a key or stick is held, and once with zeros on release. Falls
-(pelvis below 0.45 m or tilted more than 60°) count up `falls` and auto-reset after 1 s.
 
 ---
 
@@ -231,7 +87,7 @@ Safety contract, which the client must keep:
 
 ```json
 "console": {
-  "limits": {"amplitude_cap_deg": 30.0, "freq_cap_hz": 0.5, "joint_range_frac": 0.9, "walk_speed_scale": 1.0, "motion_speed_scale": 1.0},
+  "limits": {"amplitude_cap_deg": 30.0, "freq_cap_hz": 0.5, "joint_range_frac": 0.9, "motion_speed_scale": 1.0},
   "limits_tightened": [],
   "event_counts": {"info": 3, "warn": 1, "critical": 0},       // last 10 min
   "recording": {"active": false, "source": null, "samples": 0, "elapsed_s": 0.0},
@@ -243,7 +99,7 @@ Safety contract, which the client must keep:
 `/run` and `/move_joint` (target `real`) now also need the pre-flight checks to pass; the refusal reason is
 `"pre-flight checks not passing: <first failing checks>"`. Practice runs do not need it. `/preview`, `/check` and
 `/run` refuse params above the session caps (HTTP 400, reason names the cap). `/move_joint` clamps its target to
-the session's joint range fraction. `/walk/command` is scaled by `walk_speed_scale`.
+the session's joint range fraction.
 
 | # | Feature | Endpoints |
 |---|---|---|
@@ -255,7 +111,7 @@ the session's joint range fraction. `/walk/command` is scaled by `walk_speed_sca
 | 6 | Versions | `GET /versions` |
 | 7 | Modes | `POST /mode` |
 | 8 | E-stop | `POST /estop` |
-| 9 | Joystick | (walk sandbox, section 3; touch thumbsticks in the clients) |
+| 9 | Joystick | (removed 2026-12-03 with the walk sandbox) |
 | 10 | Session limits | `GET /limits`, `POST /limits`, `POST /limits/reset` |
 | 11 | Poses | `GET /poses`, `POST /poses/preview` |
 | 12 | Record and replay | `POST /motions/record/start`, `POST /motions/record/stop`, `GET /motions/record`, `POST /motions/play`, `GET /player`, `POST /player/stop` |
@@ -284,8 +140,7 @@ Probes run in parallel, each with a short timeout (the whole call takes well und
            "detail": "192.168.123.164:22 TimeoutError"}]}
 ```
 
-Sections: `Services` (service, robot SSH, robot state stream), `Data` (joint map, poses, motions, robustness
-report, Level 2 policy, docs, one row per policy with its validation gate), `Robot` (critical events in the last
+Sections: `Services` (service, robot SSH, robot state stream), `Data` (joint map, poses, motions, docs, one row per policy with its validation gate), `Robot` (critical events in the last
 10 min, motor temperatures, battery), `Jobs`. `overall` is `degraded` if a non-optional row fails. Show optional
 failures as OFF, not FAIL.
 
@@ -366,7 +221,7 @@ validation). Level 0 has no hash, so it reports its gate report instead. Show `w
 
 Body `{}`. The red STOP for the physical R1 (owner decision 2026-11-30, `docs/prd.md` B1-B3): stops the running
 job only if it talks to the real robot (`check`, `run`, `move_real`, `monitor`, `snapshot`, not practice runs), and
-logs a critical `estop` event. Training, previews, the player, the walk sandbox and recordings are left alone; they
+logs a critical `estop` event. Previews, the player and recordings are left alone; they
 have their own Stop. A powered run gets Ctrl-C through its pty and `pkill -INT` on the robot, so the runner releases
 its joints. Response: `{"ok": true, "stopped": ["run"], "robot": "confirmed", "note": "..."}`. `robot` is `confirmed`
 (the robot answered), `unconfirmed` (unreachable or timed out: `ok` is false and `error` tells the operator to use the
@@ -378,12 +233,12 @@ of the real-robot column on the Robots page only, also bound to `Esc`.
 `GET /limits` and every `POST` reply:
 
 ```json
-{"ok": true, "values": {"amplitude_cap_deg": 30.0, "freq_cap_hz": 0.5, "joint_range_frac": 0.9, "walk_speed_scale": 1.0, "motion_speed_scale": 1.0},
+{"ok": true, "values": {"amplitude_cap_deg": 30.0, "freq_cap_hz": 0.5, "joint_range_frac": 0.9, "motion_speed_scale": 1.0},
  "specs": {"amplitude_cap_deg": {"max": 30.0, "min": 1.0, "unit": "deg", "label": "Behaviour sweep size cap"}, "…": {}},
- "tightened": ["walk_speed_scale"], "changed_at": 1795274707.2}
+ "tightened": ["motion_speed_scale"], "changed_at": 1795274707.2}
 ```
 
-`POST /limits {"values": {"walk_speed_scale": 0.5}}` sets any subset. A value outside `[min, max]` gets HTTP 400,
+`POST /limits {"values": {"motion_speed_scale": 0.5}}` sets any subset. A value outside `[min, max]` gets HTTP 400,
 and `max` is the built-in limit, so a cap can only tighten. `POST /limits/reset {}` restores the defaults.
 Caps last for this service session only.
 
@@ -527,19 +382,18 @@ Response: `{"ok": true, "overall": "warn", "passed": true, "at": ..., "stamp": "
 | page | doc |
 |---|---|
 | Control | `behaviours` |
-| Walk | `level2_walk` |
-| Robustness | `robustness` |
+| Gap check | `sim_features` |
 | Health / Setup | `robot_connection_guide` |
 | Motions | `service_api` |
 | Real-robot steps | `sim_to_real_level0` |
 
-`POST /assistant/chat {"text": "how hot are the motors?", "session": "blazor-1", "arm_unlocked": false, "walk_active": false}`
+`POST /assistant/chat {"text": "how hot are the motors?", "session": "blazor-1", "arm_unlocked": false}`
 returns a **superset of `/assistant/interpret`** plus `answer`, `pose`, `session` and `turns`:
 
 - `kind: "answer"`: a status answer (battery, temperatures, faults, what is running, robot connection, pre-flight,
-  limits, versions, poses, motions, IMU, walk). Show `answer` and speak `say`.
+  limits, versions, poses, motions, IMU). Show `answer` and speak `say`.
 - `kind: "pose"`: `pose` names a pose. Offer "Preview pose" (target practice or sim); never start it unasked.
-- `behaviour` / `joint` / `walk` / `unknown`: exactly as `/assistant/interpret`. Follow-ups use the session
+- `behaviour` / `joint` / `unknown`: exactly as `/assistant/interpret`. Follow-ups use the session
   memory (40 turns): `again`, `bigger`, `smaller`, `what did I ask?`.
 
 It stays suggest-only and runs locally (deterministic, no text leaves the machine).
@@ -548,14 +402,14 @@ It stays suggest-only and runs locally (deterministic, no text leaves the machin
 
 ---
 
-## 8. Trained head skills
+## 8. Installed head skills (brains)
 
 Five RL head skills (`hold_centre`, `look_at`, `nod_yes`, `shake_no`, `glance_around`). They are listed in
 `/status.behaviours` next to the scripted ones, with `"kind": "trained"`, `"ready"` (validation passed for the exact
 ONNX file) and `"skill_state"`. `/status.skills` carries the detail below. See docs/head_skills.md.
 
-The usual endpoints (`/preview`, `/check`, `/run`) accept a skill id as `behaviour`. They refuse it (`"... train it
-first"`) until its state is `ready`. For a skill, `/check` (read-only) first copies the validated `policy.onnx` and
+The usual endpoints (`/preview`, `/check`, `/run`) accept a skill id as `behaviour`. They refuse it (`"... no validated
+brain"`) until its state is `ready`. For a skill, `/check` (read-only) first copies the validated `policy.onnx` and
 `deploy.yaml` to the robot, and the robot re-verifies the sha256 before loading.
 
 ### `GET /skills`
@@ -569,23 +423,19 @@ first"`) until its state is `ready`. For a skill, `/check` (read-only) first cop
 `state`: `untrained` | `unvalidated` | `failed` (reason names the failed bar) | `ready`. `track_err_deg` is the mean
 error of the Jetson code path on the realistic twin.
 
-### `POST /skills/train`
+Skills are not trained here: a brain (and its stored sessions) comes from PoPunkouterSoftware and is installed
+under `models/head_skills/<skill>/`. There is no `/skills/train`.
 
-Body `{"behaviour": "<skill id>" | "all", "iters": n}` (`iters` is optional, 1–3000). Starts service job `train` on
-this PC (never the robot). It is refused with 409 while another job runs. While it runs, `/status.progress` is
-`{"job": "train", "done": k, "total": n}` (PPO iterations). STOP cancels it, and the previous policy stays in place.
-The web app shows the progress bar and the per-skill state, and locks Play / Run for skills that are not `ready`.
+### Versions (stored sessions), copy to robot
 
-### Versions (training sessions), copy to robot
-
-Every training run is stored as `models/head_skills/<skill>/versions/v<N>/`; the folder `<skill>/` holds the ACTIVE
-version that every runtime loads. A retrain activates its new version only when it passed, so a failed retrain never
-replaces a working skill (`behaviours/skill_versions.py`).
+Every stored session is `models/head_skills/<skill>/versions/v<N>/`; the folder `<skill>/` holds the ACTIVE
+version that every runtime loads. Only a version that passed can be made active, so a failed brain never replaces a
+working skill (`behaviours/skill_versions.py`).
 
 | Endpoint | What it does |
 |---|---|
 | `GET /skills` | each skill also has `version` (active), `versions` (newest first: `version, active, passed, trained_at, track_err_deg, iters, num_envs, steps, sim_hours, train_time_s, device, onnx_bytes`) and `robot` (`version, sha256, at, current`: what the robot has) |
-| `GET /skills/detail?id=<skill>&version=<n>` | `curve` (iteration, tracking error, reward, time from train_log.csv), `validation` (the full gate report), `training` |
+| `GET /skills/detail?id=<skill>&version=<n>` | `validation` (the full gate report), `training` (the metadata stored with the brain) |
 | `POST /skills/activate {"behaviour", "version"}` | make a stored version that passed active (rollback); 400 if it did not pass, 409 while a job runs. Replacing a **stand-proven** active version with one that is not returns 409 with `"needs_confirm": "replace_proven"`; send `"replace_proven": true` to confirm (owner decision 2026-11-30) |
 | `POST /skills/verify {"behaviour", "version", "note"?}` | gate 3 (`docs/prd.md` E2): the owner marks a session **stand-proven**. 400 unless the virtual gate (validation) and the real-robot gate passed for that exact file |
 | `POST /skills/reject {"behaviour", "version", "note"}` | the owner rejects a session that passed its real-robot run; the note (3-300 characters) is kept and the session goes back to `virtual_passed` |
@@ -593,20 +443,46 @@ replaces a working skill (`behaviours/skill_versions.py`).
 Each session in `GET /skills` carries `stage` (`trained` / `virtual_passed` / `physical_passed` / `stand_proven`), `physical` (the latest powered stand run of that exact sha256: `passed`, `mean_err_deg`, `max_err_deg`, `tol_deg` = 3, `samples`, `reason`), `verified` and `rejected` (`at`, `note`). The service records `physical` itself when a real `run` of a trained skill ends: it judges the primary joint's 5 Hz target/measured telemetry against the copy the robot ran (`robot_copies.json`). Records live in the git-ignored `logs/head_skills/promotion.json` (`RobotControl/behaviours/promotion.py`).
 | `POST /skills/push {"behaviour"}` | job `push`: copy the active version to the robot (`skill_push.py`); moves nothing. Its `@pushed <id> v<N> <sha>` line updates `robot` |
 
-### Skill tools and taught poses (docs/sim_features.md #4, #10, #11, #14)
+### Gap check and taught poses (docs/sim_features.md #4, #14)
 
 | Endpoint | What it does |
 |---|---|
-| `POST /skills/duel {"skill", "a", "b", "scenario"}` | two versions (number, `null` = current) under the same seeded lab scenario in headless MuJoCo (`tools/skill_duel.py`) -> `{"ok", "result": {"skill", "scenario", "a", "b", "winner": "a\|b\|tie", "why"}}`; each side `{"version", "err_mean_deg", "err_max_deg", "torque_rms", "jitter", "energy_j", "would_stop", "score"}` (lower wins) |
 | `GET /runs` | run logs in `logs/` (`<skill>_<sim\|real>_<stamp>.csv`), newest first, max 100 |
 | `POST /gap {"a", "b", "tol_deg"}` | joint-by-joint comparison of two run logs (plain names inside `logs/` only; 400 otherwise): `joints, t (<= 400), a_deg, b_deg, err_deg, max_deg, rms_deg, pass` (+ `overlap_s`, `worst`) |
-| `GET /skills/montage?skill=<id>` | training montage GIF (`tools/training_montage.py`, rebuilt when a checkpoint is newer): `{"ok", "frames", "checkpoints", "fps", "gif_base64"}`, or ok false with `error` / `reason` (no checkpoints: train with `--checkpoint-every`) |
-| `POST /skills/train` | also takes `"checkpoint_every": n` (0..3000) -> `--checkpoint-every n` |
 | `GET /poses` | the console's preset poses (section 5, unchanged) followed by the taught poses `{"id", "name", "yaw_deg", "pitch_deg", "skill": "pose_<id>"}`; a taught entry also carries the preset fields (`label`, `say`, `words`, `q_deg`) so both readers work |
-| `POST /poses {"name", "yaw_deg", "pitch_deg"}` | save a taught head pose (name 1..32 `[A-Za-z0-9 _-]`, yaw -30..30, pitch -15..20, inside the head soft limits) -> `{"ok", "pose"}`; it becomes skill `pose_<id>` (train + validate like any skill). 400 on a bad or duplicate pose |
+| `POST /poses {"name", "yaw_deg", "pitch_deg"}` | save a taught head pose (name 1..32 `[A-Za-z0-9 _-]`, yaw -30..30, pitch -15..20, inside the head soft limits) -> `{"ok", "pose"}`; it becomes skill `pose_<id>`, which needs a brain trained in PoPunkouterSoftware. 400 on a bad or duplicate pose |
 | `POST /poses/delete {"id"}` | remove it (404 unknown); its trained files stay in `models/` but the skill is no longer listed |
 | `POST /poses/preview {"name"}` | also accepts a taught pose (name, id or skill id): moves the head there on the simulated stand |
 
 `/preview` accepts `"version": n` for a trained skill to play a stored session on the virtual robot (the runner's
 `--skill-version`, refused for target `real`). `/check` and `/run` refuse a `version`: the real robot always runs the
 active version.
+
+## 9. UNITE brains and the R1 bench
+
+`RobotControl/behaviours/unite_desk.py` (`svc.desk`), UI pages under Skills: `/brains`, `/stand`, `/bringup`,
+`/lying`. Nothing here weakens a gate: a real stage needs the typed stage name, a complete pre-flight, the
+`robot_gate` verdict and the robot-side ticket (checked again by `unite_runner` on the Jetson); jog goes through
+`/move_joint`'s checks. Anything that needs the robot answers **409** `{"ok": false, "needs_robot": true, "error":
+"robot not connected: ..."}` while no real telemetry has been seen, and opens no connection to it. Only brains inside
+a library folder can be played, accepted or staged (400 otherwise).
+
+| Endpoint | What it does |
+|---|---|
+| `GET /unite/brains` | the library: `dirs` (PoPunkouterSoftware `docs/unite/behaviour_runs`, `RobotControl/models/unite`, plus saved folders), `brains` (per brain: `name, path, sha16, skill, tier, posture, portable, posture_portable, robot_ready, corners {name: pass}, command_ranges {vx,vy,wz: [lo, hi]}, command_meaning, playable, why_not_playable, accepted, refused, accepted_at`), `store` (PoPunkouterSoftware `docs/unite/brains.json`, read as data: `count`, `brains` with `local_path` and the `fetch_command`) |
+| `POST /unite/brains/dirs {"dirs": [...]}` | the owner's extra library folders (400 if one is not a folder) |
+| `POST /unite/accept {"path", "seconds"?, "require_posture"?}` | runs `scripts/accept_brain.ps1` in the background -> `{"sha16", "running"}`; `GET /unite/accept?sha16=` -> `running`, `verdict` (the script's JSON) |
+| `POST /unite/play/start {"path", "scene": auto\|stand\|ground\|gantry\|supine, "command"?}` | the in-app twin player (`execution/unite_play.BrainPlayer`) at 50 Hz real time; a posture brain starts from its posture; an ended episode restarts after 2 s |
+| `POST /unite/play/command {"command": [vx, vy, wz]}` | the skill command, clamped to the card's trained range (taken at the next cycle boundary) |
+| `POST /unite/play/stop`, `GET /unite/play` | stop; the state: `running, name, skill, posture, scene, ranges, t, q (26 rad), base {pos, quat wxyz}, command (latched), requested, phase, ended, track_rms_rad`. Also SSE `GET /stream/telemetry?channel=unite` |
+| `GET /unite/gate?path=` | `robot_gate status` (`posture, checks, stages, next_stage, stage_list`) + `pushes, failures, robot_connected, preflight, last_stage` |
+| `POST /unite/gate/push {"path", "stage"}` | `robot_gate push` (ticket + copy to `~/porobot/unite_brains/<sha16>/`); needs the robot |
+| `POST /unite/stage/start {"path", "stage", "target": sim\|real, "command", "duration"?, "confirm_text"}` | sim: job `stage_sim` (`unite_runner --target sim`, the stage's scene). real: `confirm_text` must equal the stage name, then robot connected, gate verdict, pre-flight -> job `stage_real` (`ssh ... ./run.sh robotcontrol.unite_runner <sha16 dir> --stage <s> --target real --yes`); STOP (`/estop`) stops it. A posture brain in the wrong stage is refused first |
+| `POST /unite/stage/fetch_log` | copy the newest `logs/unite_runs/*.npz` back from the Jetson (needs the robot) |
+| `GET /unite/runs` | stage logs in `logs/unite_runs/` (`real` = from the robot) |
+| `POST /bringup/report {"path", "stage", "real_log", "outcome": pass\|fail\|null, "note"}` | `tools/bringup_report.py`: rehearse the same stage on the twin, `robot_gate diff`, record the outcome (a trip in the log is a fail), write `logs/bringup/<sha16>_<stage>_<time>.json` + `.md` with the measured.json command; `GET /bringup/reports` lists them |
+| `GET /supine` | the lying-flat tests (`tools/supine_tests.py`): `tests` (joint, amplitude, why, duration), `limits`, `confirm` ("supine"), `logs`, `fit` |
+| `POST /supine/run {"target", "joints"?, "confirm_text"?}` | sim: job `supine_sim`; real: typed `supine`, robot connected, pre-flight -> job `supine_real` on the Jetson |
+| `POST /supine/fit {"logs", "write"}`, `POST /supine/diff {"log", "brain"?}` | fit the swept leg joints (`calibrate_sim fit-supine`), lying-flat sim_real_diff (recorded for `brain` when given) |
+| `POST /jog {"joint", "step_deg" (0 < abs <= 5), "target": sim\|practice\|real, "confirm"}` | one small step from the joint's current angle through `/move_joint` (validated, session limits, pre-flight and confirmation for real) |
+| `GET /camera/status`, `GET /camera/real` | the head camera: commands to start `tools/head_camera.py serve` on the Jetson; `/camera/real` (also `/camera.png?source=real`) proxies `http://<robot>:8090/frame.jpg`, 503 `robot not connected` without a connection attempt while the R1 is off |

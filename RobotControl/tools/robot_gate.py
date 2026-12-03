@@ -21,6 +21,12 @@ What it checks, in order (docs/unite_r1_robot_path.md steps 3-5):
    ``verify_policy.py --require-robot-ready`` to pass. A failed stage clears itself and every later stage: the brain
    goes back to the twin (step 3 or 4), not forward.
 
+**Posture brains** (UNITE v3.2, R49-R50: the sidecar says ``posture``) have their own short list: check 1 is
+``verify_policy.py --verify-sidecar --require-posture <posture>`` (posture-portable; a posture brain is never
+``portable``), checks 2-3 are the same, then ONE stage: ``gantry`` (on the stand) for a gantry brain, ``supine``
+(lying flat on its back) for a supine brain. A posture brain never gets another stage, a standing brain never gets
+``supine``, and the gate writes no robot card for a posture brain (docs/unite_r1_robot_path.md, "Posture brains").
+
 Records live in the git-ignored ``logs/robot_gate/<sha16>.json``, keyed by the ONNX sha256, so a new brain starts
 from nothing and an old record can never vouch for a new file.
 """
@@ -37,9 +43,12 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .. import PROJECT_ROOT
-from ..utils import load_yaml, sha256_file
+from ..configs import postures as P
+from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, load_yaml, sha256_file
 
-STAGES = ("gantry", "low_gain", "supported_floor", "free")
+STANDING_STAGES = ("gantry", "low_gain", "supported_floor", "free")
+POSTURE_STAGES = {"gantry": ("gantry",), "supine": ("supine",)}  # a posture brain's one stage (R50)
+STAGES = STANDING_STAGES + ("supine",)  # every stage name the CLI and the runner know
 PRE_CARD = ("gantry", "low_gain")  # the stages R43 requires before the card can be tier robot
 CALIBRATION = PROJECT_ROOT / "RobotControl" / "configs" / "sim_calibration.yaml"
 GATE_DIR = PROJECT_ROOT / "logs" / "robot_gate"
@@ -47,6 +56,9 @@ UNITE = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 VERIFY = UNITE / "tools" / "verify_policy.py"
 ENVELOPE = UNITE / "training-envelope.json"
 CREATURE = "unitree_r1_a5"
+TICKET = "gate_ticket.json"  # one stage for one exact brain, issued here, checked by unite_runner on the robot
+TICKET_HOURS = 2.0
+REMOTE_BRAINS = "unite_brains"  # <ROBOT_DIR>/unite_brains/<sha16>/ on the Jetson
 
 
 def _now() -> str:
@@ -100,6 +112,16 @@ def _verify(onnx: Path, flag: str) -> dict:
     return {"ok": r.returncode == 0, "why": [ln.strip() for ln in lines if ln.strip().startswith("-")] or lines[-2:]}
 
 
+def stages_for(posture: str) -> tuple:
+    """The bring-up stage list of a brain in this posture: four for a standing brain, one for a posture brain."""
+    return STANDING_STAGES if posture == P.STANDING else POSTURE_STAGES[posture]
+
+
+def load_check_flag(posture: str) -> str:
+    """verify_policy's load check for this posture: portable (R41) or posture-portable (R50)."""
+    return "--require-portable" if posture == P.STANDING else f"--require-posture={posture}"
+
+
 def calibration_check(path: Path = CALIBRATION, limits: Optional[dict] = None) -> dict:
     lim = (limits or _limits())["calibration"]
     cal = load_yaml(path) or {}
@@ -136,26 +158,34 @@ def status(brain_dir: Path) -> dict:
     f = _files(brain_dir)
     rec = load_record(f["onnx"])
     limits = _limits()
+    posture = P.brain_posture(brain_dir)
+    stage_list = stages_for(posture)
     checks = {
-        "portable": _verify(f["onnx"], "--require-portable"),
+        "portable" if posture == P.STANDING else "posture_portable": _verify(f["onnx"], load_check_flag(posture)),
         "calibration": calibration_check(limits=limits),
         "sim_real_diff": sim_real_check(rec, limits),
     }
     pre_ok = all(c["ok"] for c in checks.values())
-    robot_ready = _verify(f["onnx"], "--require-robot-ready") if pre_ok else {"ok": False, "why": ["steps 1-3 first"]}
+    if posture != P.STANDING:  # one stage, no card: robot-ready (R43) belongs to the standing bring-up
+        robot_ready = {"ok": False, "why": [f"posture brain ({posture}): its one stage needs no robot card"]}
+    else:
+        robot_ready = (
+            _verify(f["onnx"], "--require-robot-ready") if pre_ok else {"ok": False, "why": ["steps 1-3 first"]}
+        )
     stages = {}
-    for i, s in enumerate(STAGES):
-        earlier = [p for p in STAGES[:i] if not (rec["bringup"].get(p) or {}).get("passed")]
-        why = [] if pre_ok else ["portable, calibrated twin and sim_real_diff first"]
+    for i, s in enumerate(stage_list):
+        earlier = [p for p in stage_list[:i] if not (rec["bringup"].get(p) or {}).get("passed")]
+        why = [] if pre_ok else [f"{next(iter(checks))}, calibrated twin and sim_real_diff first"]
         if earlier:
             why.append(f"earlier stage(s) not passed: {', '.join(earlier)}")
-        if s not in PRE_CARD and not robot_ready["ok"]:
+        if posture == P.STANDING and s not in PRE_CARD and not robot_ready["ok"]:
             why.append("verify_policy --require-robot-ready refuses: " + "; ".join(robot_ready["why"][:3]))
         stages[s] = {"passed": bool((rec["bringup"].get(s) or {}).get("passed")), "allowed": not why, "why": why}
-    nxt = next((s for s in STAGES if not stages[s]["passed"]), None)
+    nxt = next((s for s in stage_list if not stages[s]["passed"]), None)
     return {
         "brain": str(brain_dir),
         "policy_sha256": rec["policy_sha256"],
+        "posture": posture,
         "checks": checks,
         "robot_ready": robot_ready,
         "stages": stages,
@@ -236,11 +266,23 @@ def _reseal(onnx: Path) -> None:
         raise SystemExit("robot_gate: verify_policy refused the robot card:\n" + (r.stdout + r.stderr)[-1500:])
 
 
-def record_stage(brain_dir: Path, stage: str, passed: bool, log: Optional[Path] = None, note: str = "") -> dict:
+def stage_verdict(st: dict, stage: str) -> dict:
+    """The gate's verdict on one stage, refusing a stage that is not in this brain's list (posture vs standing)."""
     if stage not in STAGES:
         raise SystemExit(f"robot_gate: unknown stage {stage!r}; stages are {', '.join(STAGES)}")
+    if stage not in st["stages"]:
+        raise SystemExit(
+            f"robot_gate: {stage} is not a stage for a {st.get('posture', P.STANDING)} brain; its stages are "
+            + ", ".join(st["stages"])
+        )
+    return st["stages"][stage]
+
+
+def record_stage(brain_dir: Path, stage: str, passed: bool, log: Optional[Path] = None, note: str = "") -> dict:
     f = _files(brain_dir)
     st = status(brain_dir)
+    stage_verdict(st, stage)
+    stage_list = stages_for(st["posture"])
     if not st["stages"][stage]["allowed"] and not st["stages"][stage]["passed"]:
         raise SystemExit(
             f"robot_gate: {stage} was not allowed for this brain: " + "; ".join(st["stages"][stage]["why"])
@@ -249,19 +291,90 @@ def record_stage(brain_dir: Path, stage: str, passed: bool, log: Optional[Path] 
     if passed:
         rec["bringup"][stage] = {"passed": True, "at": _now(), "log": str(log) if log else None, "note": note}
     else:
-        for s in STAGES[STAGES.index(stage) :]:  # a failure clears this stage and everything after it
+        for s in stage_list[stage_list.index(stage) :]:  # a failure clears this stage and everything after it
             rec["bringup"].pop(s, None)
         rec.setdefault("failures", []).append(
             {"stage": stage, "at": _now(), "log": str(log) if log else None, "note": note}
         )
     save_record(f["onnx"], rec)
-    if passed and all((rec["bringup"].get(s) or {}).get("passed") for s in PRE_CARD):
+    if st["posture"] == P.STANDING and passed and all((rec["bringup"].get(s) or {}).get("passed") for s in PRE_CARD):
         _write_robot_card(f, rec, st["checks"]["calibration"])
     return status(brain_dir)
 
 
+def gate_available() -> bool:
+    """True where the full gate can decide (this laptop, beside PoPunkouterSoftware); False on the robot's Jetson, which
+    has no UNITE tools and decides from the ticket the laptop issued instead."""
+    return VERIFY.is_file()
+
+
+def issue_ticket(brain_dir: Path, stage: str, hours: float = TICKET_HOURS) -> dict:
+    """A ticket for one stage of one exact brain, only when the full gate allows that stage now."""
+    f = _files(brain_dir)
+    v = stage_verdict(status(brain_dir), stage)
+    if not v["allowed"]:
+        raise SystemExit(f"robot_gate: {stage} is BLOCKED for this brain: " + "; ".join(v["why"]))
+    now = time.time()
+    return {
+        "policy_sha256": sha256_file(f["onnx"]),
+        "stage": stage,
+        "issued_at": _now(),
+        "issued_epoch": now,
+        "expires_epoch": now + hours * 3600.0,
+        "issued_by": "PoRobotTrain robot_gate",
+    }
+
+
+def ticket_allows(brain_dir: Path, stage: str, now: Optional[float] = None) -> dict:
+    """The robot-side check: a ticket beside the brain, for this exact file, this stage, not expired."""
+    d = Path(brain_dir)
+    try:
+        t = json.loads((d / TICKET).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"ok": False, "why": [f"no {TICKET} beside the brain: push it with robot_gate push <brain_dir> {stage}"]}
+    why = []
+    if t.get("policy_sha256") != sha256_file(d / "policy.onnx"):
+        why.append("the ticket is for a different policy.onnx")
+    if t.get("stage") != stage:
+        why.append(f"the ticket is for stage {t.get('stage')!r}, not {stage!r}")
+    if float(t.get("expires_epoch", 0.0)) < (time.time() if now is None else now):
+        why.append(f"the ticket expired (issued {t.get('issued_at')}); push again")
+    return {"ok": not why, "why": why}
+
+
+def push(brain_dir: Path, stage: str, host: str = ROBOT_HOST, remote_dir: str = ROBOT_DIR) -> str:
+    """Copy one allowed brain and its stage ticket to the robot; returns the brain folder on the robot. Moves nothing."""
+    import tempfile
+
+    from .robot_kit import robot_kit_status
+
+    f = _files(brain_dir)
+    ticket = issue_ticket(brain_dir, stage)
+    kit = robot_kit_status(host)
+    if not kit["current"]:
+        raise SystemExit(
+            "robot_gate: the robot runs older PoRobotTrain code than this laptop (kit "
+            f"{str(kit['robot'])[:12]} vs {kit['laptop'][:12]}); update it first: "
+            "powershell -ExecutionPolicy Bypass -File scripts\\push_to_robot.ps1"
+        )
+    remote = f"{remote_dir}/{REMOTE_BRAINS}/{ticket['policy_sha256'][:16]}"
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = Path(tmp) / TICKET
+        tp.write_text(json.dumps(ticket, indent=1) + "\n", encoding="utf-8")
+        subprocess.run(["ssh", *SSH_OPTS, host, f"mkdir -p {remote}"], check=True, timeout=30)
+        subprocess.run(
+            ["scp", "-q", *SSH_OPTS, str(f["onnx"]), str(f["sidecar"]), str(f["card"]), str(tp), f"{host}:{remote}/"],
+            check=True,
+            timeout=120,
+        )
+    rec = load_record(f["onnx"])
+    rec.setdefault("pushes", []).append({"stage": stage, "at": ticket["issued_at"], "remote": f"{host}:{remote}"})
+    save_record(f["onnx"], rec)
+    return remote
+
+
 def _print_status(st: dict) -> None:
-    print(f"brain {st['brain']}  sha256 {st['policy_sha256'][:16]}")
+    print(f"brain {st['brain']}  sha256 {st['policy_sha256'][:16]}  posture {st.get('posture', P.STANDING)}")
     for name, c in st["checks"].items():
         print(f"  {'OK ' if c['ok'] else 'NO '} {name}" + ("" if c["ok"] else ": " + "; ".join(c["why"][:3])))
     print(f"  {'OK ' if st['robot_ready']['ok'] else 'NO '} robot-ready (R43)")
@@ -285,6 +398,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("allow")
     p.add_argument("brain_dir", type=Path)
     p.add_argument("stage", choices=STAGES)
+    p = sub.add_parser("push", help="copy an allowed brain + a one-stage ticket to the robot (moves nothing)")
+    p.add_argument("brain_dir", type=Path)
+    p.add_argument("stage", choices=STAGES)
+    p.add_argument("--host", default=ROBOT_HOST)
     p = sub.add_parser("stage")
     p.add_argument("brain_dir", type=Path)
     p.add_argument("stage", choices=STAGES)
@@ -304,9 +421,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps(srd, indent=1))
         return 0 if sim_real_check({"sim_real_diff": srd})["ok"] else 1
     if a.cmd == "allow":
-        v = status(a.brain_dir)["stages"][a.stage]
+        v = stage_verdict(status(a.brain_dir), a.stage)
         print(f"{a.stage}: " + ("ALLOWED" if v["allowed"] else "BLOCKED - " + "; ".join(v["why"])))
         return 0 if v["allowed"] else 1
+    if a.cmd == "push":
+        remote = push(a.brain_dir, a.stage, host=a.host)
+        print(f"pushed with a {a.stage} ticket ({TICKET_HOURS:g} h) to {a.host}:{remote}")
+        print(
+            f"on the robot: cd {ROBOT_DIR} && ./run.sh robotcontrol.unite_runner {remote} --stage {a.stage} "
+            "--target real --observe   (then without --observe)"
+        )
+        return 0
     st = record_stage(a.brain_dir, a.stage, passed=a.passed, log=a.log, note=a.note)
     _print_status(st)
     return 0

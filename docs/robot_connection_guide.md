@@ -155,6 +155,46 @@ scp unitree@192.168.123.164:porobot/logs/*.npz logs\robot\
 
 Pass: every joint within 5 degrees of the twin at every 20 ms tick.
 
+## Head camera
+
+**Start here (from the laptop, robot powered on):** the camera is wired to PC1, the motion controller at
+192.168.123.161, not to the Jetson. A field report (MYBOTSHOP forum, staff on an R1 EDU, 2026-11) says PC1 exports one
+RGB feed as H.264 RTSP on port 8551; the stereo pair and depth are not published on current firmware. The laptop is
+on the same subnet and has ffmpeg, so no Jetson code is needed:
+
+```powershell
+.venv\Scripts\python.exe -m RobotControl.tools.head_camera probe --backend rtsp   # finds the RTSP path, prints the URL
+.venv\Scripts\python.exe -m RobotControl.tools.head_camera snap --backend rtsp --out head.jpg
+```
+
+The app's `/stand` page reads the same feed (`/camera/real`) and falls back to the Jetson server below. Read-only:
+nothing here moves a motor. If PC1 does not answer on 8551, run the full `probe` on the Jetson (below).
+
+
+`RobotControl/tools/head_camera.py` runs on the Jetson and only reads the camera (no motor, no DDS write). What the
+code says about the R1's head camera, not yet confirmed on the robot:
+
+* The twin's MJCF has it as `head_rgbd` (58 deg vertical FOV) on `head_yaw_link`: an RGB-D module, like the G1's head
+  D435i, which is read on the robot's own computer rather than over DDS.
+* The vendored `unitree_sdk2_python` has no R1 camera client (`unitree_sdk2py/r1` holds only the loco client). Go2/B2
+  serve JPEGs through the `videohub` RPC (`VideoClient.GetImageSample`, API 1001); whether the R1 firmware runs it is
+  unknown.
+
+So the module tries three paths in order and reports which one answered: `realsense` (pyrealsense2 colour stream),
+`v4l2` (OpenCV on `/dev/video*`) and `videohub` (the SDK RPC). Neither pyrealsense2 nor OpenCV is in the offline kit
+wheels; install one on the Jetson if `probe` finds no path.
+
+```bash
+cd ~/porobot
+./run.sh robotcontrol.tools.head_camera probe              # which path works, and why the others did not
+./run.sh robotcontrol.tools.head_camera snap --out head.jpg
+./run.sh robotcontrol.tools.head_camera serve --port 8090  # GET /frame.jpg, /stream.mjpg, /status
+```
+
+With `serve` running and the R1 connected, Skills > On the stand (`/stand`) shows the robot's frame next to the
+twin's simulated head camera (the service proxies `http://192.168.123.164:8090/frame.jpg` as `/camera/real`). While
+the R1 is off the page says "robot not connected" and makes no connection attempt.
+
 ## Updating the policy later
 
 Train or retrain, run the verification gate, `deploy_pack`, then `push_to_robot.ps1` again. The robot keeps its

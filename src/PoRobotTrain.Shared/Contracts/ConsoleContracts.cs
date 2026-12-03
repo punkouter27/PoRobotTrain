@@ -437,8 +437,7 @@ public sealed record DocTextDto(
 public sealed record ChatRequest(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("session")] string Session = "blazor",
-    [property: JsonPropertyName("arm_unlocked")] bool ArmUnlocked = false,
-    [property: JsonPropertyName("walk_active")] bool WalkActive = false);
+    [property: JsonPropertyName("arm_unlocked")] bool ArmUnlocked = false);
 
 /// <summary>Superset of <see cref="AssistantInterpretResponse"/>: adds answer / pose / session memory.</summary>
 public sealed record ChatResponseDto(
@@ -449,7 +448,6 @@ public sealed record ChatResponseDto(
     [property: JsonPropertyName("amplitude")] double? Amplitude = null,
     [property: JsonPropertyName("joint")] string? Joint = null,
     [property: JsonPropertyName("deg")] double? Deg = null,
-    [property: JsonPropertyName("walk")] WalkIntentDto? Walk = null,
     [property: JsonPropertyName("blocked")] bool Blocked = false,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("say")] string? Say = null,

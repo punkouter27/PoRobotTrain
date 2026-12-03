@@ -91,3 +91,55 @@ def make_level0_bundle(
     )
     yaml_path = cfg.save(out_dir / "deploy.yaml")
     return onnx_path, yaml_path, cfg
+
+
+def make_unite_brain(
+    out_dir: Path,
+    posture: Optional[str] = None,
+    skill: str = "stand",
+    command_ranges: Optional[dict] = None,
+    tier: str = "release",
+    posture_portable: bool = True,
+    eval_corners: Optional[dict] = None,
+) -> Path:
+    """A UNITE brain folder (policy.onnx + policy.json + policy.training.json) whose sidecar matches the pinned
+    contract: a zero-weight 131 -> 28 MLP (holds the default pose). ``posture`` makes it a v3.2 posture brain
+    (sidecar ``posture``, ``portable: false``, ``posture_portable``; card ``posture`` block). Returns the folder."""
+    import hashlib
+    import json
+
+    from robotcontrol.configs import contract as C
+
+    c = C.load()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    onnx_path = build_fake_onnx(
+        out_dir / "policy.onnx", c.n_obs, c.n_action, with_norm=False, weights=np.zeros((c.n_obs, c.n_action))
+    )
+    ranges = command_ranges or {"vx": [0.0, 0.0], "vy": [0.0, 0.0], "wz": [0.0, 0.0]}
+    card = {
+        "tier": tier,
+        "skill": {"name": skill, "app": "UNITE", "command_ranges": ranges},
+        "eval": {"episodes": 20, "corners": eval_corners or {"nominal": {"pass": True}, "motor_weak": {"pass": True}}},
+    }
+    if posture:
+        card["posture"] = {"name": posture, "posture_version": 1, "skill": skill,
+                           "limits": {"max_joint_speed_rad_s": 3.0, "max_torque_frac": 0.5}}  # fmt: skip
+    card_path = out_dir / "policy.training.json"
+    card_path.write_text(json.dumps(card), encoding="utf-8")
+    sc = {
+        "policy_name": "policy",
+        "creature": c.creature,
+        "n_obs": c.n_obs,
+        "n_action": c.n_action,
+        **{k: c.hashes[k] for k in ("interface_sha256", "morphology_sha256", "physics_sha256")},
+        "policy_sha256": hashlib.sha256(onnx_path.read_bytes()).hexdigest(),
+        "training_card": card_path.name,
+        "tier": tier,
+        "skill": skill,
+        "portable": posture is None,
+    }
+    if posture:
+        sc.update({"posture": posture, "posture_portable": posture_portable, "posture_robot_ready": False})
+    (out_dir / "policy.json").write_text(json.dumps(sc), encoding="utf-8")
+    return out_dir

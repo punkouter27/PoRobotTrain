@@ -47,10 +47,6 @@ try
     builder.Services.AddHealthChecks().AddCheck<BehaviourServiceHealthCheck>("behaviour-service");
 
     // Request validators, registered by type (no assembly scan; same rules as the Client and the service).
-    builder.Services.AddScoped<IValidator<WalkStartRequest>, WalkStartRequestValidator>();
-    builder.Services.AddScoped<IValidator<WalkThrowRequest>, WalkThrowRequestValidator>();
-    builder.Services.AddScoped<IValidator<WalkReplayRequest>, WalkReplayRequestValidator>();
-    builder.Services.AddScoped<IValidator<WalkFilterRequest>, WalkFilterRequestValidator>();
     builder.Services.AddScoped<IValidator<VerifySkillRequest>, VerifySkillRequestValidator>();
     builder.Services.AddScoped<IValidator<RejectSkillRequest>, RejectSkillRequestValidator>();
 

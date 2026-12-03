@@ -328,10 +328,9 @@
     private bool BusyOn(bool real) => _status?.Job is { Length: > 0 } j && (real ? RealJobs : VirtualJobs).Contains(j);
     private bool RealConnected => _status?.RealConnected ?? false;
     private bool Looking => IsJob("snapshot") && !RealConnected;
-    // what keeps this column waiting, named for what it is: the walk sandbox is simulation, not "the real R1"
+    // what keeps this column waiting, named for what it is
     private string BusyWhat(bool real) => _status?.Job switch
     {
-        "walk" => "the walk sandbox (Sim Lab)",
         "snapshot" => "a read of the real R1",
         var j => $"{(real ? "the virtual robot" : "the real R1")} ({j})",
     };

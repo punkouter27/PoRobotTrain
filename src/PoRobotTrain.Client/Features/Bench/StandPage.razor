@@ -1,0 +1,199 @@
+@page "/stand"
+@using System.Globalization
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+<PageTitle>On the Stand — PoRobotTrain</PageTitle>
+
+<SectionTabs Group="bench" />
+
+@* The R1 hanging on its stand (docs/service_api.md section 9): pre-flight, live telemetry, the read-only diagnostics
+   run, single-joint jog by small steps (POST /jog -> Service.move_joint: validated, clamped to the session limits,
+   pre-flight gated, a confirmation for the real robot; steps of at most 5 deg) and the head camera next to the twin's
+   simulated head camera. The red STOP is the console's /estop (stops and damps what this app runs on the R1). Every
+   robot part shows "robot not connected" while the R1 is off and opens no connection to it. *@
+<div class="bench-page">
+    <section class="po-card bench-head">
+        <div>
+            <h1 class="dash-h1">ON THE STAND</h1>
+            <span class="po-muted">Pre-flight, telemetry, diagnostics, small joint steps and the head camera, with the R1 hanging on its stand.</span>
+        </div>
+        <span class="po-pill @(Ui.RealConnected ? "po-pill--ok" : "po-pill--bad")">@(Ui.RealConnected ? "R1 CONNECTED" : "ROBOT NOT CONNECTED")</span>
+    </section>
+
+    <div class="bench-grid bench-grid--stand">
+        <section class="po-card bench-col" aria-label="Pre-flight and diagnostics">
+            <div class="sec-hdr"><span class="sub-title">PRE-FLIGHT</span><span class="po-pill @(_pre?.Complete == true ? "po-pill--ok" : string.Empty)">@(_pre?.Complete == true ? "COMPLETE" : "OPEN")</span></div>
+            <div class="bench-list bench-list--short">
+                @foreach (var it in _pre?.Items ?? [])
+                {
+                    <div class="bench-row"><span class="po-pill @(it.Ok ? "po-pill--ok" : string.Empty)">@(it.Ok ? "OK" : "—")</span> @it.Label</div>
+                }
+            </div>
+            <div class="po-muted">Tick the manual items on <a href="/">Operate</a> (real column).</div>
+            <div class="sec-hdr"><span class="sub-title">DIAGNOSTICS</span><span class="po-muted">read-only, no motor power</span></div>
+            <RadzenButton class="po-plain po-btn" Disabled="@(!Ui.RealConnected || _busy)" title="@(Ui.RealConnected ? "Run the read-only diagnostics on the R1" : "Needs the robot")" Click="DiagnosticsAsync">Run diagnostics</RadzenButton>
+            @if (_diag is not null)
+            {
+                <div class="bench-list bench-list--short">
+                    @foreach (var r in _diag.Rows)
+                    {
+                        <div class="bench-row"><span class="po-pill @(r.Status == "pass" ? "po-pill--ok" : r.Status == "fail" ? "po-pill--bad" : string.Empty)">@r.Status</span> @r.Label</div>
+                    }
+                </div>
+            }
+            <EstopButton />
+        </section>
+
+        <section class="po-card bench-col" aria-label="Telemetry and joint jog">
+            <div class="sec-hdr"><span class="sub-title">TELEMETRY</span><span class="po-muted">@TelemetrySource</span></div>
+            @if (Tele is { } t)
+            {
+                <div class="bench-facts">
+                    <span>IMU roll / pitch / yaw</span><b>@Vec(t.ImuRpyDeg, "0.0")°</b>
+                    <span>Hottest motor</span><b>@(t.MaxTempC is { } mt ? $"{mt} °C ({t.HotJoint})" : "—")</b>
+                    <span>Bus voltage</span><b>@(t.BusV is { } bv ? F(bv, "0.0") + " V" : "—")</b>
+                    <span>Age</span><b>@F(t.AgeS, "0.0") s</b>
+                </div>
+            }
+            else
+            {
+                <div class="po-muted">No telemetry yet: robot not connected.</div>
+            }
+            <div class="sec-hdr"><span class="sub-title">JOINT JOG</span><span class="po-muted">steps of 1 or 5°, inside the joint and session limits</span></div>
+            <div class="size-row">
+                @foreach (var (id, label) in Targets)
+                {
+                    <RadzenButton class="@($"po-plain po-chip {(_target == id ? "active" : string.Empty)}")" aria-pressed="@(_target == id ? "true" : "false")" Click="() => _target = id">@label</RadzenButton>
+                }
+            </div>
+            <RadzenDropDown TValue="string" class="assist-input" Data="@Joints" @bind-Value="_joint" aria-label="Joint to jog" Placeholder="Joint" />
+            <div class="bench-row">Now <b>@(CurrentDeg is { } c ? F(c, "0.0") + "°" : "—")</b></div>
+            <div class="size-row">
+                @foreach (var step in Steps)
+                {
+                    <RadzenButton class="po-plain po-chip" Disabled="@(!CanJog)" Click="() => JogAsync(step)">@(step > 0 ? "+" : string.Empty)@F(step, "0")°</RadzenButton>
+                }
+            </div>
+            @if (_target == "real")
+            {
+                <label class="bench-check">
+                    <RadzenCheckBox TValue="bool" @bind-Value="_confirm" InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "I am at the robot and the stand is clear" })" /> I am at the robot and the stand is clear
+                </label>
+            }
+            @if (_jogMsg is not null)
+            {
+                <div class="@(_jogOk ? "po-muted" : "why")" role="status">@_jogMsg</div>
+            }
+        </section>
+
+        <section class="po-card bench-col" aria-label="Head camera">
+            <div class="sec-hdr"><span class="sub-title">HEAD CAMERA</span><span class="po-muted">robot · virtual robot</span></div>
+            <div class="bench-cams">
+                <figure class="bench-cam">
+                    @if (Ui.RealConnected && _realCam is not null)
+                    {
+                        <img src="@_realCam" alt="R1 head camera (from the Jetson's head_camera server)" />
+                    }
+                    else
+                    {
+                        <div class="bench-cam__off" role="status">robot not connected</div>
+                    }
+                    <figcaption>Real R1</figcaption>
+                </figure>
+                <figure class="bench-cam">
+                    <img src="@_twinCam" alt="Simulated head camera of the virtual robot" />
+                    <figcaption>Virtual robot (simulated)</figcaption>
+                </figure>
+            </div>
+            <div class="btn-row">
+                <RadzenButton class="po-plain po-btn" Click="RefreshCams">Refresh</RadzenButton>
+            </div>
+            @if (_cam is { } cs)
+            {
+                <div class="po-muted">Start the camera server on the robot:</div>
+                <code class="bench-code">@cs.StartCommand</code>
+                <div class="po-muted">Which camera path the Jetson has: <code>@cs.ProbeCommand</code></div>
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    private static readonly (string Id, string Label)[] Targets = [("sim", "Virtual robot"), ("real", "Real R1")];
+    private static readonly double[] Steps = [-5, -1, 1, 5];
+
+    private PreflightDto? _pre;
+    private DiagnosticsReportDto? _diag;
+    private CameraStatusDto? _cam;
+    private string _target = "sim";
+    private string? _joint;
+    private bool _confirm;
+    private bool _busy;
+    private string? _jogMsg;
+    private bool _jogOk = true;
+    private int _tick;
+    private string _twinCam = "/api/robot/camera.png?source=twin&mode=virtual";
+    private string? _realCam;
+
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private static string Vec(double[]? v, string fmt) => v is null ? "—" : string.Join(" / ", v.Select(x => F(x, fmt)));
+
+    private IEnumerable<string> Joints => Ui.Status?.JointNames ?? [];
+
+    private TelemetryReadoutDto? Tele => Ui.Status?.Telemetry?.GetValueOrDefault(_target == "real" ? "real" : "virtual");
+
+    private string TelemetrySource => _target == "real" ? "real R1" : "virtual robot";
+
+    private double? CurrentDeg
+    {
+        get
+        {
+            var i = _joint is null ? -1 : Ui.Status?.JointNames.IndexOf(_joint) ?? -1;
+            return i >= 0 && Tele?.QDeg is { } q && i < q.Length ? q[i] : null;
+        }
+    }
+
+    private bool CanJog => !_busy && _joint is not null && (_target == "sim" || (Ui.RealConnected && _confirm));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        _pre = (await Api.GetAsync("preflight", Ctx.PreflightDto)).Value;
+        _cam = (await Api.GetAsync("camera/status", Ctx.CameraStatusDto)).Value;
+        RefreshCams();
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private void RefreshCams()
+    {
+        _tick++;
+        _twinCam = $"/api/robot/camera.png?source=twin&mode=virtual&n={_tick}";
+        _realCam = Ui.RealConnected ? $"/api/robot/camera/real?n={_tick}" : null;
+    }
+
+    private async Task DiagnosticsAsync()
+    {
+        _busy = true;
+        var (res, err) = await Api.RunDiagnosticsAsync();
+        _diag = res;
+        _jogMsg = err;
+        _busy = false;
+    }
+
+    private async Task JogAsync(double step)
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("jog", new JogRequest(_joint!, step, _target, _confirm), Ctx.JogRequest, Ctx.JogResultDto);
+        _jogOk = err is null && res is { Ok: true };
+        _jogMsg = _jogOk ? $"{_joint}: {F(res!.FromDeg ?? 0, "0.0")}° → {F(res.ToDeg ?? 0, "0.0")}°" : err ?? res?.Error;
+        _busy = false;
+    }
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

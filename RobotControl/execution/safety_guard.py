@@ -7,7 +7,9 @@ Checks, in order:
 3. slew-rate limiter            (max rad/s per joint; default 6 arms/head, 10 legs/waist)
 4. torque estimate clip         (|kp * (q* - q)| <= effort  -> move q* towards q)
 5. joint acceleration estimate  (> ``max_accel`` rad/s^2 -> flag; trip optional)
-6. base tilt from the IMU       (roll or pitch > ``max_tilt_deg`` -> trip)
+6. base tilt from the IMU       (roll or pitch > ``max_tilt_deg`` -> trip; with ``up_axis_body`` set - a UNITE
+                                 posture such as supine - the angle between that body axis and true up instead,
+                                 so a robot lying on its back is "level" and rolling or sitting up trips)
 
 On a trip (latched until :meth:`reset`) the guard returns a damping-only command:
 ``target = current q``, ``kp = 0``, ``kd = trip_kd``.
@@ -34,7 +36,10 @@ class SafetyConfig:
     trip_on_accel: bool = False
     max_tilt_deg: float = 25.0
     check_tilt: bool = True
+    # the body axis that points up in the posture the robot is held in (None = upright: roll/pitch from the IMU)
+    up_axis_body: Optional[Tuple[float, float, float]] = None
     torque_clip: bool = True
+    effort_frac: float = 1.0  # torque cap as a share of the joint-map effort (a posture skill's max_torque_frac)
     stale_after_s: float = 0.1
     trip_on_stale: bool = False
     latch_trips: bool = True
@@ -53,6 +58,7 @@ class SafetyReport:
     accel_flag: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     roll_deg: float = 0.0
     pitch_deg: float = 0.0
+    tilt_deg: float = 0.0
     max_accel: float = 0.0
     kp: np.ndarray = field(default_factory=lambda: np.zeros(0))
     kd: np.ndarray = field(default_factory=lambda: np.zeros(0))
@@ -86,6 +92,15 @@ class SafetyReport:
         return " ".join(parts) if parts else "ok"
 
 
+def posture_tilt_deg(quat_wxyz, up_axis_body) -> float:
+    """Angle (deg) between a body-frame axis and true up: 0 when the robot lies exactly as in its start pose."""
+    w, x, y, z = (float(v) for v in quat_wxyz)
+    world_up_in_body = np.array([2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)])
+    u = np.asarray(up_axis_body, dtype=np.float64)
+    c = float(np.dot(world_up_in_body, u) / max(1e-9, float(np.linalg.norm(u))))
+    return math.degrees(math.acos(min(1.0, max(-1.0, c))))
+
+
 class SafetyGuard:
     def __init__(self, joint_map: JointMap, config: Optional[SafetyConfig] = None):
         self.jm = joint_map
@@ -100,6 +115,8 @@ class SafetyGuard:
             for g in ("left_leg", "right_leg", "waist"):
                 if g in joint_map.groups:
                     self.max_slew[joint_map.groups[g]] = self.cfg.max_slew_legs_waist
+        if not 0.0 < float(self.cfg.effort_frac) <= 1.0:
+            raise ValueError(f"effort_frac {self.cfg.effort_frac} must be in (0, 1]: the guard only tightens")
         self.trip_kd = (
             np.asarray(self.cfg.trip_kd, dtype=np.float64) if self.cfg.trip_kd is not None else joint_map.kd.copy()
         )
@@ -177,10 +194,16 @@ class SafetyGuard:
             rpy = quat_to_rpy(state.imu_quat)
             rep.roll_deg = math.degrees(rpy[0])
             rep.pitch_deg = math.degrees(rpy[1])
-            if (
-                abs(rep.roll_deg) > self.cfg.max_tilt_deg or abs(rep.pitch_deg) > self.cfg.max_tilt_deg
-            ) and not self.tripped:
-                self.trip(f"tilt roll={rep.roll_deg:.1f} pitch={rep.pitch_deg:.1f} deg")
+            if self.cfg.up_axis_body is not None:
+                rep.tilt_deg = posture_tilt_deg(state.imu_quat, self.cfg.up_axis_body)
+                if rep.tilt_deg > self.cfg.max_tilt_deg and not self.tripped:
+                    self.trip(f"tilt {rep.tilt_deg:.1f} deg away from the posture's up axis")
+            else:
+                rep.tilt_deg = max(abs(rep.roll_deg), abs(rep.pitch_deg))
+                if (
+                    abs(rep.roll_deg) > self.cfg.max_tilt_deg or abs(rep.pitch_deg) > self.cfg.max_tilt_deg
+                ) and not self.tripped:
+                    self.trip(f"tilt roll={rep.roll_deg:.1f} pitch={rep.pitch_deg:.1f} deg")
 
         if self.tripped:
             rep.tripped = True
@@ -211,7 +234,8 @@ class SafetyGuard:
         # 4. torque clip: |kp (q* - q)| <= effort
         if self.cfg.torque_clip:
             with np.errstate(divide="ignore", invalid="ignore"):
-                max_err = np.where(kp_in > 0, self.jm.effort / np.where(kp_in > 0, kp_in, 1.0), np.inf)
+                effort = self.jm.effort * float(self.cfg.effort_frac)
+                max_err = np.where(kp_in > 0, effort / np.where(kp_in > 0, kp_in, 1.0), np.inf)
             err = target - q
             err_c = np.clip(err, -max_err, max_err)
             rep.torque_clipped = np.abs(err_c - err) > 1e-12

@@ -75,9 +75,6 @@ public sealed record SkillInfoDto(
     [property: JsonPropertyName("version")] int? Version = null,
     [property: JsonPropertyName("versions")] List<SkillVersionDto>? Versions = null,
     [property: JsonPropertyName("robot")] SkillRobotCopyDto? Robot = null,
-    // UNITE (PoPunkouterSoftware/docs/unite): Train makes UNITE brains only; skills that need a command cannot be one yet
-    [property: JsonPropertyName("trainable")] bool Trainable = true,
-    [property: JsonPropertyName("train_why_not")] string? TrainWhyNot = null,
     // "unite" | "legacy" | null: the interface of the brain that runs now
     [property: JsonPropertyName("interface")] string? Interface = null,
     // the active version is in the UNITE brain store (PoPunkouterSoftware/docs/unite/brains.json)
@@ -150,12 +147,6 @@ public sealed record ActivateSkillRequest(
     // the owner confirmed replacing a stand-proven active version with one that is not (docs/prd.md 4.2)
     [property: JsonPropertyName("replace_proven")] bool ReplaceProven = false);
 
-public sealed record SkillCurveDto(
-    [property: JsonPropertyName("iter")] List<int> Iter,
-    [property: JsonPropertyName("track_err_deg")] List<double> TrackErrDeg,
-    [property: JsonPropertyName("reward")] List<double> Reward,
-    [property: JsonPropertyName("time_s")] List<double> TimeS);
-
 public sealed record GateRunDto(
     [property: JsonPropertyName("mean_err_deg")] double? MeanErrDeg = null,
     [property: JsonPropertyName("max_err_deg")] double? MaxErrDeg = null,
@@ -190,19 +181,14 @@ public sealed record SkillTrainingDto(
     [property: JsonPropertyName("train_time_s")] double? TrainTimeS = null,
     [property: JsonPropertyName("device")] string? Device = null);
 
-/// <summary>GET /skills/detail: one version's training curve and validation report (the Library's results view).</summary>
+/// <summary>GET /skills/detail: one version's validation report and training record (the Library's results view).</summary>
 public sealed record SkillDetailDto(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("skill")] string? Skill = null,
     [property: JsonPropertyName("version")] int? Version = null,
-    [property: JsonPropertyName("curve")] SkillCurveDto? Curve = null,
     [property: JsonPropertyName("validation")] SkillValidationDto? Validation = null,
     [property: JsonPropertyName("training")] SkillTrainingDto? Training = null,
     [property: JsonPropertyName("error")] string? Error = null);
-
-public sealed record TrainSkillRequest(
-    [property: JsonPropertyName("behaviour")] string Behaviour,
-    [property: JsonPropertyName("iters")] int? Iters = null);
 
 public sealed record HeadReadoutDto(
     [property: JsonPropertyName("t")] double? T,

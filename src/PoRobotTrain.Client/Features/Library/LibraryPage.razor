@@ -10,79 +10,40 @@
 
 <PageTitle>Skills — PoRobotTrain</PageTitle>
 
-@* SKILLS: the one page for everything the robot can play (UI audit 2026-11-30 merged the old Train page into the
-   Library; /skills and /library both open it). Per trained skill: status, accuracy, Use (opens Robots with it
-   selected), Train, Copy to robot, Share (portable world behaviours only, docs/prd.md rule 4b), and its training
-   sessions folded underneath: when, accuracy, check, the three promotion gates (docs/prd.md E2), Play / Results /
-   Make active / Mark stand-proven / Reject. Then the coded moves and the taught poses. Advanced adds the raw numbers,
-   the simulation lab tools (Duel, Gap check, Training montage). Running on the real robot stays on
-   the Robots page. *@
+@* SKILLS: the one page for everything the robot can play (/skills and /library both open it). No training here: brains
+   are trained and evaluated in PoPunkouterSoftware (owner decision 2026-12-03); this page lists the installed ones.
+   Per skill: status, accuracy, Use (opens Robots with it selected), Copy to robot, Share (portable world behaviours
+   only, docs/prd.md rule 4b), and its stored sessions folded underneath: when, accuracy, check, the three promotion
+   gates (docs/prd.md E2), Play / Results / Make active / Mark stand-proven / Reject. Then the taught poses. Advanced
+   adds the raw numbers. Running on the real robot stays on the Robots page. *@
 <div class="lib-page lib-page--stack">
     <section class="po-card">
         <div class="ctrl-top">
             <div>
                 <h1 class="dash-h1">SKILLS</h1>
-                <span class="po-muted">Train and manage RL skills, or teach a new head pose. <b>Use</b> opens a skill on <a href="/">Operate</a>; coded moves are ready there without training.</span>
+                <span class="po-muted">Installed RL brains (trained in PoPunkouterSoftware), or teach a new head pose. <b>Use</b> opens a skill on <a href="/">Operate</a>; coded moves are ready there without a brain. UNITE brains and the R1 bench: <a href="/brains">UNITE brains</a>.</span>
             </div>
-            <span class="po-pill @(Training ? "po-pill--blue" : Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Training ? "TRAINING" : Ui.Online ? "READY" : "OFFLINE")</span>
+            <span class="po-pill @(Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Ui.Online ? "READY" : "OFFLINE")</span>
         </div>
         <div class="lib-tabs" role="tablist" aria-label="Skills views">
             <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Trained skills (@Skills.Count)</RadzenButton>
             <RadzenButton class="@($"po-plain po-chip {(_view == "teach" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "teach") ? "true" : "false")" Click='() => _view = "teach"'>Teach a pose</RadzenButton>
         </div>
-        <a class="po-chip lib-compare-link" href="/lab/compare">Compare &amp; gap check →</a>
+        <a class="po-chip lib-compare-link" href="/lab/compare">Gap check (sim vs real) →</a>
         <div class="btn-row">
-            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle)"
-                          title="Trains every skill that can be trained here (UNITE brains: 131 inputs → 28 outputs, policy.onnx + policy.json), one after another"
-                          Click='() => TrainAsync("all")'>Train all skills</RadzenButton>
             @if (!Ui.Online)
             {
                 <span class="po-muted">Behaviour service offline: start <code>python -m robotcontrol.behaviours.service</code>.</span>
             }
-            else if (!IsIdle && !Training)
+            else if (!IsIdle)
             {
                 <span class="po-muted">Busy: @Ui.Status?.Job is running.</span>
             }
             else if (Ui.Advanced)
             {
-                <span class="po-muted">Every brain trained here is a UNITE brain (131 → 28, with a <code>policy.json</code> sidecar), so the same <code>policy.onnx</code> runs on the virtual robot and on the R1.</span>
+                <span class="po-muted">New brains are UNITE brains (131 → 28, with a <code>policy.json</code> sidecar), trained and evaluated in PoPunkouterSoftware; the same <code>policy.onnx</code> runs on the virtual robot and on the R1.</span>
             }
         </div>
-        @if (Training)
-        {
-            var p = Ui.Status?.Progress;
-            var pct = p is { Total: > 0 } ? 100.0 * p.Done / p.Total : 0;
-            <div class="rb-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@pct.ToString("0", Inv)">
-                <div class="rb-progress__bar" style="width:@pct.ToString("0.#", Inv)%"></div>
-            </div>
-            <div class="sk-metrics">
-                <span><b>@(string.IsNullOrEmpty(p?.Skill) ? "Starting…" : p.Skill.Replace('_', ' '))</b> · @(pct.ToString("0", Inv))%@(p?.EtaS is double eta && eta > 0.5 ? $" · about {UiFormat.Duration(eta)} left" : string.Empty)</span>
-                @if (string.Equals(p?.Phase, "validating", StringComparison.OrdinalIgnoreCase))
-                {
-                    <span class="po-pill po-pill--blue">CHECKING…</span>
-                }
-                @if (Ui.Advanced)
-                {
-                    @if (p?.TrackErrDeg is double err)
-                    {
-                        <span>Track error: <b>@err.ToString("0.00", Inv)°</b></span>
-                    }
-                    @if (p?.Reward is double rew)
-                    {
-                        <span>Reward: <b>@rew.ToString("0.000", Inv)</b></span>
-                    }
-                    @if (p?.Fps is double fps)
-                    {
-                        <span>Speed: <b>@fps.ToString("N0", Inv)</b> steps/s@(!string.IsNullOrEmpty(p.Device) ? $" ({p.Device})" : string.Empty)</span>
-                    }
-                }
-            </div>
-            <div class="po-muted">The active versions stay in use until a new session passes its check.</div>
-            @if (!_modalOpen)
-            {
-                <RadzenButton class="po-plain po-btn" Click="ShowTrainingWindow">Show training window</RadzenButton>
-            }
-        }
         @if (ShareOutcome is { } so)
         {
             <div class="po-toast">@so</div>
@@ -121,9 +82,9 @@
     {
         <section class="po-card po-muted">No @(KindFilters.First(k => k.Id == _kind).Label.ToLowerInvariant()) yet.</section>
     }
-    @if (_kind == "legacy" || (_kind == "all" && Skills.Any(s => !s.Trainable)))
+    @if (_kind == "legacy")
     {
-        <div class="po-muted lib-note">Legacy skills keep running here, but cannot be retrained yet: they need a target or a rhythm, and the UNITE R1 format has no input for one.</div>
+        <div class="po-muted lib-note">Legacy brains keep running here unchanged; they are never migrated or retrained in this app.</div>
     }
     <div class="lib-cards">
     @foreach (var s in ShownSkills)
@@ -133,7 +94,7 @@
         <section class="@($"po-card lib-skill {(open ? "lib-skill--open" : string.Empty)}")">
             <div class="ctrl-top">
                 <div>
-                    <h2 class="lib-title">@s.Label <span class="po-muted">@(s.Version is int av ? $"v{av}" : "not trained")</span></h2>
+                    <h2 class="lib-title">@s.Label <span class="po-muted">@(s.Version is int av ? $"v{av}" : "no brain")</span></h2>
                     <div class="po-muted">@Plain(s.Desc)</div>
                 </div>
                 <span class="lib-pills">
@@ -159,10 +120,7 @@
                 <div class="why">@(Ui.Advanced ? s.Reason : WhyPlain(s.State))</div>
             }
             <div class="lib-actions">
-                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open the Robots page with this skill selected" : "Train it first")" Click="() => Use(s.Id)">Use</RadzenButton>
-                <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle || !s.Trainable)" title="@(s.Trainable ? "Train a new session on this computer; the active version stays until it passes" : s.TrainWhyNot)" Click="() => TrainAsync(s.Id)">
-                    @(IsTrainingSkill(s.Id) ? "Training…" : s.State == "untrained" ? "Train" : "Retrain")
-                </RadzenButton>
+                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open the Robots page with this skill selected" : "No validated brain installed")" Click="() => Use(s.Id)">Use</RadzenButton>
                 <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle)" title="Copies the active version to the robot; nothing moves" Click="() => PushAsync(s.Id)">
                     @(IsJob("push") && _busySkill == s.Id ? "Copying…" : "Copy to robot")
                 </RadzenButton>
@@ -264,12 +222,9 @@
     }
     else
     {
-        <TeachPosePanel Skills="Skills" Online="Ui.Online" IsIdle="IsIdle" OnTrain="TrainAsync" />
+        <TeachPosePanel Skills="Skills" Online="Ui.Online" IsIdle="IsIdle" />
     }
 </div>
-
-<TrainProgressModal Open="_modalOpen" Status="Ui.Status" SkillId="@(_busySkill ?? string.Empty)" BaselineAt="_trainBaseline"
-                    StartError="@_trainError" OnClose="() => _modalOpen = false" />
 
 @code {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -284,15 +239,12 @@
                 : $"Not shared: {r.Reason}")
         : null;
 
-    private bool _modalOpen;
-    private double _trainBaseline;
-    private string? _trainError;
     private string? _openSkill;
     private int _openVersion;
     private SkillDetailDto? _detail;
     private string _view = "trained";
 
-    private static readonly HashSet<string> CompareTools = ["duel", "gap", "montage"];
+    private static readonly HashSet<string> CompareTools = ["gap"];
 
     /// <summary>Skills whose training sessions are unfolded.</summary>
     private readonly HashSet<string> _sessions = [];
@@ -307,30 +259,14 @@
 
     private IDisposable? _pollLease;
 
-    private bool Training => IsJob("train");
-
-    private bool IsTrainingSkill(string id) => Training && (_busySkill == id || _busySkill == "all" || Ui.Status?.Progress?.Skill == id);
-
     private void Use(string id) => Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(id)}");
 
     private static string WhyPlain(string state) => state switch
     {
-        "failed" => "Its last training didn't meet the accuracy bar. Retrain it.",
-        "unvalidated" => "Trained but not checked yet. Retrain to check it.",
-        _ => "Not trained yet. Press Train (a few minutes, on this PC).",
+        "failed" => "Its brain didn't meet the accuracy bar.",
+        "unvalidated" => "Its brain has not been checked yet.",
+        _ => "No brain installed yet. Brains are trained in PoPunkouterSoftware.",
     };
-
-    /// <summary>Reopen the window for a run in progress (also one started from another page).</summary>
-    private void ShowTrainingWindow()
-    {
-        if (string.IsNullOrEmpty(_busySkill))
-        {
-            _busySkill = Ui.Status?.Progress?.Skill is { Length: > 0 } sk ? sk : "all";
-            _trainBaseline = Ui.Status?.Results.GetValueOrDefault("train")?.At ?? 0;
-        }
-        _trainError = null;
-        _modalOpen = true;
-    }
 
     private IReadOnlyList<SkillInfoDto> Skills => Ui.Status?.Skills ?? [];
 
@@ -370,7 +306,7 @@
         "ready" => "READY",
         "failed" => "DIDN'T PASS",
         "unvalidated" => "NEEDS CHECKING",
-        _ => "NEEDS TRAINING",
+        _ => "NO BRAIN",
     };
 
     private static string StateClass(string state) => state == "ready" ? "po-pill--ok" : state == "failed" ? "po-pill--bad" : string.Empty;
@@ -383,10 +319,6 @@
             return;
         }
         <div class="lib-grid">
-            <div>
-                <h3 class="lib-h3">Training · v@(d.Version)</h3>
-                @Chart(d.Curve)
-            </div>
             <div>
                 <h3 class="lib-h3">Benchmarks · @(d.Validation?.Passed == true ? "passed" : "did not pass")</h3>
                 <table class="lib-table">
@@ -420,36 +352,6 @@
             <td>@(bar is double bb ? $"< {bb:0.0}°" : "—")</td>
             <td class="@(ok ? "pass" : "fail")">@(ok ? "✓ pass" : "✕")</td>
         </tr>
-    };
-
-    /// <summary>Tracking error over training iterations: the curve the trainer logged (train_log.csv).</summary>
-    private static RenderFragment Chart(SkillCurveDto? c) => __builder =>
-    {
-        if (c is null || c.Iter.Count < 2)
-        {
-            <div class="po-muted">No training log for this session.</div>
-            return;
-        }
-        if (c.TrackErrDeg.Count != c.Iter.Count)
-        {
-            <div class="po-muted">Trained full-body on the floor (@c.Iter.Count iterations): that trainer logs rewards, not a head-error curve. The validation report below has its accuracy.</div>
-            return;
-        }
-        const double W = 520, H = 160, Pad = 28;
-        var maxE = Math.Max(1.0, c.TrackErrDeg.Max());
-        var n = c.Iter.Count;
-        string Pt(int i) => $"{(Pad + (W - Pad - 6) * i / (n - 1)).ToString("0.#", Inv)},{(H - Pad - (H - Pad - 8) * c.TrackErrDeg[i] / maxE).ToString("0.#", Inv)}";
-        var pts = string.Join(' ', Enumerable.Range(0, n).Select(Pt));
-        <svg class="lib-chart" viewBox="0 0 @W @H" role="img" aria-label="Tracking error during training, from @c.TrackErrDeg[0].ToString("0.0", Inv) to @c.TrackErrDeg[^1].ToString("0.0", Inv) degrees over @n iterations">
-            <line x1="@Pad" y1="@(H - Pad)" x2="@(W - 6)" y2="@(H - Pad)" stroke="#3a4152" />
-            <line x1="@Pad" y1="8" x2="@Pad" y2="@(H - Pad)" stroke="#3a4152" />
-            <text x="2" y="16" fill="#9aa3b5" font-size="11">@maxE.ToString("0", Inv)°</text>
-            <text x="10" y="@(H - Pad + 4)" fill="#9aa3b5" font-size="11">0</text>
-            <text x="@Pad" y="@(H - 8)" fill="#9aa3b5" font-size="11">iteration 1</text>
-            <text x="@(W - 90)" y="@(H - 8)" fill="#9aa3b5" font-size="11">@c.Iter[^1]</text>
-            <polyline fill="none" stroke="#8ab8ff" stroke-width="2" points="@pts" />
-        </svg>
-        <div class="po-muted">Tracking error (how far the head is from where it should be) while learning: @c.TrackErrDeg[0].ToString("0.0", Inv)° → @c.TrackErrDeg[^1].ToString("0.0", Inv)°.</div>
     };
 
     protected override async Task OnInitializedAsync()
@@ -496,17 +398,6 @@
         _toast = res.Ok
             ? "Publishing to the UNITE brain store (uploads the brain, then lists it in PoPunkouterSoftware/docs/unite/brains.json)…"
             : res.Error;
-    }
-
-    private async Task TrainAsync(string id)
-    {
-        _busySkill = id;
-        _trainBaseline = Ui.Status?.Results.GetValueOrDefault("train")?.At ?? 0;
-        var res = await Api.TrainSkillAsync(id);
-        _trainError = res.Ok ? null : res.Error ?? "the service refused";
-        _toast = null;
-        _modalOpen = true;
-        await Ui.RefreshNowAsync();
     }
 
     // ------------------------------------------------------------------ promotion gates (docs/prd.md E2)

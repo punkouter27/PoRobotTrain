@@ -1,9 +1,9 @@
 namespace PoRobotTrain.Api.Features.RobotControl;
 
 /// <summary>
-/// Per-request timeout for calls to the behaviour service. Most endpoints answer at once (5 s, as before); the skill
-/// tools of docs/sim_features.md run headless MuJoCo or read logs first (policy duel, gap check, training montage), so
-/// they get longer. The HttpClient's own timeout is the ceiling (Program.cs).
+/// Per-request timeout for calls to the behaviour service. Most endpoints answer at once (5 s, as before); the gap
+/// check of docs/sim_features.md reads and compares run logs first, so it gets longer. The HttpClient's own timeout is
+/// the ceiling (Program.cs).
 /// </summary>
 public sealed class RobotServiceTimeoutHandler : DelegatingHandler
 {
@@ -14,9 +14,17 @@ public sealed class RobotServiceTimeoutHandler : DelegatingHandler
 
     private static readonly Dictionary<string, TimeSpan> Slow = new(StringComparer.Ordinal)
     {
-        ["/skills/duel"] = TimeSpan.FromSeconds(90),
         ["/gap"] = TimeSpan.FromSeconds(60),
-        ["/skills/montage"] = TimeSpan.FromSeconds(60),
+        // UNITE bench (docs/service_api.md section 9): a library scan hashes every brain; a player start compiles the
+        // twin and settles its posture; push and fetch_log copy over ssh; a report rehearses the stage on the twin.
+        ["/unite/brains"] = TimeSpan.FromSeconds(30),
+        ["/unite/gate"] = TimeSpan.FromSeconds(30),
+        ["/unite/play/start"] = TimeSpan.FromSeconds(30),
+        ["/unite/gate/push"] = TimeSpan.FromSeconds(60),
+        ["/unite/stage/start"] = TimeSpan.FromSeconds(30),
+        ["/unite/stage/fetch_log"] = TimeSpan.FromSeconds(90),
+        ["/bringup/report"] = TimeSpan.FromSeconds(90),
+        ["/supine/diff"] = TimeSpan.FromSeconds(60),
     };
 
     // Reads the body here, so a socket dropped mid-body is caught (and retried) inside this handler.

@@ -38,23 +38,13 @@ Two modes: **lock-only** (always available, used by CI) and **full** (adds roles
 slots when `PoPunkouterSoftware/docs/unite/creatures/unitree_r1_a5/contract.json` is present, and refuses to load if its
 hashes disagree with the lock).
 
-## 3. `RobotControl/training/policy_guard.py` — the gate
+## 3. The export gate lives in PoPunkouterSoftware
 
-Called at the end of every export (`export_level0.py`, `train_head_skill.py`). It shells out to
-`PoPunkouterSoftware/docs/unite/tools/verify_policy.py` and classifies the result:
-
-| Result | Meaning | Behaviour |
-|---|---|---|
-| **conforming** | 131 / 28, hashes line up | pass, optionally write the sidecar |
-| **legacy** | matches a recorded legacy interface | **export allowed**, logged as non-portable |
-| **foreign** | neither | **abort** — a new interface nobody signed off on |
-
-`UNITE_STRICT=1` turns legacy into an abort. The runtime prerequisite is now met — the twin feeds 131 and
-drives 28 roles (section 5) — so flip it when the next policy is retrained on the role interface, knowing
-it will then stop the grandfathered Level 0 and head-skill exports on purpose.
-
-If `PoPunkouterSoftware/docs/unite` is absent (CI, fresh clone) the guard prints **NOT VERIFIED** and continues; the lock
-still pins the shapes, so nothing is silently unguarded.
+Since 2026-12-03 nothing is trained or exported here, so this repo has no export gate (the former
+`training/policy_guard.py` was removed with the trainers). Brains arrive with their `policy.json` sidecar from
+PoPunkouterSoftware; `scripts/accept_brain.ps1` checks the sidecar (`verify_policy.py --portable`) and plays the brain
+on the twin before anything is installed, and `role_interface.for_policy` refuses a sidecar whose hashes disagree with
+`contracts.lock.json`.
 
 ## 4. `agents/registry.json` — what exists today
 
@@ -75,7 +65,7 @@ registry counts git-tracked `.onnx` only, so it reads the same locally and in CI
 | `nod_yes`, `shake_no` (v1) | 6 / 1 | `r1_head_skill_single` |
 | all five head skills **v2** | 131 / 28 | `unite_131_28@526e01aaf5153f7f` |
 | `hold_centre` v3-v6 (and the live `hold_centre` copy of v5) | 131 / 28 | `unite_131_28@94377ebae772ff6c` |
-| walk sandbox (not in this repo) | 83 / 24 | `r1_level2_velocity` |
+| former walk sandbox (removed 2026-12-03) | 83 / 24 | `r1_level2_velocity` |
 
 The v1 and Level 0 policies carry normalisation **inside** the ONNX graph, an R9 violation, so they can
 only be retrained, never ported.
@@ -94,52 +84,14 @@ real-Earth envelope v2). On 2026-12-02 the lock was re-pinned to UNITE contract 
 now refuses them on the interface hash (R14) and the registry lists them as legacy. They come back only by
 retraining under UNITE, never by re-exporting or re-hashing.
 
-### Head skills are trained as UNITE brains (2026-11-29)
+### Head skills come from PoPunkouterSoftware (2026-12-03)
 
-`train_head_skill` (the web app's Train button) trains **only** UNITE brains:
-
-- obs[131] → action[28] built by `behaviours/head_skills.UniteLayout`, whose slot table comes from
-  `configs/contract.py` and is checked against `RoleObs` in `tests/test_unite_head_skill.py` (R6–R8, R12);
-- plain MLP, no normaliser in the graph (R9); one R24 line naming the contract and interface hash;
-- the export ends in `policy_guard.check(strict=True, write_sidecar=True)`, so anything that is not the
-  contract's 131/28 aborts, and `policy.json` (the R10 sidecar) is written beside `policy.onnx` (R11);
-- `deploy.yaml` / `deploy.json` carry the contract table (`unite`) and the head `role_indices`, so the Jetson
-  (no contract file) builds the same 131 floats;
-- the policy outputs all 28 roles; only the head roles drive motors, and the other 26 are trained toward 0
-  (`w_idle_roles`), checked by validation, so an app that applies all 28 holds the body at its default pose.
-
-Only command-free skills fit: Hold Centre and taught poses. Look At needs a target and Nod / Shake / Glance
-need a phase and size; the contract has no slot for either (`velocity_commands` is vx/vy/wz, `gait_phase`
-is the walk clock), so Train refuses them (`head_skills.unite_why_not`). Their existing brains stay
-runnable as legacy. Making them UNITE needs a skill-command slot in the contract: a `roles_version` /
-interface bump in `PoPunkouterSoftware/docs/unite`, which is a fleet-wide retrain (R5, R27).
-
-### Head skills are trained full-body on the floor (2026-11-29, supersedes the stand training above)
-
-A brain is only *portable* when its training card proves it was trained across the whole real-Earth envelope
-and passes all 10 test corners (R35-R41). A head-only brain welded to the stand cannot honestly claim that, so
-`train_head_skill` (the web app's Train button) now trains the UNITE way by default:
-
-- `training/unite/train.py --head-target PITCH,YAW --skill-name <skill>`: the R1 stands **free on the floor**
-  with every joint driven by the brain (zero velocity command, the `stand` skill) and holds its head at the target
-  (`task_head_track`), under the full envelope: friction 0.3-1.5, 8 deg slopes, 3 cm rough ground, 0.8 m/s
-  pushes, -1/+3 kg, CoM offsets, weak motors, PD gain spread, 0-25 ms latency, sensor noise and gyro bias
-  (MuJoCo Warp on the GPU, `.venv-train`, 4096 worlds, about 147M steps by default);
-- the card is `skill.kind: "posture"` with `head_target_rad`; the 10-corner evaluation records falls, torque,
-  joint-limit hits and the head error per corner (`eval.json`); the sidecar is written by `policy_guard`;
-- `train_head_skill` packages the run as the next head-skill version (`policy.onnx`, `policy.json`,
-  `policy.training.json`, `train_log.csv`, `eval.json`, `deploy.yaml` with `body: full`) and writes the R45 run
-  report;
-- the gate (`validate_head_skill.validate_floor`) passes only when the sidecar says **portable**, the head
-  error is under the skill's bars on the flat floor and at the worst corner, and the robot's own stand runner
-  (head joints powered, every other motor unpowered) runs it to the end. A failed run never replaces the active
-  version.
-
-Where it runs: another app applies all 28 actions and the R1 stands on the floor. The physical R1's stand runner still powers only
-the head (AGENTS.md safety contract); the brain's head output is checked on that path by the gate.
-
-`train_head_skill --stand` keeps the old head-only stand trainer for quick dev brains (never portable).
-`train_head_skill <skill> --from-run logs/unite/head/<run>` packages a finished floor run without training.
+Head skills used to be trained here (`train_head_skill`, the web app's Train button, first on the stand and from
+2026-11-29 full-body on the floor). That trainer was removed on 2026-12-03: new head-skill brains are trained and
+certified in PoPunkouterSoftware and installed under `RobotControl/models/head_skills/<skill>/`. The brains already
+installed (v1, v2 and `hold_centre` v3-v6) stay runnable as legacy and are never migrated or promoted. Only
+command-free skills (Hold Centre, taught poses) fit the 131/28 contract; Look At, Nod, Shake and Glance need a
+skill-command slot the contract does not have (`head_skills.unite_why_not`).
 
 ## 5. `RobotControl/execution/role_interface.py` — the runtime that consumes the interface
 

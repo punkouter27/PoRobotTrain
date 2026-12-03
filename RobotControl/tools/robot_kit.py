@@ -65,6 +65,42 @@ def _add_tree(tar: tarfile.TarFile, src: Path, arc: str, exclude=frozenset()) ->
     return n
 
 
+def code_sha256() -> str:
+    """One hash over the runtime code and contract the kit ships (the robotcontrol files _add_tree packs, plus
+    contract_files()), so the laptop can tell whether the robot runs the code it has now."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for p in sorted(PACKAGE_DIR.rglob("*")):
+        rel = p.relative_to(PACKAGE_DIR)
+        if any(part in EXCLUDE_DIRS for part in rel.parts) or p.suffix == ".pyc" or not p.is_file():
+            continue
+        h.update(rel.as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    for arc, text in sorted(contract_files().items()):
+        h.update(arc.encode() + b"\0" + text.encode("utf-8") + b"\0")
+    return h.hexdigest()
+
+
+def robot_kit_status(host: Optional[str] = None) -> dict:
+    """{"current": bool, "robot": <its code_sha256 or None>, "laptop": <code_sha256()>} from the robot's KIT_MANIFEST."""
+    import subprocess
+
+    from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS
+
+    laptop = code_sha256()
+    r = subprocess.run(
+        ["ssh", *SSH_OPTS, host or ROBOT_HOST, f"cat {ROBOT_DIR}/KIT_MANIFEST.json"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    try:
+        robot = json.loads(r.stdout).get("code_sha256")
+    except ValueError:
+        robot = None
+    return {"current": robot == laptop, "robot": robot, "laptop": laptop}
+
+
 def _add_head_skills(tar: tarfile.TarFile) -> List[str]:
     """Only skills whose validation passed for their exact ONNX file (the robot re-checks the sha256)."""
     from ..behaviours.head_skills import SKILLS, SKILLS_SUBDIR, skill_status
@@ -129,6 +165,7 @@ def build(bundle: Path, out_dir: Path, vendor: Path) -> Path:
             "built": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "robotcontrol_files": n_pkg,
             "head_skills": skills,
+            "code_sha256": code_sha256(),
         }
         _add_text(tar, "KIT_MANIFEST.json", json.dumps(kit_manifest, indent=2))
     return out
