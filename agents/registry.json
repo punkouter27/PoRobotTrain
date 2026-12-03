@@ -4,7 +4,7 @@
     "creature": "unitree_r1_a5",
     "n_obs": 131,
     "n_action": 28,
-    "interface_sha256_16": "7473551f7baef194"
+    "interface_sha256_16": "baa53c0e2ab34bc8"
   },
   "policies": [
     {
@@ -36,98 +36,6 @@
       ],
       "sidecars": [
         "RobotControl/models/head_skills/glance_around/versions/v2/deploy.json"
-      ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
-    },
-    {
-      "name": "hold_centre",
-      "sha256": "a53eb9fa2bae4c359885a36dc1f679f407b6bfb464aecfdc7ce5f689e175c6ec",
-      "n_obs": 131,
-      "n_action": 28,
-      "status": "legacy",
-      "legacy_interface": "unite_131_28@94377ebae772ff6c",
-      "paths": [
-        "RobotControl/models/head_skills/hold_centre/policy.onnx",
-        "RobotControl/models/head_skills/hold_centre/versions/v5/policy.onnx"
-      ],
-      "sidecars": [
-        "RobotControl/models/head_skills/hold_centre/deploy.json",
-        "RobotControl/models/head_skills/hold_centre/versions/v5/deploy.json"
-      ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
-    },
-    {
-      "name": "v1",
-      "sha256": "d3527c35f6c6638da8d622f881403d0b3d194abdaea3f1cc3d746c0e7a2c24ed",
-      "n_obs": 9,
-      "n_action": 2,
-      "status": "legacy",
-      "legacy_interface": "r1_head_skill",
-      "paths": [
-        "RobotControl/models/head_skills/hold_centre/versions/v1/policy.onnx"
-      ],
-      "sidecars": [
-        "RobotControl/models/head_skills/hold_centre/versions/v1/deploy.json"
-      ],
-      "note": "not cross-compatible; do not reuse"
-    },
-    {
-      "name": "v2",
-      "sha256": "f03ddfe0599cb883ecfbb6caa92f9931d58625bee1489503a52fae60761b929c",
-      "n_obs": 131,
-      "n_action": 28,
-      "status": "legacy",
-      "legacy_interface": "unite_131_28@526e01aaf5153f7f",
-      "paths": [
-        "RobotControl/models/head_skills/hold_centre/versions/v2/policy.onnx"
-      ],
-      "sidecars": [
-        "RobotControl/models/head_skills/hold_centre/versions/v2/deploy.json"
-      ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
-    },
-    {
-      "name": "v3",
-      "sha256": "84c158244cbc125a0781a1e41c7efe48993dcbc7049e81ba8642ead3f3303443",
-      "n_obs": 131,
-      "n_action": 28,
-      "status": "legacy",
-      "legacy_interface": "unite_131_28@94377ebae772ff6c",
-      "paths": [
-        "RobotControl/models/head_skills/hold_centre/versions/v3/policy.onnx"
-      ],
-      "sidecars": [
-        "RobotControl/models/head_skills/hold_centre/versions/v3/deploy.json"
-      ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
-    },
-    {
-      "name": "v4",
-      "sha256": "6ca5f22f2649cc0b75c730fd09d2b17066d5a2e250206c631172a7c0c18dc44c",
-      "n_obs": 131,
-      "n_action": 28,
-      "status": "legacy",
-      "legacy_interface": "unite_131_28@94377ebae772ff6c",
-      "paths": [
-        "RobotControl/models/head_skills/hold_centre/versions/v4/policy.onnx"
-      ],
-      "sidecars": [
-        "RobotControl/models/head_skills/hold_centre/versions/v4/deploy.json"
-      ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
-    },
-    {
-      "name": "v6",
-      "sha256": "6345023dbac3c18eb4228e67f9b63cfe9a0c083ad88b80c102a0afc9ec3639ae",
-      "n_obs": 131,
-      "n_action": 28,
-      "status": "legacy",
-      "legacy_interface": "unite_131_28@94377ebae772ff6c",
-      "paths": [
-        "RobotControl/models/head_skills/hold_centre/versions/v6/policy.onnx"
-      ],
-      "sidecars": [
-        "RobotControl/models/head_skills/hold_centre/versions/v6/deploy.json"
       ],
       "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
     },
@@ -245,10 +153,10 @@
     }
   ],
   "summary": {
-    "files_on_disk": 21,
-    "distinct_policies": 15,
+    "files_on_disk": 14,
+    "distinct_policies": 9,
     "conforming": 0,
-    "legacy": 15,
+    "legacy": 9,
     "foreign": 0
   }
 }

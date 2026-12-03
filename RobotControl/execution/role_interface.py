@@ -3,7 +3,7 @@
 RULES.md R6-R8 (layout) and R13/R14 (adopt-or-refuse) in ``PoPunkouterSoftware/docs/unite/RULES.md``. This is the app-side
 half of the contract: it builds the observation the creature contract defines, then turns the 28 actions
 into joint targets with ``clip(default + a*scale, soft_lo, soft_hi)``. Role order, mask, defaults, gains,
-scales, limits and the one-hot index all come from the pinned contract — nothing is hand-copied, so a
+scales, limits and the morphology descriptor all come from the pinned contract — nothing is hand-copied, so a
 contract bump breaks the *load* instead of the robot.
 
 The legacy ``ObservationBuilder`` is untouched. This path is chosen only when the ONNX is exactly
@@ -35,10 +35,24 @@ ROLE_SLOTS = (
     "velocity_commands",
     "gait_phase",
     "role_mask",
-    "morphology_onehot",
+    "morphology_desc",
 )
+# The last block names the body. Contract v3 (UNITE CHANGELOG v3.0): ``morphology_desc``, 8 continuous floats copied
+# from ``roles.morphology_desc`` (the slot's scale applied like any other slot). It replaced v1/v2's
+# ``morphology_onehot``; a contract that still has the one-hot is refused at load (re-pin to v3).
 DEFAULT_GAIT_PERIOD_S = 0.8
 MOVING_COMMAND_THRESHOLD = 0.1
+
+
+def morphology_desc(roles: dict, slots: Dict[str, tuple]) -> np.ndarray:
+    """The contract's ``roles.morphology_desc`` (unscaled), checked against the ``morphology_desc`` slot size."""
+    if "morphology_onehot" in slots:
+        raise ValueError("contract is UNITE v1/v2 (morphology_onehot); this runtime builds the v3 morphology_desc")
+    desc = roles.get("morphology_desc")
+    size = int(slots["morphology_desc"][1]) if "morphology_desc" in slots else -1
+    if desc is None or len(desc) != size:
+        raise ValueError(f"roles.morphology_desc has {None if desc is None else len(desc)} values, slot wants {size}")
+    return np.asarray(desc, dtype=np.float64)
 
 
 class RoleObs:
@@ -53,8 +67,7 @@ class RoleObs:
             s["name"]: (int(s["start"]), int(s["size"]), float(s["scale"])) for s in contract["observation"]["slots"]
         }
         self.n_obs = int(contract["observation"]["n_obs"])
-        self.onehot_size = int(contract["roles"].get("morphology_onehot_size", 8))
-        self.morphology_id = int(contract["roles"].get("morphology_id", 0))
+        self.morphology = morphology_desc(contract["roles"], self.slots)
         self.joint_index = dict(joint_index)
 
         self.joint_of_role: Dict[str, int] = {}
@@ -111,10 +124,6 @@ class RoleObs:
         else:
             gait = np.zeros(2)
 
-        onehot = np.zeros(self.onehot_size, dtype=np.float64)
-        if 0 <= self.morphology_id < self.onehot_size:
-            onehot[self.morphology_id] = 1.0
-
         blocks = {
             "joint_pos_rel": pos,
             "joint_vel": vel,
@@ -124,7 +133,7 @@ class RoleObs:
             "velocity_commands": cmd,
             "gait_phase": gait,
             "role_mask": self.mask,
-            "morphology_onehot": onehot,
+            "morphology_desc": self.morphology,
         }
         for name, values in blocks.items():
             start, size, scale = self.slots[name]

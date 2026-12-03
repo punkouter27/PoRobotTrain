@@ -63,8 +63,11 @@ UNITE_SLOTS = (
     "velocity_commands",
     "gait_phase",
     "role_mask",
-    "morphology_onehot",
+    "morphology_desc",
 )
+# The body block (last slot) is contract v3's "morphology_desc": 8 continuous floats, copied into the table from the
+# contract's roles.morphology_desc. Tables from contract v1/v2 ("morphology_onehot", interface 94377eba) are refused:
+# those brains were removed with the v3 move and must be retrained.
 
 
 class UniteLayout:
@@ -81,11 +84,17 @@ class UniteLayout:
         self.mask = np.asarray(table["role_mask"], dtype=np.float32)
         self.role_joint = list(table["role_joint"])  # joint name per role, None when the creature has no joint there
         self.role_default = np.asarray(table["role_default"], dtype=np.float64)
-        self.onehot = np.zeros(int(table["onehot_size"]), dtype=np.float32)
-        mid = int(table["morphology_id"])
-        if 0 <= mid < self.onehot.shape[0]:
-            self.onehot[mid] = 1.0
         self.slots = {k: (int(v[0]), int(v[1]), float(v[2])) for k, v in table["slots"].items()}
+        if "morphology_onehot" in self.slots:
+            raise ValueError(
+                "UNITE table is contract v1/v2 (morphology_onehot); UNITE v3 uses morphology_desc: retrain this brain"
+            )
+        self.morphology = np.asarray(table.get("morphology_desc") or [], dtype=np.float32)
+        if "morphology_desc" in self.slots and self.morphology.shape[0] != self.slots["morphology_desc"][1]:
+            raise ValueError(
+                f"UNITE table morphology_desc has {self.morphology.shape[0]} values, "
+                f"the slot wants {self.slots['morphology_desc'][1]}"
+            )
         self.action_clip = (float(table["action_clip"][0]), float(table["action_clip"][1]))
         self.interface_sha256 = str(table.get("interface_sha256", ""))
         missing = [s for s in UNITE_SLOTS if s not in self.slots]
@@ -124,8 +133,8 @@ class UniteLayout:
                 "role_mask": [int(m) for m in f["roles"]["mask"]],
                 "role_joint": role_joint,
                 "role_default": role_default,
-                "morphology_id": int(f["roles"].get("morphology_id", 0)),
-                "onehot_size": int(f["roles"].get("morphology_onehot_size", 8)),
+                "contract_version": int(f.get("contract_version", 1)),
+                "morphology_desc": [float(x) for x in f["roles"].get("morphology_desc") or []],
                 "slots": {
                     s["name"]: [int(s["start"]), int(s["size"]), float(s["scale"])] for s in f["observation"]["slots"]
                 },
@@ -168,7 +177,7 @@ class UniteLayout:
             "velocity_commands": np.zeros((n, 3)),
             "gait_phase": np.zeros((n, 2)),
             "role_mask": np.tile(self.mask, (n, 1)),
-            "morphology_onehot": np.tile(self.onehot, (n, 1)),
+            "morphology_desc": np.tile(self.morphology, (n, 1)),
         }
         obs = np.zeros((n, self.n_obs), dtype=np.float32)
         for name, v in blocks.items():
