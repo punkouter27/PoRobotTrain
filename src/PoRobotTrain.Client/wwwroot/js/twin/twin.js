@@ -14,8 +14,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as fk from "./fk.js";
 
-// A still robot is redrawn this often (ms); anything moving is drawn every frame (_frame).
+// Frame gaps (ms, _frame): a still robot is redrawn every IDLE_MS, a still robot with a pulsing status colour every
+// PULSE_MS; anything moving is drawn every frame, at most every SOFTWARE_MS on a software rasteriser.
 const IDLE_MS = 100;
+const PULSE_MS = 50;
+const SOFTWARE_MS = 33;
 const DRACO_PATH = new URL("../../lib/three@0.187.0/examples/jsm/libs/draco/gltf/", import.meta.url).href;
 const LOOKAT_MJ = [-0.08, 0.0, 0.78];
 // same presets as the server PNG renderer (RobotControl/behaviours/robot_view.py): azimuth, elevation, distance
@@ -412,7 +415,8 @@ class Twin {
 
   /**
    * One animation-loop tick. While something moves (joints easing toward a new target, the camera, walk mode, particles,
-   * a pulsing status colour, Lab FX, bloom, the cable) every frame is drawn; a still robot is redrawn every IDLE_MS.
+   * Lab FX, bloom, the cable) every frame is drawn; a still robot is redrawn every IDLE_MS (PULSE_MS while a status
+   * colour pulses).
    * Drawing a static scene 60 times a second kept the browser's GPU process busy for nothing (see init()).
    */
   _frame() {
@@ -473,9 +477,9 @@ class Twin {
       this.labFxOn ||
       this.bloomOn ||
       this.cableOn ||
-      this._pulsing ||
       (this.particles?.system?.emitters ?? []).some((e) => e.particles?.length > 0);
-    if (!live && now - (this._drawnAt ?? 0) < IDLE_MS) return;
+    const gap = live ? (this.softwareGpu ? SOFTWARE_MS : 0) : this._pulsing ? PULSE_MS : IDLE_MS;
+    if (now - (this._drawnAt ?? 0) < gap) return;
     this._dirty = false;
     this._drawnAt = now;
     if (this.bloomOn && this._postProcessing) this._postProcessing.render();
@@ -926,7 +930,7 @@ class Twin {
       }
       pulsing ||= amt > 0;
     }
-    this._pulsing = pulsing; // a status colour pulses (sin(time) in _statusMaterial): keep drawing every frame
+    this._pulsing = pulsing; // a status colour pulses (sin(time) in _statusMaterial): redraw it every PULSE_MS
     this._dirty = true;
   }
 

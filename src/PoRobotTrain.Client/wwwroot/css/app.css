@@ -768,7 +768,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   /* a column: with Advanced on, Twin3DView's legend and hand readout are siblings of the stage and, in a row, squeezed
      the 3D stage to its 2 px border */
   .mo-hero .motions-hero__twin { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-  .mo-hero .twin-stage { flex: 1 1 auto; height: auto; min-height: 260px; }
+  .mo-hero .twin-stage { flex: 1 1 auto; height: auto; min-height: 200px; }
   .mo-poses .pose-grid, .mo-poses > div:last-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (min-width: 1200px) and (min-height: 600px) {

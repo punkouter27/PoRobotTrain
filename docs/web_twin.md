@@ -47,6 +47,11 @@ GL/AL alongside three.js and Tone.js, which already cover rendering and audio.
   falls back to the server PNG render. The rest of the page is unaffected.
 - WebGPU is optional. Without it the renderer uses WebGL2 and the reach cloud is computed on the CPU, with
   bit-identical random samples.
+- A still robot is redrawn every 100 ms (50 ms while a status colour pulses); anything moving (joints easing, the
+  camera, walk mode, particles, Lab FX, bloom, cable) is drawn every frame. On a software rasteriser (SwiftShader in
+  headless Chromium, llvmpipe, Microsoft Basic Render) the twin also drops MSAA, the shadow map and the PMREM studio
+  light, uses pixel ratio 1 and draws at most ~30 fps. With the full profile the view kept the browser's shared GPU
+  process busy (~2 fps), API polls timed out behind it and Chromium could not take a screenshot (E2E `/motions`).
 - `/diag` live-probes every module, asset, GPU path and self-test listed above.
 
 ## Tests

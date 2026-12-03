@@ -234,8 +234,9 @@ dotnet test tests\PoRobotTrain.Integration -c Release --no-build
 powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1   # browser tier; add -Headed for hardware WebGPU
 ```
 
-Last full run (2026-12-03, after training moved to PoPunkouterSoftware): pytest 27 unit + 21 integration groups passed;
-Release build 0 warnings; Unit 36/36; Integration 33/33.
+Last full run (2026-12-03, "Complete brains only" + the /motions screenshot fix): pytest 51/51 groups passed; ruff,
+web build and joint catalog clean; Release build 0 warnings; Unit 36/36; Integration 42/42; E2E UI 21/21 and 20/21 (one
+intermittent HTTP 504 on /status, see the 2026-12-03 note in docs/web_twin.md).
 
 UI changes: the before/after report under `SCREENSHOTS/` is one command. It Release-publishes this tree and the
 `-Before` ref (default `HEAD~1`, a temporary worktree), runs each with the behaviour service in simulation, shoots `/`,
