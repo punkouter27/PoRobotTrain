@@ -14,6 +14,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as fk from "./fk.js";
 
+// A still robot is redrawn this often (ms); anything moving is drawn every frame (_frame).
+const IDLE_MS = 100;
 const DRACO_PATH = new URL("../../lib/three@0.187.0/examples/jsm/libs/draco/gltf/", import.meta.url).href;
 const LOOKAT_MJ = [-0.08, 0.0, 0.78];
 // same presets as the server PNG renderer (RobotControl/behaviours/robot_view.py): azimuth, elevation, distance
@@ -51,6 +53,20 @@ function limitStatus(j, q) {
   return { level: 0, degMargin };
 }
 
+/** True when WebGL2 runs on a software rasteriser (no GPU): SwiftShader, llvmpipe, Microsoft Basic Render Driver. */
+function softwareGpu() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 class Twin {
   constructor(canvas, opts) {
     this.canvas = canvas;
@@ -78,10 +94,15 @@ class Twin {
   }
 
   async init() {
-    const r = new THREE.WebGPURenderer({ canvas: this.canvas, antialias: true });
+    // A software rasteriser (SwiftShader in headless Chromium, llvmpipe, Microsoft Basic Render) gets a light profile:
+    // no MSAA, no shadow map, no PMREM studio light, pixel ratio 1. With the full profile the 3D view kept the browser's
+    // shared GPU process busy for tens of seconds (~2 fps): API polls behind it timed out, other tabs stalled and
+    // Chromium could not produce a frame for a screenshot (E2E /motions "Unable to capture screenshot").
+    this.softwareGpu = softwareGpu();
+    const r = new THREE.WebGPURenderer({ canvas: this.canvas, antialias: !this.softwareGpu });
     await r.init();
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.shadowMap.enabled = true;
+    r.setPixelRatio(this.softwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    r.shadowMap.enabled = !this.softwareGpu;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer = r;
     this.backend = r.backend?.isWebGPUBackend ? "webgpu" : "webgl2";
@@ -105,13 +126,14 @@ class Twin {
     this.sun = sun;
     // #3 Studio IBL via PMREM + RoomEnvironment (zero external network download)
     try {
+      if (this.softwareGpu) throw new Error("software rasteriser: hemisphere + sun light only");
       const pmrem = new THREE.PMREMGenerator(r);
       this._envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       scene.environment = this._envTex;
       scene.environmentIntensity = 0.65;
       pmrem.dispose();
     } catch (e) {
-      console.warn("[twin] PMREM studio IBL unavailable", e);
+      if (!this.softwareGpu) console.warn("[twin] PMREM studio IBL unavailable", e);
     }
 
     // #3 Procedural PBR workshop rubber-mat floor texture
@@ -379,6 +401,7 @@ class Twin {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this._dirty = true; // a resize clears the drawing buffer: draw the next frame
   }
 
   _jointWorld(i, rig = this.robot) {
@@ -387,6 +410,11 @@ class Twin {
     return b ? b.node.getWorldPosition(new THREE.Vector3()) : null;
   }
 
+  /**
+   * One animation-loop tick. While something moves (joints easing toward a new target, the camera, walk mode, particles,
+   * a pulsing status colour, Lab FX, bloom, the cable) every frame is drawn; a still robot is redrawn every IDLE_MS.
+   * Drawing a static scene 60 times a second kept the browser's GPU process busy for nothing (see init()).
+   */
   _frame() {
     this.clock.update?.();
     const dt = Math.min(0.1, this.clock.getDelta());
@@ -403,7 +431,7 @@ class Twin {
       });
       this._applyPose(this.robot, this.angles);
     }
-    this.controls.update();
+    const camMoved = this.controls.update();
     this.particles?.tick(dt);
     // #20 Lab FX: thermal plumes & walk cloth finish banner
     if (this.plume) {
@@ -436,6 +464,20 @@ class Twin {
       // #10 Drive procedural servo whine from live angular velocity
       this.audio.setServoLoad?.(Math.min(1, maxVel / 90), this.state.job ? 0.5 : 0.15);
     }
+    const now = performance.now();
+    const live =
+      this._dirty ||
+      camMoved ||
+      maxVel > 0.05 ||
+      !!this.walk ||
+      this.labFxOn ||
+      this.bloomOn ||
+      this.cableOn ||
+      this._pulsing ||
+      (this.particles?.system?.emitters ?? []).some((e) => e.particles?.length > 0);
+    if (!live && now - (this._drawnAt ?? 0) < IDLE_MS) return;
+    this._dirty = false;
+    this._drawnAt = now;
     if (this.bloomOn && this._postProcessing) this._postProcessing.render();
     else this.renderer.render(this.scene, this.camera);
   }
@@ -757,6 +799,7 @@ class Twin {
       extras: this.extrasStatus ?? null,
       glbBytes: this.manifest?.glb?.bytes ?? 0,
       draco: this.manifest?.glb?.draco ?? false,
+      softwareGpu: !!this.softwareGpu,
     };
   }
 
@@ -843,6 +886,7 @@ class Twin {
   _refreshStatus(cur) {
     const temps = this.state.temps;
     const sim = this.state.mode === "real" ? this.state.sim : null;
+    let pulsing = false;
     for (const [name, b] of this.robot.bodies) {
       let col = null;
       let amt = 0;
@@ -880,7 +924,10 @@ class Twin {
         s.uAmt.value = amt;
         s.uFocus.value = focused;
       }
+      pulsing ||= amt > 0;
     }
+    this._pulsing = pulsing; // a status colour pulses (sin(time) in _statusMaterial): keep drawing every frame
+    this._dirty = true;
   }
 
   _jobCues() {

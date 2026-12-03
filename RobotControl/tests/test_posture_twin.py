@@ -3,6 +3,7 @@
 No robot: every real-robot path is checked for its refusal ('needs robot', typed confirmation), never run."""
 
 import json
+import platform
 import shutil
 import time
 from pathlib import Path
@@ -164,13 +165,13 @@ def desk(tmp_path, monkeypatch):
     lib = tmp_path / "lib"
     make_unite_brain(lib / "r1_supine_hold", posture="supine", skill="supine_hold")
     make_unite_brain(lib / "r1_stand")
+    make_unite_brain(lib / "r1_supine_draft", posture="supine", skill="supine_hold", posture_portable=False)
     (tmp_path / "brains.json").write_text(json.dumps({"brains": []}), encoding="utf-8")
     monkeypatch.setattr(D, "DEFAULT_DIRS", (lib,))
     monkeypatch.setattr(D, "STORE_INDEX", tmp_path / "brains.json")
     monkeypatch.setattr(D, "ACCEPT_DIR", tmp_path / "accept")
     svc = S.Service()
     svc.desk.data_dir = tmp_path / "user"
-    svc.desk.dirs_path = tmp_path / "user" / "dirs.json"
     started = []
 
     def fake_start(job, cmd, p, pty=False):
@@ -178,6 +179,9 @@ def desk(tmp_path, monkeypatch):
         svc.job = job
 
     monkeypatch.setattr(svc, "_start", fake_start)
+    # onnxruntime's first import asks platform.system(), which on Windows runs `ver` once: cache it before the guard
+    # below forbids every subprocess (the desk test failed when run on its own).
+    platform.uname()
     monkeypatch.setattr("subprocess.run", lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"ran {a}")))
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("opened")))
     svc.started = started
@@ -193,15 +197,32 @@ def check_the_library_lists_local_brains_and_an_empty_store(desk):
     sup, std = by["r1_supine_hold"], by["r1_stand"]
     assert sup["posture"] == "supine" and sup["posture_portable"] and not sup["portable"] and sup["playable"]
     assert std["posture"] == "standing" and std["portable"] and std["corners"] == {"nominal": True, "motor_weak": True}
-    code, res = desk.console.handle_post("/unite/brains/dirs", {"dirs": ["C:/definitely/not/here"]})
-    assert code == 400
+    draft = by["r1_supine_draft"]  # in a library folder but not Complete in PoPunkouterSoftware
+    assert not draft["playable"] and draft["why_not_playable"] == "not Complete in PoPunkouterSoftware"
+    with pytest.raises(ValueError, match="not Complete in PoPunkouterSoftware"):
+        desk.console.handle_post("/unite/play/start", {"path": draft["path"], "scene": "supine"})
+    with pytest.raises(ValueError, match="not Complete in PoPunkouterSoftware"):
+        desk.console.handle_post("/unite/accept", {"path": draft["path"]})
+    # no back door around Step 6: the library folders are fixed and there is no endpoint to add one
+    from robotcontrol.behaviours import unite_desk as D
+
+    assert desk.console.handle_post("/unite/brains/dirs", {"dirs": [str(desk.stray_dir)]}) is None  # unknown route
+    assert lib["dirs"] == [str(d) for d in D.DEFAULT_DIRS]
+
+
+def check_the_library_never_reads_popunkoutersoftware_training_folders():
+    from robotcontrol import LOGS_DIR, PACKAGE_DIR
+    from robotcontrol.behaviours import unite_desk as D
+
+    assert D.DEFAULT_DIRS == (LOGS_DIR / "unite", PACKAGE_DIR / "models" / "unite")
+    assert not any("PoPunkouterSoftware" in str(d) for d in D.DEFAULT_DIRS)
 
 
 def check_the_viewer_plays_a_posture_brain_and_takes_commands(desk):
     code, lib = desk.console.handle_get("/unite/brains")
     sup = next(b for b in lib["brains"] if b["name"] == "r1_supine_hold")
     code, res = desk.console.handle_post("/unite/play/start", {"path": sup["path"], "scene": "supine"})
-    assert code == 200 and res["running"] and res["posture"] == "supine"
+    assert code == 200 and res["running"] and res["posture"] == "supine", res
     time.sleep(0.5)
     code, st = desk.console.handle_get("/unite/play")
     assert st["running"] and st["t"] > 0.1 and st["scene"] == "supine" and len(st["q"]) == 26
@@ -254,6 +275,7 @@ def test_unite_desk(checks):
     """Library, viewer, bring-up and bench endpoints of the behaviour service; robot paths refuse without a robot."""
     checks(
         check_the_library_lists_local_brains_and_an_empty_store,
+        check_the_library_never_reads_popunkoutersoftware_training_folders,
         check_the_viewer_plays_a_posture_brain_and_takes_commands,
         check_robot_paths_say_needs_robot_and_open_no_connection,
     )

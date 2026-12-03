@@ -464,13 +464,13 @@ active version.
 `/lying`. Nothing here weakens a gate: a real stage needs the typed stage name, a complete pre-flight, the
 `robot_gate` verdict and the robot-side ticket (checked again by `unite_runner` on the Jetson); jog goes through
 `/move_joint`'s checks. Anything that needs the robot answers **409** `{"ok": false, "needs_robot": true, "error":
-"robot not connected: ..."}` while no real telemetry has been seen, and opens no connection to it. Only brains inside
-a library folder can be played, accepted or staged (400 otherwise).
+"robot not connected: ..."}` while no real telemetry has been seen, and opens no connection to it. Only Complete brains
+inside a library folder can be played, accepted or staged (400 otherwise; owner decision 2026-12-03, "Complete brains
+only": the sidecar must say `portable: true` or `posture_portable: true`).
 
 | Endpoint | What it does |
 |---|---|
-| `GET /unite/brains` | the library: `dirs` (PoPunkouterSoftware `docs/unite/behaviour_runs`, `RobotControl/models/unite`, plus saved folders), `brains` (per brain: `name, path, sha16, skill, tier, posture, portable, posture_portable, robot_ready, corners {name: pass}, command_ranges {vx,vy,wz: [lo, hi]}, command_meaning, playable, why_not_playable, accepted, refused, accepted_at`), `store` (PoPunkouterSoftware `docs/unite/brains.json`, read as data: `count`, `brains` with `local_path` and the `fetch_command`) |
-| `POST /unite/brains/dirs {"dirs": [...]}` | the owner's extra library folders (400 if one is not a folder) |
+| `GET /unite/brains` | the library: `dirs` (fixed: `logs/unite`, where PoPunkouterSoftware Step 6 "Export to repo" puts brains, and `RobotControl/models/unite`, where `brains.py fetch` puts store brains; never PoPunkouterSoftware's training folders, and no endpoint adds a folder), `brains` (per brain: `name, path, sha16, skill, tier, posture, portable, posture_portable, robot_ready, corners {name: pass}, command_ranges {vx,vy,wz: [lo, hi]}, command_meaning, playable, why_not_playable` ("not Complete in PoPunkouterSoftware" when neither flag is set)`, accepted, refused, accepted_at`), `store` (PoPunkouterSoftware `docs/unite/brains.json`, read as data: `count`, `brains` with `local_path` and the `fetch_command`) |
 | `POST /unite/accept {"path", "seconds"?, "require_posture"?}` | runs `scripts/accept_brain.ps1` in the background -> `{"sha16", "running"}`; `GET /unite/accept?sha16=` -> `running`, `verdict` (the script's JSON) |
 | `POST /unite/play/start {"path", "scene": auto\|stand\|ground\|gantry\|supine, "command"?}` | the in-app twin player (`execution/unite_play.BrainPlayer`) at 50 Hz real time; a posture brain starts from its posture; an ended episode restarts after 2 s |
 | `POST /unite/play/command {"command": [vx, vy, wz]}` | the skill command, clamped to the card's trained range (taken at the next cycle boundary) |

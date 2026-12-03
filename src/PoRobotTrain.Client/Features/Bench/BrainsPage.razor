@@ -9,15 +9,16 @@
 
 <SectionTabs Group="bench" />
 
-@* UNITE brains (docs/service_api.md section 9, unite_desk.py): the library (PoPunkouterSoftware's brain store index and
-   the local run folders the owner points at), each brain's card facts, this app's acceptance check (accept_brain.ps1)
+@* UNITE brains (docs/service_api.md section 9, unite_desk.py): the library (Complete brains only, owner decision
+   2026-12-03: PoPunkouterSoftware Step 6 exports in logs/unite, brain store fetches in RobotControl/models/unite, and
+   the brain store index; no other folder can be added), each brain's card facts, this app's acceptance check (accept_brain.ps1)
    and the in-app twin player: any brain on the stand / ground / gantry / supine scene with its skill command. Display
    and simulation only: nothing on this page reaches the robot. *@
 <div class="bench-page">
     <section class="po-card bench-head">
         <div>
             <h1 class="dash-h1">UNITE BRAINS</h1>
-            <span class="po-muted">Brains from the PoPunkouterSoftware brain store and your run folders. Play one on the virtual robot; nothing here moves the real R1.</span>
+            <span class="po-muted">Complete brains from PoPunkouterSoftware (Step 6 exports and the brain store). Play one on the virtual robot; nothing here moves the real R1.</span>
         </div>
         <span class="po-pill po-pill--blue">SIMULATION ONLY</span>
     </section>
@@ -35,12 +36,12 @@
                     var sel = b.Path == _sel?.Path;
                     <RadzenButton class="@($"po-plain bench-brain {(sel ? "active" : string.Empty)}")" role="listitem" aria-pressed="@(sel ? "true" : "false")" Click="() => Select(b)">
                         <span class="bench-brain__name">@b.Name</span>
-                        <span class="bench-brain__meta">@(b.Skill ?? "?") · @(b.Tier ?? "no tier") · @b.Posture@(b.Accepted is true ? " · accepted" : b.Accepted is false ? " · not accepted" : string.Empty)</span>
+                        <span class="bench-brain__meta">@(b.Skill ?? "?") · @(b.Tier ?? "no tier") · @b.Posture@(b.Accepted is true ? " · accepted" : b.Accepted is false ? " · not accepted" : string.Empty)@(b.Playable ? string.Empty : " · not playable")</span>
                     </RadzenButton>
                 }
                 @if (_lib is { Brains.Count: 0 })
                 {
-                    <div class="po-muted">No brains in the library folders yet. Add a folder below, or fetch one from the brain store.</div>
+                    <div class="po-muted">No brains yet. Mark a brain Complete on PoPunkouterSoftware Step 5, then Export it to PoRobotTrain on Step 6.</div>
                 }
             </div>
             <div class="bench-store">
@@ -57,10 +58,6 @@
                         }
                     }
                 }
-            </div>
-            <div class="bench-add">
-                <RadzenTextBox class="assist-input" Placeholder="Add a run folder (full path)" @bind-Value="_newDir" aria-label="Run folder to add to the library" />
-                <RadzenButton class="po-plain po-btn" Disabled="@(string.IsNullOrWhiteSpace(_newDir) || _busy)" Click="AddDirAsync">Add folder</RadzenButton>
             </div>
         </section>
 
@@ -178,7 +175,6 @@
     private AcceptStateDto? _accept;
     private string _scene = "auto";
     private readonly double[] _cmd = [0, 0, 0];
-    private string? _newDir;
     private string? _error;
     private string? _msg;
     private string? _twinError;
@@ -272,20 +268,6 @@
             _cmd[i] = Math.Round((lo + hi) / 2, 2);
         }
         _scene = "auto";
-    }
-
-    private async Task AddDirAsync()
-    {
-        _busy = true;
-        var dirs = (_lib?.Dirs ?? []).Concat([_newDir!.Trim()]).Distinct().ToList();
-        var (_, err) = await Api.PostAsync("unite/brains/dirs", new BrainDirsRequest(dirs), Ctx.BrainDirsRequest, Ctx.BenchResultDto);
-        _error = err;
-        if (err is null)
-        {
-            _newDir = null;
-            await LoadAsync();
-        }
-        _busy = false;
     }
 
     private async Task PlayAsync()

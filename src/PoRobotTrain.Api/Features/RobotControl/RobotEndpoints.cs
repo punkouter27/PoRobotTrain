@@ -140,7 +140,7 @@ public static class RobotEndpoints
         // robot diagnosis and taught poses (docs/sim_features.md): sim-to-real gap check, taught head poses
         "gap", "poses", "poses/delete",
         // UNITE brains and robot bench work (docs/service_api.md section 9): real-robot actions are gated by the service
-        "unite/brains/dirs", "unite/accept", "unite/play/start", "unite/play/command", "unite/play/stop",
+        "unite/accept", "unite/play/start", "unite/play/command", "unite/play/stop",
         "unite/gate/push", "unite/stage/start", "unite/stage/fetch_log", "bringup/report", "supine/run", "supine/fit",
         "supine/diff", "jog",
     ];

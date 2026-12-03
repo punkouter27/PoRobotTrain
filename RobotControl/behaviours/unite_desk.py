@@ -1,7 +1,9 @@
 """UNITE brains and robot bench work for the behaviour service (``svc.desk``; docs/service_api.md section 9).
 
-Library (brains from PoPunkouterSoftware's brain store index and from local run folders the owner points at), the
-in-app twin player (any accepted UNITE brain, standing or posture, on the stand / ground / gantry / supine scene, with
+Library (owner decision 2026-12-03, "Complete brains only": only brains marked Complete in PoPunkouterSoftware reach
+this app, through its Step 6 "Export to repo" into logs/unite/<name>/ or a ``brains.py fetch`` from the shared brain
+store into RobotControl/models/unite; the store index is listed too. PoPunkouterSoftware's training folders are never
+read, and there is no way to add another folder), the in-app twin player (any accepted UNITE brain, standing or posture, on the stand / ground / gantry / supine scene, with
 the skill's command), the bring-up flow over ``unite_runner`` stages (gate status, push with a ticket, stage start
 with a typed confirmation, the automatic sim_real_diff and the recorded result), the lying-flat leg tests
 (``tools/supine_tests.py``), single-joint jog by small steps and the robot head camera.
@@ -34,8 +36,11 @@ from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, sha256_file
 
 UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 STORE_INDEX = UNITE_DIR / "brains.json"
-# logs/unite: where PoPunkouterSoftware Step 6 "Export to repo" puts brains (BrainExportTargets, PoRobotTrain)
-DEFAULT_DIRS = (UNITE_DIR / "behaviour_runs", PACKAGE_DIR / "models" / "unite", LOGS_DIR / "unite")
+# The only library folders (owner decision 2026-12-03, "Complete brains only"): logs/unite is where PoPunkouterSoftware
+# Step 6 "Export to repo" puts brains (BrainExportTargets, PoRobotTrain); models/unite is where ``brains.py fetch`` puts
+# brains from the shared store. Never PoPunkouterSoftware's training folders, never a folder added at run time.
+DEFAULT_DIRS = (LOGS_DIR / "unite", PACKAGE_DIR / "models" / "unite")
+NOT_COMPLETE = "not Complete in PoPunkouterSoftware"
 ACCEPT_DIR = LOGS_DIR / "unite" / "accept"
 BRINGUP_DIR = LOGS_DIR / "bringup"
 SUPINE_DIR = LOGS_DIR / "supine"
@@ -61,6 +66,11 @@ def needs_robot(extra: str = "") -> tuple:
     return 409, {"ok": False, "needs_robot": True, "error": NEEDS_ROBOT + (f" - {extra}" if extra else "")}
 
 
+def is_complete(sidecar: dict) -> bool:
+    """Complete in PoPunkouterSoftware = its sidecar says ``portable: true`` (standing) or ``posture_portable: true``."""
+    return bool(sidecar.get("portable") or sidecar.get("posture_portable"))
+
+
 def brain_facts(onnx: Path, source: str = "local") -> dict:
     """The library card of one brain folder: skill, tier, portable / posture-portable, posture, eval corners, command
     range and meaning, and this app's acceptance verdict (from accept_brain.ps1's evidence) if there is one."""
@@ -77,7 +87,9 @@ def brain_facts(onnx: Path, source: str = "local") -> dict:
     corners = ((card.get("eval") or {}).get("corners") or {}) if card else {}
     verdict = _read(ACCEPT_DIR / sha[:16] / "verdict.json")
     why_not = None
-    if sc.get("creature") and sc["creature"] != c.creature:
+    if not is_complete(sc):
+        why_not = NOT_COMPLETE
+    elif sc.get("creature") and sc["creature"] != c.creature:
         why_not = f"trained for {sc['creature']}, not the R1"
     elif int(sc.get("n_obs", -1)) != c.n_obs or int(sc.get("n_action", -1)) != c.n_action:
         why_not = f"not the UNITE {c.n_obs}/{c.n_action} interface"
@@ -147,7 +159,6 @@ class UniteDesk:
     def __init__(self, svc, data_dir: Optional[Path] = None):
         self.svc = svc
         self.data_dir = Path(data_dir or (PACKAGE_DIR / "user_data"))
-        self.dirs_path = self.data_dir / "unite_brain_dirs.json"
         self.lock = threading.Lock()
         self.player = None
         self.player_stop = threading.Event()
@@ -161,17 +172,9 @@ class UniteDesk:
 
     # ------------------------------------------------------------------ library (C)
     def dirs(self) -> List[str]:
-        saved = _read(self.dirs_path).get("dirs") or []
-        return [str(d) for d in DEFAULT_DIRS] + [d for d in saved if d not in [str(x) for x in DEFAULT_DIRS]]
-
-    def set_dirs(self, body: dict) -> tuple:
-        dirs = [str(d).strip() for d in (body.get("dirs") or []) if str(d).strip()]
-        missing = [d for d in dirs if not Path(d).is_dir()]
-        if missing:
-            return 400, {"ok": False, "error": f"not a folder: {', '.join(missing[:3])}"}
-        self.dirs_path.parent.mkdir(parents=True, exist_ok=True)
-        self.dirs_path.write_text(json.dumps({"dirs": dirs}, indent=1) + "\n", encoding="utf-8")
-        return 200, {"ok": True, "dirs": self.dirs()}
+        """The fixed library folders (Step 6 exports, store fetches). No run-time additions: that would be a way
+        around PoPunkouterSoftware's Step 6."""
+        return [str(d) for d in DEFAULT_DIRS]
 
     def store(self) -> dict:
         if not STORE_INDEX.is_file():
@@ -229,7 +232,8 @@ class UniteDesk:
         }
 
     def _known_onnx(self, path: str) -> Path:
-        """Only brains the library lists (or a folder the owner added) are run: no arbitrary paths."""
+        """Only Complete brains the library lists are run: no arbitrary paths, nothing that is not Complete in
+        PoPunkouterSoftware."""
         p = Path(str(path or ""))
         if p.is_dir():
             p = p / "policy.onnx"
@@ -237,7 +241,10 @@ class UniteDesk:
             raise ValueError(f"not a brain (policy.onnx + policy.json): {path}")
         rp = p.resolve()
         if not any(str(rp).startswith(str(Path(d).resolve())) for d in self.dirs()):
-            raise ValueError("that brain is not in a library folder; add its folder first")
+            raise ValueError("that brain is not in a library folder (logs/unite from PoPunkouterSoftware Step 6, or "
+                             "RobotControl/models/unite from the brain store)")  # fmt: skip
+        if not is_complete(_read(rp.with_suffix(".json"))):
+            raise ValueError(f"that brain is {NOT_COMPLETE}: mark it Complete on Step 5 and export it on Step 6")
         return rp
 
     def accept(self, body: dict) -> tuple:
@@ -681,7 +688,6 @@ class UniteDesk:
 
     def handle_post(self, path: str, body: dict):
         routes = {
-            "/unite/brains/dirs": self.set_dirs,
             "/unite/accept": self.accept,
             "/unite/play/start": self.play_start,
             "/unite/play/command": self.play_command,

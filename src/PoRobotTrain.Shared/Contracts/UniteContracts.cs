@@ -57,8 +57,6 @@ public sealed record UniteLibraryDto(
     [property: JsonPropertyName("store")] BrainStoreDto? Store = null,
     [property: JsonPropertyName("errors")] List<string>? Errors = null);
 
-public sealed record BrainDirsRequest([property: JsonPropertyName("dirs")] List<string> Dirs);
-
 public sealed record AcceptRequest(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("seconds")] double Seconds = 20,

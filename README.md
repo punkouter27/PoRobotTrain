@@ -41,8 +41,8 @@ robotcontrol.main_runner --target sim | real     (identical code; only the trans
 .venv\Scripts\python.exe scripts\build_mjcf.py
 .venv\Scripts\python.exe scripts\validate_mjcf.py
 
-# 3. Accept a brain trained in PoPunkouterSoftware (prints a JSON verdict; exit 0 = accepted)
-pwsh -File scripts\accept_brain.ps1 -Brain ..\PoPunkouterSoftware\docs\unite\behaviour_runs\r1_walk_v3\policy.onnx -Seconds 5
+# 3. Accept a Complete brain exported by PoPunkouterSoftware Step 6 (prints a JSON verdict; exit 0 = accepted)
+pwsh -File scripts\accept_brain.ps1 -Brain logs\unite\r1_walk_v3\policy.onnx -Seconds 5
 
 # 4. Watch it on the virtual R1 (headless MuJoCo, same loader as the robot)
 .venv\Scripts\python.exe -m RobotControl.execution.unite_play <brain>\policy.onnx

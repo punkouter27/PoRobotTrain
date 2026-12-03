@@ -17,8 +17,14 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
 
 - [ ] Train the skill in PoPunkouterSoftware (all training starts and ends there): the site's training wizard
   (`/global/training`, Step 3), or `PoPunkouterSoftware/scripts/global/unite_pipeline.py run r1_stand`, which registers
-  its run with the site. Review it on Steps 4-5; Step 6 "Export to repo" puts it in this repo's `logs/unite/`, which
-  the Brains page (`/brains`) lists. Any valid UNITE brain plays on the twin there; only the robot path needs portable.
+  its run with the site. Review it on Steps 4-5.
+- [ ] **Complete brains only** (owner decision 2026-12-03): mark it Complete on PoPunkouterSoftware Step 5, then Step 6
+  "Export to repo" puts it in this repo's `logs/unite/<name>/` (`brains.py fetch`: hash and sidecar re-checked). The
+  Brains page (`/brains`) lists only `logs/unite` (Step 6 exports), `RobotControl/models/unite` (brain store fetches)
+  and the store index `../PoPunkouterSoftware/docs/unite/brains.json`. It never reads PoPunkouterSoftware's training
+  folders and has no way to add another folder. A brain there whose sidecar has neither `portable: true` nor
+  `posture_portable: true` shows as not playable, "not Complete in PoPunkouterSoftware", and the service refuses to
+  play, accept or stage it.
 - [ ] Sidecar says `portable: true` (all 10 corners, tier `release`, R40/R41). Evidence: `policy.json`, `eval.json`.
 - [ ] Published to the brain store (`docs/unite/tools/brains.py publish`, R44) and accepted unchanged by this app
   (`scripts/accept_brain.ps1 -Brain <onnx>`: the deploy-path runtime on the ground twin and the calibrated twin, plus

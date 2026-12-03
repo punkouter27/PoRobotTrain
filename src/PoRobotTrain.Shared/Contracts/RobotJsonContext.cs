@@ -72,7 +72,6 @@ namespace PoRobotTrain.Shared.Contracts;
 [JsonSerializable(typeof(SessionRequest))]
 // UNITE brains and robot bench work (docs/service_api.md section 9)
 [JsonSerializable(typeof(UniteLibraryDto))]
-[JsonSerializable(typeof(BrainDirsRequest))]
 [JsonSerializable(typeof(AcceptRequest))]
 [JsonSerializable(typeof(AcceptStateDto))]
 [JsonSerializable(typeof(PlayStartRequest))]

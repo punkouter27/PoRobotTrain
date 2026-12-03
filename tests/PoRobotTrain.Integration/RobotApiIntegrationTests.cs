@@ -287,6 +287,12 @@ public sealed class RobotApiIntegrationTests
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/robot/poses/delete", new StringContent("""{"id": 3}"""))).StatusCode);
         Assert.Equal("/poses/delete", fake.Forwarded[^1].Path);
 
+        // Complete brains only (owner decision 2026-12-03): there is no route to add a library folder around Step 6
+        var forwarded = fake.Forwarded.Count;
+        var addDir = await client.PostAsync("/api/robot/unite/brains/dirs", new StringContent("""{"dirs": ["C:/x"]}"""));
+        Assert.NotEqual(HttpStatusCode.OK, addDir.StatusCode);
+        Assert.Equal(forwarded, fake.Forwarded.Count);
+
         // an older service without these endpoints -> 501
         fake.ForwardStatus = 404;
         fake.ForwardBody = """{"ok": false, "error": "not found"}""";
