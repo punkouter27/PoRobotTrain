@@ -1107,7 +1107,8 @@ def main(argv=None) -> int:
     svc.console.events.path = LOGS_DIR / "events" / "events.jsonl"
     srv = ServiceHTTPServer(("127.0.0.1", args.port), make_handler(svc))
     print(f"behaviour service on http://127.0.0.1:{args.port}  (Ctrl-C to quit)", flush=True)
-    svc.snapshot()
+    # No robot contact at startup (owner 2026-12-03): the first ssh to the R1 happens only when a page asks for it
+    # (snapshot, check, run...). It used to read the robot's joints here, so every E2E run tried to reach the robot.
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
