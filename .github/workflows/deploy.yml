@@ -99,6 +99,17 @@ jobs:
           cache: pip
           cache-dependency-path: RobotControl/pyproject.toml
 
+      - name: Fetch Transformers.js browser bundle
+        run: |
+          dest="src/PoRobotTrain.Client/wwwroot/lib/@huggingface/transformers@4.3.2/dist"
+          if [ ! -f "$dest/transformers.min.js" ]; then
+            mkdir -p "$dest"
+            tmp="$(mktemp -d)"
+            (cd "$tmp" && npm pack --silent @huggingface/transformers@4.3.2 >/dev/null && tar -xzf huggingface-transformers-4.3.2.tgz package/dist/transformers.min.js)
+            cp "$tmp/package/dist/transformers.min.js" "$dest/transformers.min.js"
+            rm -rf "$tmp"
+          fi
+
       - name: Browser tier
         env:
           MUJOCO_GL: osmesa

@@ -5,7 +5,18 @@ import json
 import numpy as np
 import pytest
 
+from robotcontrol.configs import contract as C
 from robotcontrol.tools import robot_gate as G
+
+TEST_ENVELOPE = {
+    "robot": {
+        "calibration": {"parity_rms_deg_max": 2.0, "parity_max_deg_max": 5.0},
+        "sim_real_diff": {"max_deg_max": 5.0, "min_ticks": 500},
+        "deploy_gate": {"passed": True},
+        "bringup_required": ["gantry", "low_gain"],
+        "bringup_order": ["gantry", "low_gain", "supported_floor", "free"],
+    }
+}
 
 CALIBRATED = "version: 1\nlast_calibrated_at: '2026-12-10'\nparity_rms_deg: 1.4\nparity_max_deg: 3.9\n"
 UNCALIBRATED = "version: 1\nlast_calibrated_at: null\nparity_rms_deg: null\nparity_max_deg: null\n"
@@ -26,6 +37,10 @@ def brain(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "CALIBRATION", cal)
     monkeypatch.setattr(G, "GATE_DIR", tmp_path / "gate")
     monkeypatch.setattr(G, "PROJECT_ROOT", tmp_path)
+    if not G.ENVELOPE.is_file():
+        env_path = tmp_path / "training-envelope.json"
+        env_path.write_text(json.dumps(TEST_ENVELOPE), encoding="utf-8")
+        monkeypatch.setattr(G, "ENVELOPE", env_path)
     monkeypatch.setattr(G, "calibration_check", lambda path=None, limits=None, _f=G.calibration_check: _f(cal, limits))
 
     def fake_verify(onnx, flag):
@@ -124,8 +139,8 @@ def check_the_runner_keeps_commands_inside_the_stage_and_the_trained_range():
     assert U.STAGE_PROFILES["low_gain"].kp_scale < 1.0 and list(U.STAGE_PROFILES) == list(G.STAGES)
 
 
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
 def check_the_robot_kit_ships_the_contract_and_the_robot_loads_only_a_matching_copy(tmp_path, monkeypatch):
-    from robotcontrol.configs import contract as C
     from robotcontrol.tools import robot_kit
 
     files = robot_kit.contract_files()

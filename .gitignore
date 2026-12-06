@@ -7,7 +7,9 @@ __pycache__/
 *.pyc
 *.onnx.data
 vendor/
-dist/
+/dist/
+web/dist/
+RobotControl/dist/
 
 bin/
 obj/
@@ -19,7 +21,11 @@ RobotControl/user_data/
 SCREENSHOTS/
 .claude/worktrees/
 *.egg-info/
-build/
+/build/
+RobotControl/build/
 
 # stray local Unreal build output and nested UnrealRoboticsLab checkout
 /UnrealProject/
+
+# Upstream minified Transformers.js bundle trips GitHub Push Protection false-positive; fetched in deploy.yml for CI
+src/PoRobotTrain.Client/wwwroot/lib/@huggingface/transformers@4.3.2/dist/
