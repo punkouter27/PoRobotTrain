@@ -1,8 +1,8 @@
 """UNITE brains and robot bench work for the behaviour service (``svc.desk``; docs/service_api.md section 9).
 
 Library (owner decision 2026-12-03, "Complete brains only": only brains marked Complete in PoPunkouterSoftware reach
-this app, through its Step 6 "Export to repo" into logs/unite/<name>/ or a ``brains.py fetch`` from the shared brain
-store into RobotControl/models/unite; the store index is listed too. PoPunkouterSoftware's training folders are never
+this app, through its Step 6 "Export to repo" or a ``brains.py fetch`` from the shared brain store, both into
+unite/brains/<name>/ (UNITE RULES.md R52); the store index is listed too. PoPunkouterSoftware's training folders are never
 read, and there is no way to add another folder), the in-app twin player (any accepted UNITE brain, standing or posture, on the stand / ground / gantry / supine scene, with
 the skill's command), the bring-up flow over ``unite_runner`` stages (gate status, push with a ticket, stage start
 with a typed confirmation, the automatic sim_real_diff and the recorded result), the lying-flat leg tests
@@ -36,10 +36,10 @@ from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, sha256_file
 
 UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 STORE_INDEX = UNITE_DIR / "brains.json"
-# The only library folders (owner decision 2026-12-03, "Complete brains only"): logs/unite is where PoPunkouterSoftware
-# Step 6 "Export to repo" puts brains (BrainExportTargets, PoRobotTrain); models/unite is where ``brains.py fetch`` puts
-# brains from the shared store. Never PoPunkouterSoftware's training folders, never a folder added at run time.
-DEFAULT_DIRS = (LOGS_DIR / "unite", PACKAGE_DIR / "models" / "unite")
+# The only library folder (owner decisions 2026-12-03, "Complete brains only", and 2026-12-06, one UNITE folder per repo,
+# UNITE R52): unite/brains is where PoPunkouterSoftware Step 6 "Export to repo" and ``brains.py fetch`` put brains,
+# committed. Never PoPunkouterSoftware's training folders, never a folder added at run time.
+DEFAULT_DIRS = (PROJECT_ROOT / "unite" / "brains",)
 NOT_COMPLETE = "not Complete in PoPunkouterSoftware"
 ACCEPT_DIR = LOGS_DIR / "unite" / "accept"
 BRINGUP_DIR = LOGS_DIR / "bringup"
@@ -172,7 +172,7 @@ class UniteDesk:
 
     # ------------------------------------------------------------------ library (C)
     def dirs(self) -> List[str]:
-        """The fixed library folders (Step 6 exports, store fetches). No run-time additions: that would be a way
+        """The fixed library folder (Step 6 exports and store fetches, unite/brains). No run-time additions: that would be a way
         around PoPunkouterSoftware's Step 6."""
         return [str(d) for d in DEFAULT_DIRS]
 
@@ -215,7 +215,7 @@ class UniteDesk:
                 "published": e.get("published"),
                 "local_path": (local.get(sha16) or {}).get("path"),
                 "fetch_command": (f"python ../PoPunkouterSoftware/docs/unite/tools/brains.py fetch {e.get('name')} "
-                                  "--out RobotControl/models/unite"),  # fmt: skip
+                                  "--out unite/brains"),  # fmt: skip
             })  # fmt: skip
         return {
             "ok": True,
@@ -241,8 +241,8 @@ class UniteDesk:
             raise ValueError(f"not a brain (policy.onnx + policy.json): {path}")
         rp = p.resolve()
         if not any(str(rp).startswith(str(Path(d).resolve())) for d in self.dirs()):
-            raise ValueError("that brain is not in a library folder (logs/unite from PoPunkouterSoftware Step 6, or "
-                             "RobotControl/models/unite from the brain store)")  # fmt: skip
+            raise ValueError("that brain is not in the library folder (unite/brains, from PoPunkouterSoftware Step 6 "
+                             "or the brain store)")  # fmt: skip
         if not is_complete(_read(rp.with_suffix(".json"))):
             raise ValueError(f"that brain is {NOT_COMPLETE}: mark it Complete on Step 5 and export it on Step 6")
         return rp

@@ -211,10 +211,10 @@ def check_the_library_lists_local_brains_and_an_empty_store(desk):
 
 
 def check_the_library_never_reads_popunkoutersoftware_training_folders():
-    from robotcontrol import LOGS_DIR, PACKAGE_DIR
+    from robotcontrol import PROJECT_ROOT
     from robotcontrol.behaviours import unite_desk as D
 
-    assert D.DEFAULT_DIRS == (LOGS_DIR / "unite", PACKAGE_DIR / "models" / "unite")
+    assert D.DEFAULT_DIRS == (PROJECT_ROOT / "unite" / "brains",)  # UNITE R52: one folder, committed
     assert not any("PoPunkouterSoftware" in str(d) for d in D.DEFAULT_DIRS)
 
 

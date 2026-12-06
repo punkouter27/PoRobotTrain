@@ -1,6 +1,6 @@
 {
   "repo": "PoRobotTrain",
-  "brains_dir": "logs/unite",
+  "brains_dir": "unite/brains",
   "no_index": "PoRobotTrain's agents/registry.json is generated (scripts/agent_registry.py there), so it is not edited from here",
   "runtime_lang": "py",
   "out_dir": "RobotControl/unite",

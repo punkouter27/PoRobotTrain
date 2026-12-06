@@ -6,7 +6,7 @@
     python -m RobotControl.tools.robot_gate stage  <brain_dir> <stage> --pass|--fail [--log <telemetry>] [--note ..]
 
 <brain_dir> holds policy.onnx + policy.json (sidecar) + policy.training.json (card): an accepted portable brain,
-e.g. from ``brains.py fetch <name> --out RobotControl/models/unite``. The gate never moves a motor; the bring-up
+e.g. from ``brains.py fetch <name> --out unite/brains``. The gate never moves a motor; the bring-up
 runner asks ``allow`` before each stage and the operator records the outcome with ``stage``.
 
 What it checks, in order (docs/unite_r1_robot_path.md steps 3-5):

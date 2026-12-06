@@ -1,14 +1,14 @@
 """Run a full-body UNITE brain on the R1, one bring-up stage at a time, through the deploy gate (R43).
 
     # rehearse a stage on the twin (no gate needed): the same runner, gains and limits as on the robot
-    python -m RobotControl.unite_runner RobotControl/models/unite/r1_stand --stage gantry --target sim
+    python -m RobotControl.unite_runner unite/brains/r1_stand --stage gantry --target sim
     # shadow run on the robot: reads the live state, runs the brain, publishes NOTHING
-    python -m RobotControl.unite_runner RobotControl/models/unite/r1_stand --stage gantry --target real --observe
+    python -m RobotControl.unite_runner unite/brains/r1_stand --stage gantry --target real --observe
     # the real stage: only when `robot_gate allow <brain_dir> <stage>` passes
-    python -m RobotControl.unite_runner RobotControl/models/unite/r1_stand --stage gantry --target real
+    python -m RobotControl.unite_runner unite/brains/r1_stand --stage gantry --target real
 
 <brain_dir> is an installed portable brain (policy.onnx + policy.json + policy.training.json, e.g. from
-``brains.py fetch <name> --out RobotControl/models/unite``). The loop is ``execution.policy_runner.PolicyRunner``,
+``brains.py fetch <name> --out unite/brains``). The loop is ``execution.policy_runner.PolicyRunner``,
 the same one ``main_runner`` uses: the sidecar is checked against contracts.lock.json (R14), the 131 observations and
 28 targets come from the UNITE contract, ``SafetyGuard`` clamps every target and damps on a tilt or limit trip, the
 robot moves to the default pose over 3 s first, and Ctrl-C damps and exits. A foreign brain is refused.

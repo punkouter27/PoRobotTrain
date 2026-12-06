@@ -19,8 +19,8 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
   (`/global/training`, Step 3), or `PoPunkouterSoftware/scripts/global/unite_pipeline.py run r1_stand`, which registers
   its run with the site. Review it on Steps 4-5.
 - [ ] **Complete brains only** (owner decision 2026-12-03): mark it Complete on PoPunkouterSoftware Step 5, then Step 6
-  "Export to repo" puts it in this repo's `logs/unite/<name>/` (`brains.py fetch`: hash and sidecar re-checked). The
-  Brains page (`/brains`) lists only `logs/unite` (Step 6 exports), `RobotControl/models/unite` (brain store fetches)
+  "Export to repo" puts it in this repo's `unite/brains/<name>/` (UNITE R52) (`brains.py fetch`: hash and sidecar re-checked). The
+  Brains page (`/brains`) lists only `unite/brains` (Step 6 exports and brain store fetches)
   and the store index `../PoPunkouterSoftware/docs/unite/brains.json`. It never reads PoPunkouterSoftware's training
   folders and has no way to add another folder. A brain there whose sidecar has neither `portable: true` nor
   `posture_portable: true` shows as not playable, "not Complete in PoPunkouterSoftware", and the service refuses to
@@ -30,7 +30,7 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
   (`scripts/accept_brain.ps1 -Brain <onnx>`: the deploy-path runtime on the ground twin and the calibrated twin, plus
   `--require-portable`; the pipeline runs it for consumer `PoRobotTrain`) and another (PoBoxUnreal
   `Scripts/accept_brain.ps1`).
-- [ ] Installed here from the store: `brains.py fetch <name> --out RobotControl/models/unite` (re-hashed, sidecar
+- [ ] Installed here from the store: `brains.py fetch <name> --out unite/brains` (re-hashed, sidecar
   re-checked). That folder is the `<brain_dir>` of every step below.
 
 ## 2. Measure the robot (closes RULES.md section 9 gaps 1-4)
