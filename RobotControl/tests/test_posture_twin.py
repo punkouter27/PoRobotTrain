@@ -125,6 +125,7 @@ def check_the_lying_check_refuses_a_robot_that_is_not_flat():
     assert S.lying_check(St()) is None
 
 
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
 def check_the_bringup_report_diffs_records_and_writes_a_summary(tmp_path, monkeypatch):
     from robotcontrol.tools import bringup_report as BR
     from robotcontrol.tools import robot_gate as G
