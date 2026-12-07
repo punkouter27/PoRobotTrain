@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using PoRobotTrain.Api.Features.Auth;
 using PoRobotTrain.Api.Features.RobotControl;
 
 namespace PoRobotTrain.Api.Features.Diagnostics;
@@ -69,5 +70,24 @@ public sealed class BehaviourServiceHealthCheck(ServiceHealthReport report, IRob
         return p.Reachable
             ? HealthCheckResult.Healthy("behaviour service reachable", data)
             : HealthCheckResult.Degraded("behaviour service unreachable", data: data);
+    }
+}
+
+/// <summary>/health: reports whether Microsoft Entra OIDC is configured or running in local loopback operator mode.</summary>
+public sealed class EntraAuthHealthCheck(EntraAuthOptions entra, OwnerAccess owners) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        var data = new Dictionary<string, object>
+        {
+            ["configured"] = entra.IsConfigured,
+            ["authority"] = entra.Authority,
+            ["tenantId"] = entra.EffectiveTenant,
+            ["ownerRestricted"] = owners.Owners.Count > 0,
+        };
+        var result = entra.IsConfigured
+            ? HealthCheckResult.Healthy($"Microsoft Entra OIDC configured ({entra.EffectiveTenant})", data)
+            : HealthCheckResult.Healthy("Local loopback operator mode (Entra OIDC not configured)", data);
+        return Task.FromResult(result);
     }
 }

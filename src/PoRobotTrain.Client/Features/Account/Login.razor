@@ -1,0 +1,28 @@
+@page "/login"
+@page "/signin"
+@layout LoginLayout
+@attribute [AllowAnonymous]
+@inject NavigationManager Nav
+
+<PageTitle>Sign in — PoRobotTrain</PageTitle>
+
+<div class="po-login" data-test="login-page">
+    <h1 class="po-login__title">PoRobotTrain</h1>
+    <RadzenButton class="po-plain po-btn po-btn--blue po-login__btn"
+                  data-test="login-microsoft"
+                  Text="Sign in with Microsoft"
+                  Click="SignIn" />
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private void SignIn()
+    {
+        var target = string.IsNullOrWhiteSpace(ReturnUrl) || !ReturnUrl.StartsWith('/') || ReturnUrl.StartsWith("//", StringComparison.Ordinal)
+            ? "/"
+            : ReturnUrl;
+        Nav.NavigateTo($"/auth/login/microsoft?returnUrl={Uri.EscapeDataString(target)}", forceLoad: true);
+    }
+}

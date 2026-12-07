@@ -1,8 +1,10 @@
 @inherits LayoutComponentBase
 @implements IDisposable
+@using System.Security.Claims
 @using PoRobotTrain.Shared
 @inject UiState Ui
 @inject NavigationManager Nav
+@inject BffAuthenticationStateProvider AuthProvider
 
 <RadzenComponents />
 
@@ -29,11 +31,32 @@
             <HelpDrawer />
         </nav>
         <div class="po-header__right">
-            <RobotBadge />
-            <label class="adv-toggle" title="Show engineering detail: raw error metrics, joint jog, ghost overlay, modes, session limits, calibration and versions">
-                <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" aria-label="Advanced: show engineering detail"
-                                InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Advanced: show engineering detail" })" /> Advanced
-            </label>
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    <RobotBadge />
+                    <label class="adv-toggle" title="Show engineering detail: raw error metrics, joint jog, ghost overlay, modes, session limits, calibration and versions">
+                        <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" aria-label="Advanced: show engineering detail"
+                                        InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Advanced: show engineering detail" })" /> Advanced
+                    </label>
+                    @if (UserEmail(auth.User) is { Length: > 0 } email)
+                    {
+                        <span class="po-header__email" data-test="user-email" title="@email">@email</span>
+                    }
+                    @if (CanSignOut(auth.User))
+                    {
+                        <RadzenButton class="po-plain po-chip po-header__signout"
+                                      Text="Sign out"
+                                      data-test="sign-out"
+                                      Click="SignOutAsync" />
+                    }
+                </Authorized>
+                <NotAuthorized>
+                    @if (!IsLoginPage)
+                    {
+                        <a href="/login" class="po-chip po-header__signin" data-test="header-signin">Sign in</a>
+                    }
+                </NotAuthorized>
+            </AuthorizeView>
             @* No STOP here: the red STOP lives in the real-robot column of the Operate page (docs/prd.md B1). *@
         </div>
     </header>
@@ -73,10 +96,22 @@
     private static readonly string BuildStamp = BuildInfo.GetVersion(typeof(MainLayout).Assembly);
 
     private string Page => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
+    private bool IsLoginPage => Page.Equals("login", StringComparison.OrdinalIgnoreCase)
+        || Page.Equals("signin", StringComparison.OrdinalIgnoreCase);
     private string OperateLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
     private string SkillsLinkClass => Page is "skills" or "brains" or "stand" or "bringup" or "lying" ? "po-nav__link active" : "po-nav__link";
     private string LabLinkClass => Page is "lab/compare" or "motions" ? "po-nav__link active" : "po-nav__link";
     private string SystemLinkClass => Page is "system" or "setup" or "diag" ? "po-nav__link active" : "po-nav__link";
+
+    private static string? UserEmail(ClaimsPrincipal user) =>
+        user.FindFirst("preferred_username")?.Value
+        ?? user.FindFirst(ClaimTypes.Email)?.Value
+        ?? user.Identity?.Name;
+
+    private static bool CanSignOut(ClaimsPrincipal user) =>
+        !string.Equals(user.FindFirst("auth_mode")?.Value, "local-loopback", StringComparison.OrdinalIgnoreCase);
+
+    private Task SignOutAsync() => AuthProvider.SignOutAsync(Nav);
 
     protected override async Task OnInitializedAsync()
     {

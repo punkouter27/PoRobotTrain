@@ -266,4 +266,7 @@ public sealed record DiagSnapshotDto(
     [property: JsonPropertyName("upstreamUrl")] string UpstreamUrl,
     [property: JsonPropertyName("upstreamReachable")] bool UpstreamReachable,
     [property: JsonPropertyName("activeJob")] string? ActiveJob,
-    [property: JsonPropertyName("jointCount")] int JointCount);
+    [property: JsonPropertyName("jointCount")] int JointCount,
+    [property: JsonPropertyName("entraConfigured")] bool EntraConfigured = false,
+    [property: JsonPropertyName("entraAuthority")] string? EntraAuthority = null,
+    [property: JsonPropertyName("entraStatus")] string EntraStatus = "Not configured (local loopback operator)");

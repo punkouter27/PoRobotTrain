@@ -4,6 +4,8 @@ namespace PoRobotTrain.Shared.Contracts;
 
 [JsonSerializable(typeof(RobotStatusDto))]
 [JsonSerializable(typeof(DiagSnapshotDto))]
+[JsonSerializable(typeof(AuthStateDto))]
+[JsonSerializable(typeof(AuthConfigDto))]
 [JsonSerializable(typeof(BehaviourParamsDto))]
 [JsonSerializable(typeof(PreviewRequest))]
 [JsonSerializable(typeof(RunRequest))]

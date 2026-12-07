@@ -107,8 +107,7 @@ reorder an observation to make an old brain load, or invent a creature contract:
   (`Features/Diagnostics/ServiceHealthReport.cs`: GET /status, kept 60 s while reachable, 5 s while not; the service
   down = `Degraded`, still 200). `/diag` also probes the browser runtime live; capabilities that are off on purpose
   (WebGPU, speech recognition) show a grey OFF, are not counted in the FAILING pill and do not fail the page.
-- Sign-in: none today (local operator console next to the robot). Profile A asks for Microsoft Entra; that needs an
-  owner decision because the console also hosts the software E-STOP and may run offline next to the robot.
+- Sign-in: Microsoft Entra ID OIDC (`Features/Auth/EntraAuthenticationSetup.cs`, PKCE + `form_post`, `Entra` / `AzureAd` config, owner allow-list, HttpOnly session cookie) with a minimal `/login` (`/signin`) page (title + single `Sign in with Microsoft` RadzenButton) and user email in `.po-header`. When `Entra:ClientId`/`ClientSecret` are unconfigured on direct loopback, local operator fallback (`operator@localhost`) and loopback `/api/robot/estop` keep the offline robot console operable. `/diag` and `/health` report Entra status.
 - The control UI is NOT deployed; only the static showcase (`web/`) is.
 
 ### CI/CD and Azure
@@ -124,7 +123,6 @@ reorder an observation to make an old brain load, or invent a creature contract:
 
 | Deviation | Why | Commit sha / date | How to undo |
 |---|---|---|---|
-| No Entra sign-in on the localhost robot console (it holds the software E-STOP and may run offline) — proposed 2026-11-22, awaiting owner decision | Profile A asks for Microsoft Entra | — | add Entra sign-in if the owner decides so |
 | Red STOP moved from the header (every page) to the top of the real-robot column on the Robots page; `/estop` stops only real-robot jobs and reports `robot: confirmed/unconfirmed` | owner decision 2026-11-30 (`docs/prd.md` B1-B3): the STOP means the physical robot; simulation has its own Stop | 2026-11-30 (local, uncommitted) | put `<EstopButton />` back in `MainLayout` and restore the old `Console.estop` |
 | Radzen exceptions: read-only `<table class="diag-table">` / `lib-table` tables; the twin and joint-history `<canvas>` and SVG charts are drawings | allowed kinds (Profile A) | `03ff3b2` 2026-11-22 (local) | — |
 | /diag (control UI and showcase): capabilities off on purpose (WebGPU, speech recognition; the showcase's switched-off row) show a grey **Off**, not counted | not faults | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | — |
@@ -142,7 +140,7 @@ plugins) is vendored INSIDE this repo at a pinned version. Azure resources may b
 
 #### Repo skeleton
 ```
-README.md   AGENTS.md (this standard + repo notes)   CLAUDE.md ("Read AGENTS.md.")
+README.md   AGENTS.md (< 300-word pointer to docs/AGENTS_REFERENCE.md and docs/agent_reference.md)
 docs/       lowercase, all prose (no DOCS/, no root DESIGN.md/SPEC.md/tasks.md — move them into docs/)
 scripts/    build/publish/helper scripts (Unity: Tools/ is renamed scripts/ unless Unity itself needs it)
 .github/workflows/<one file>.yml   the ONLY workflow

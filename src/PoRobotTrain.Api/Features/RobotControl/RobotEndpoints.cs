@@ -10,7 +10,7 @@ public static class RobotEndpoints
 {
     public static IEndpointRouteBuilder MapRobotEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/robot").WithTags("RobotControl");
+        var group = app.MapGroup("/api/robot").WithTags("RobotControl").RequireAuthorization();
 
         group.MapGet("/status", async (string? skills, IRobotControlClient client, CancellationToken ct) =>
             await ExecuteAsync(() => client.GetStatusAsync(skills, ct)));
@@ -154,8 +154,14 @@ public static class RobotEndpoints
         }
         foreach (var route in ConsolePosts)
         {
-            group.MapPost("/" + route, (HttpContext ctx, IRobotControlClient client, CancellationToken ct) =>
+            var endpoint = group.MapPost("/" + route, (HttpContext ctx, IRobotControlClient client, CancellationToken ct) =>
                 ForwardAsync(ctx, route, HttpMethod.Post, client, ct)).WithTags("RobotConsole");
+            // Software E-STOP on loopback must remain immediately reachable even if a browser session expired.
+            // The non-loopback 403 middleware in Program.cs still rejects remote callers.
+            if (string.Equals(route, "estop", StringComparison.Ordinal))
+            {
+                endpoint.AllowAnonymous();
+            }
         }
     }
 

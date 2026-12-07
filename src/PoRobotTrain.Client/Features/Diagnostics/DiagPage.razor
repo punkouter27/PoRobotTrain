@@ -1,4 +1,5 @@
 @page "/diag"
+@attribute [AllowAnonymous]
 @using System.Text.Json
 @using PoRobotTrain.Client.Features.Dashboard.Twin
 @implements IAsyncDisposable
@@ -26,6 +27,11 @@
             <dt>Upstream Reachable</dt><dd>@(_diag.UpstreamReachable ? "Yes" : "No")</dd>
             <dt>Active Job</dt><dd>@(_diag.ActiveJob ?? "None")</dd>
             <dt>Joint Map Count</dt><dd>@_diag.JointCount DOF</dd>
+            <dt>Entra Sign-In</dt><dd>@_diag.EntraStatus</dd>
+            @if (!string.IsNullOrWhiteSpace(_diag.EntraAuthority))
+            {
+                <dt>Entra Authority</dt><dd>@_diag.EntraAuthority</dd>
+            }
         </dl>
     }
 </div>

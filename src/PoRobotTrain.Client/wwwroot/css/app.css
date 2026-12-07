@@ -842,3 +842,23 @@ h1[tabindex="-1"]:focus { outline: none; }
   .bench-canvas { min-height: 340px; }
   .bench-head { flex-direction: column; }
 }
+
+/* Microsoft Entra sign-in page (/login, /signin): title and one sign-in button only. */
+.po-login-page {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  padding: 24px 16px; background: var(--po-bg);
+}
+.po-login {
+  display: flex; flex-direction: column; align-items: center; gap: 20px;
+  text-align: center; max-width: 100%;
+}
+.po-login__title { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: .02em; color: var(--po-text); }
+.po-login__btn { padding: 10px 20px; font-size: 14px; }
+.po-header__email {
+  font-size: 12px; color: var(--po-muted); max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.po-header__signout, .po-header__signin { font-size: 12px; padding: 4px 10px; }
+@media (max-width: 560px) {
+  .po-header__email { max-width: 100%; }
+}

@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.Options;
+using PoRobotTrain.Api.Features.Auth;
 using PoRobotTrain.Api.Features.Diagnostics;
 using PoRobotTrain.Api.Features.RobotControl;
 using PoRobotTrain.Shared.Contracts;
@@ -41,10 +42,14 @@ try
         client.DefaultRequestHeaders.ConnectionClose = true; // Python BaseHTTPRequestHandler closes HTTP/1.0 sockets per response
     }).AddHttpMessageHandler(() => new RobotServiceTimeoutHandler());
 
+    builder.AddEntraAuthentication();
+
     // One cached behaviour-service probe shared by /health and /api/diag (Features/Diagnostics/ServiceHealthReport.cs).
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<ServiceHealthReport>();
-    builder.Services.AddHealthChecks().AddCheck<BehaviourServiceHealthCheck>("behaviour-service");
+    builder.Services.AddHealthChecks()
+        .AddCheck<BehaviourServiceHealthCheck>("behaviour-service")
+        .AddCheck<EntraAuthHealthCheck>("entra-auth");
 
     // Request validators, registered by type (no assembly scan; same rules as the Client and the service).
     builder.Services.AddScoped<IValidator<VerifySkillRequest>, VerifySkillRequestValidator>();
@@ -61,8 +66,8 @@ try
 
     if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Test"))
     {
-        app.MapOpenApi();
-        app.MapScalarApiReference("/scalar");
+        app.MapOpenApi().AllowAnonymous();
+        app.MapScalarApiReference("/scalar").AllowAnonymous();
     }
 
     app.Use(async (ctx, next) =>
@@ -95,12 +100,15 @@ try
     contentTypes.Mappings[".onnx"] = "application/octet-stream";
     app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
     app.UseRouting();
+    app.UseAuthentication();
+    app.UseAuthorization();
 
+    app.MapAuthEndpoints();
     app.MapDiagEndpoints();
     app.MapRobotEndpoints();
 
-    app.MapStaticAssets();
-    app.MapFallbackToFile("index.html");
+    app.MapStaticAssets().AllowAnonymous();
+    app.MapFallbackToFile("index.html").AllowAnonymous();
 
     app.Run();
 }

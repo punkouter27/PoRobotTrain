@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- API / OpenAPI / Observability -->
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
@@ -12,6 +13,7 @@
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
 
     <!-- Blazor WASM -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.Authorization" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Radzen.Blazor" Version="12.2.0" />
