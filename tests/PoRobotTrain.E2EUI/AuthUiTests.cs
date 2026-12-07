@@ -57,10 +57,12 @@ public sealed class AuthUiTests(BrowserFixture fx)
                 Assert.Empty(axe.Violations);
                 Assert.Empty(errors);
 
-                await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.NetworkIdle });
+                await page.GotoAsync(BrowserFixture.BaseUrl + "/");
                 var email = page.Locator("[data-test='user-email']");
                 await Assertions.Expect(email).ToBeVisibleAsync(new() { Timeout = 30000 });
                 await Assertions.Expect(email).ToHaveTextAsync("operator@localhost");
+                var overflow = await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth > document.documentElement.clientWidth");
+                Assert.False(overflow, $"[/@{width}] horizontal overflow with user email in header");
                 Assert.Empty(errors);
             }
             finally
