@@ -10,8 +10,9 @@
 <brain_dir> is an installed portable brain (policy.onnx + policy.json + policy.training.json, e.g. from
 ``brains.py fetch <name> --out unite/brains``). The loop is ``execution.policy_runner.PolicyRunner``,
 the same one ``main_runner`` uses: the sidecar is checked against contracts.lock.json (R14), the 131 observations and
-28 targets come from the UNITE contract, ``SafetyGuard`` clamps every target and damps on a tilt or limit trip, the
-robot moves to the default pose over 3 s first, and Ctrl-C damps and exits. A foreign brain is refused.
+28 targets come from the UNITE contract, ``SafetyGuard`` clamps every target and damps on a tilt, limit or stale-state
+trip, the robot moves to the default pose over 3 s first (through the same guard: ``PolicyRunner.ramp_to``), and Ctrl-C,
+SIGTERM or a dropped ssh session (SIGHUP) damps and exits. A foreign brain is refused.
 
 Stages (docs/unite_r1_robot_path.md step 5), each a fixed profile:
 
@@ -62,6 +63,7 @@ from .configs.joint_map import JointMap
 from .execution.policy_runner import OnnxPolicy, PolicyRunner, build_interface
 from .execution.safety_guard import SafetyConfig, SafetyGuard
 from .tools import robot_gate as G
+from .utils import sha256_file
 
 log = logging.getLogger("robotcontrol.unite_runner")
 
@@ -215,7 +217,10 @@ def build_runner(
     itf = build_interface(
         target, jm, scene=scene, iface=iface, dry_run=dry_run, render=render, policy_dt=deploy.step_dt, **extra
     )
-    stem = f"{Path(brain_dir).name}_{stage}_{target}_{time.strftime('%Y%m%d_%H%M%S')}"
+    # "_real_" in a log name means a powered run on the R1: a watch-only or dry run is named apart, so it can never be
+    # fetched or compared as the stage's evidence
+    kind = target + ("-observe" if target == "real" and observe else "-dryrun" if target == "real" and dry_run else "")
+    stem = f"{Path(brain_dir).name}_{stage}_{kind}_{time.strftime('%Y%m%d_%H%M%S')}"
     runner = PolicyRunner(
         itf,
         policy,
@@ -231,6 +236,8 @@ def build_runner(
         auto_reset=False,  # a fall ends the run on the twin too, so the rehearsal fails like the robot would
         posture_clock=P.PostureClock() if posture != P.STANDING else None,
     )
+    if runner.logger is not None:  # what bringup_report checks before it compares this log with the twin
+        runner.logger.meta.update({"policy_sha256": sha256_file(f["onnx"]), "stage": stage, "run_kind": kind})
     if runner.role is None:
         raise SystemExit(f"{f['onnx']} is not a UNITE role policy ({contract.n_obs}/{contract.n_action})")
     if runner.role.foreign:
@@ -295,12 +302,17 @@ def run_stage(a) -> int:
         telemetry_lines=a.telemetry_lines,
     )
     stop = threading.Event()
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):  # Ctrl-C, pkill, and a dropped ssh session all damp
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: stop.set())
     with itf:
         if moves_robot:
-            log.info("moving to the default pose over 3 s (kp x%g)", prof.kp_scale)
-            itf.move_to(runner.hold_full, duration_s=3.0, kp=runner.kp_full, kd=runner.kd_full, stop_event=stop)
-        result = runner.run(duration_s=a.duration or prof.duration_s, stop_event=stop)
+            log.info("moving to the default pose over 3 s (kp x%g), through the safety guard", prof.kp_scale)
+        if moves_robot and not runner.ramp_to(runner.hold_full, duration_s=3.0, stop_event=stop):
+            runner.shutdown()  # tripped or stopped on the way: damp, save the log, never start the brain
+            result = runner.status()
+        else:
+            result = runner.run(duration_s=a.duration or prof.duration_s, stop_event=stop)
     telemetry = Path(a.log_dir) / f"{stem}.npz"
     summary = {
         "stage": stage,
@@ -311,6 +323,8 @@ def run_stage(a) -> int:
         "seconds": round(float(result["t"]), 2),
         "tripped": bool(result["tripped"]),
         "safety": result["safety"],
+        "loop_hz_min": None if result.get("hz_min") is None else round(float(result["hz_min"]), 1),
+        "slow_seconds": result.get("slow_seconds", 0),
         "telemetry": str(telemetry) if telemetry.exists() else None,
         "stopped_by_operator": stop.is_set(),
     }
@@ -330,7 +344,16 @@ def run_stage(a) -> int:
     answer = a.record or input(f"Did {stage} pass (y = record pass, n = record fail, enter = record nothing)? ")
     answer = answer.strip().lower()
     if answer in ("y", "pass"):
-        G._print_status(G.record_stage(brain_dir, stage, passed=True, log=log_path, note=a.note))
+        try:
+            G._print_status(G.record_stage(brain_dir, stage, passed=True, log=log_path, note=a.note))
+        except SystemExit as e:  # the first stage passes only with this run's sim_real_diff
+            log.error("%s", e)
+            log.error(
+                "not recorded. Compare the run with the twin and record it in one step: "
+                "python -m robotcontrol.tools.bringup_report %s %s --real %s --pass",
+                brain_dir, stage, log_path or "<log>",
+            )  # fmt: skip
+            return 1
     elif answer in ("n", "fail"):
         G._print_status(G.record_stage(brain_dir, stage, passed=False, log=log_path, note=a.note or "operator"))
     else:

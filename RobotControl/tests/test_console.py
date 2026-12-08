@@ -93,10 +93,10 @@ def check_telemetry_alarms_from_packets(svc):
     temps[24] = 58
     q = [0.0] * N
     q[24] = math.degrees(float(JM.limits_hi[24])) - 0.5  # head pitch at its limit
-    svc.update_telemetry("real", {"temps_c": temps, "q_deg": q, "bus_v": 40.0}, source="monitor")
+    svc.update_telemetry("real", {"temps_c": temps, "q_deg": q, "bus_v": 30.0}, source="monitor")
     kinds = {(e["kind"], e["level"]) for e in svc.console.events.list()}
     assert ("temperature", "critical") in kinds and ("temperature", "warn") in kinds
-    assert ("limit", "warn") in kinds and ("power", "warn") in kinds  # 40 V / 13 cells < 3.5 V
+    assert ("limit", "warn") in kinds and ("power", "warn") in kinds  # 30 V / 9 cells < 3.5 V
 
 
 def check_temperature_history_and_power_estimate():
@@ -279,7 +279,9 @@ def check_stop_and_estop_halt_the_player(svc):
     res = c.estop()
     assert res["stopped"] == [] and res["robot"] == "idle" and res["ok"]
     assert c.player.running
-    assert any(e["kind"] == "estop" and e["level"] == "critical" for e in c.events.list())
+    # nothing ran on the real robot: a note, not a critical event (a critical one blocks real runs for 10 min)
+    assert any(e["kind"] == "estop" and e["level"] == "info" for e in c.events.list())
+    assert not c.events.counts(time.time() - 600)["critical"]
     assert svc.stop() == {"ok": True}
     wait_idle(svc)
 
@@ -317,6 +319,7 @@ def check_estop_stops_a_real_run_and_reports_delivery(svc, monkeypatch, ssh_exit
     assert res["stopped"] == ["run"] and res["robot"] == robot and res["ok"] is ok
     assert svc.proc.sent == "\x03"  # Ctrl-C through the pty first
     assert calls and calls[0][-1].startswith("pkill -INT")  # then SIGINT every runner on the robot
+    assert any(e["kind"] == "estop" and e["level"] == "critical" for e in svc.console.events.list())
     assert ("error" in res) is (not ok)
 
 
@@ -447,9 +450,14 @@ def check_console_http_routes(svc):
         assert post("/poses/preview", {"name": "look_left", "target": "practice"})["ok"]
         wait_idle(svc)
         assert post("/estop", {})["ok"]
-        assert get("/events?level=critical")["events"][0]["kind"] == "estop"
+        assert get("/events")["events"][0]["kind"] == "estop"  # nothing ran on the robot: logged as a note
+        assert not get("/events?level=critical")["events"]
         assert get("/preflight")["complete"] is False and all(i["kind"] == "auto" for i in get("/preflight")["items"])
         assert post("/preflight", {"item": "on_stand", "checked": True})["_http"] == 400  # no manual items any more
+        # one pre-flight, two scopes: a brain stage / jog is not asked to play an Operate-page move first
+        assert "policies" in [i["id"] for i in get("/preflight")["items"]]
+        assert "policies" not in [i["id"] for i in get("/preflight?scope=bench")["items"]]
+        assert len(get("/preflight?scope=bench")["items"]) == len(get("/preflight")["items"]) - 1
         assert get("/docs")["docs"] and get("/docs/service_api")["ok"]
         assert post("/assistant/chat", {"text": "help?"})["kind"] == "answer"
         assert get("/imu?source=practice")["ok"]

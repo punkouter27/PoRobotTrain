@@ -15,13 +15,11 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
     public bool Advanced { get; private set; }
 
     /// <summary>Last skill used, and its size (deg).</summary>
-    public string LastSkill { get; private set; } = "hold_centre";
+    public string LastSkill { get; private set; } = "neck_turn";
     public double LastSize { get; private set; } = 10.0;
 
-    public bool TourOpen { get; set; }
     public RobotStatusDto? Status { get; private set; }
     public bool Online { get; private set; }
-    public string ChatSession { get; } = "blazor-" + Guid.NewGuid().ToString("N")[..8];
 
     public bool RealConnected => Status?.RealConnected ?? false;
 
@@ -38,8 +36,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         LastSkill = await GetAsync("po.skill") is { Length: > 0 } sk ? sk : LastSkill;
         LastSize = double.TryParse(await GetAsync("po.size"), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var sz) && sz is >= 1 and <= 30 ? sz : LastSize;
-        var tourDone = await GetAsync("po.tour") == "done";
-        TourOpen = !tourDone;
         Loaded = true;
         _cts = new CancellationTokenSource();
         _ = PollLoopAsync(_cts.Token);
@@ -84,19 +80,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         LastSize = size;
         await SetAsync("po.skill", skill);
         await SetAsync("po.size", size.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Changed?.Invoke();
-    }
-
-    public async Task FinishTourAsync()
-    {
-        TourOpen = false;
-        await SetAsync("po.tour", "done");
-        Changed?.Invoke();
-    }
-
-    public void OpenTour()
-    {
-        TourOpen = true;
         Changed?.Invoke();
     }
 

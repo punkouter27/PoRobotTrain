@@ -17,24 +17,18 @@
                 <div class="po-subtitle">Try brains on the virtual robot, then run them on the R1</div>
             </div>
         </a>
-        @* 4 stable top-level tabs: Operate (/), Skills (/skills), Sim Lab (/motions), System (/system).
-           Nothing moves or hides based on connection or Advanced state; Advanced only toggles engineering detail. *@
+        @* 2 stable top-level tabs and no sub-tab bars: Run (/) and Library (/skills). System (/system, with /diag) opens
+           from the robot status chip on the right; Help is the "?" beside it (2026-12-07). Nothing moves or hides based
+           on connection or Advanced state; Advanced only toggles engineering detail. *@
         <nav class="po-nav" aria-label="Main">
-            <NavLink href="/" Match="NavLinkMatch.All" class="@OperateLinkClass">Operate</NavLink>
-            <NavLink href="/skills" class="@SkillsLinkClass">Skills</NavLink>
-            <NavLink href="/motions" class="@LabLinkClass">Sim Lab</NavLink>
-            <NavLink href="/system" class="@SystemLinkClass">System</NavLink>
-            <RadzenButton class="@($"po-plain po-nav__link {(_askOpen ? "active" : string.Empty)}")"
-                          aria-expanded="@(_askOpen ? "true" : "false")" aria-controls="@(_askOpen ? "po-ask-panel" : null)"
-                          title="Ask status questions or suggest moves"
-                          Click="() => _askOpen = !_askOpen">Ask R1</RadzenButton>
-            <HelpDrawer />
+            <NavLink href="/" Match="NavLinkMatch.All" class="@RunLinkClass">Run</NavLink>
+            <NavLink href="/skills" class="@SkillsLinkClass">Library</NavLink>
         </nav>
         <div class="po-header__right">
             <AuthorizeView>
                 <Authorized Context="auth">
-                    <RobotBadge />
-                    <label class="adv-toggle" title="Show engineering detail: raw error metrics, joint jog, ghost overlay, modes, session limits, calibration and versions">
+                    <RobotBadge Active="@(Page is "system" or "diag")" />
+                    <label class="adv-toggle" title="Show engineering detail: raw error metrics, joint sliders, ghost overlay, session limits and versions">
                         <RadzenCheckBox TValue="bool" Value="@Ui.Advanced" Change="@(v => Ui.SetAdvancedAsync(v))" aria-label="Advanced: show engineering detail"
                                         InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Advanced: show engineering detail" })" /> Advanced
                     </label>
@@ -57,16 +51,10 @@
                     }
                 </NotAuthorized>
             </AuthorizeView>
-            @* No STOP here: the red STOP lives in the real-robot column of the Operate page (docs/prd.md B1). *@
+            <HelpDrawer />
+            @* No STOP here: the red STOP lives in the Ready panel (step 1) of the Run page (docs/prd.md B1). *@
         </div>
     </header>
-
-    @if (_askOpen)
-    {
-        <div id="po-ask-panel" class="ask-panel">
-            <AskBar OnClose="() => _askOpen = false" />
-        </div>
-    }
 
     <main class="po-main">
         <ErrorBoundary @ref="_errorBoundary">
@@ -87,21 +75,16 @@
     <footer class="po-foot"><span class="po-stamp">v@(BuildStamp)</span></footer>
 </div>
 
-<FirstRunTour />
-
 @code {
     private ErrorBoundary? _errorBoundary;
-    private bool _askOpen;
 
     private static readonly string BuildStamp = BuildInfo.GetVersion(typeof(MainLayout).Assembly);
 
     private string Page => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
     private bool IsLoginPage => Page.Equals("login", StringComparison.OrdinalIgnoreCase)
         || Page.Equals("signin", StringComparison.OrdinalIgnoreCase);
-    private string OperateLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
-    private string SkillsLinkClass => Page is "skills" or "brains" or "stand" or "bringup" or "lying" ? "po-nav__link active" : "po-nav__link";
-    private string LabLinkClass => Page is "lab/compare" or "motions" ? "po-nav__link active" : "po-nav__link";
-    private string SystemLinkClass => Page is "system" or "setup" or "diag" ? "po-nav__link active" : "po-nav__link";
+    private string RunLinkClass => Page is "" ? "po-nav__link active" : "po-nav__link";
+    private string SkillsLinkClass => Page is "skills" ? "po-nav__link active" : "po-nav__link";
 
     private static string? UserEmail(ClaimsPrincipal user) =>
         user.FindFirst("preferred_username")?.Value
@@ -122,11 +105,8 @@
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
-    {
-        _askOpen = false;
+    private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         InvokeAsync(StateHasChanged);
-    }
 
     protected override void OnParametersSet() => _errorBoundary?.Recover();
 

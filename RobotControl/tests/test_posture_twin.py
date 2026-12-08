@@ -147,6 +147,11 @@ def check_the_bringup_report_diffs_records_and_writes_a_summary(tmp_path, monkey
     assert s["outcome"] == "pass" and s["next_stage"] is None and s["posture"] == "supine"
     assert "--measured-from PoRobotTrain/RobotControl/configs/sim_calibration.yaml" in s["measured_json_command"]
     assert Path(s["summary_file"]).is_file() and Path(s["summary_file"]).with_suffix(".md").is_file()
+    # the log says which brain and stage it is a run of: it is never evidence for another brain or stage
+    assert BR.log_refusal(real, G.sha256_file(b / "policy.onnx"), "supine") is None
+    assert "another brain" in BR.log_refusal(real, "0" * 64, "supine")
+    with pytest.raises(SystemExit, match="is a supine run, not a gantry run"):
+        BR.report(b, "gantry", real, None, out_dir=tmp_path / "bringup")
 
 
 def test_posture_twin(checks):
@@ -276,6 +281,37 @@ def check_robot_paths_say_needs_robot_and_open_no_connection(desk):
     assert code == 200 and abs(res["to_deg"] - res["from_deg"] - 2.0) < 1e-9 and desk.started[-1][0] == "move_virtual"
 
 
+def check_the_log_fetched_is_this_brains_stage_run_and_the_robot_code_updates_as_a_job(desk, monkeypatch):
+    import subprocess
+
+    from robotcontrol.behaviours import unite_desk as D
+    from robotcontrol.tools import robot_kit as K
+    from robotcontrol.utils import sha256_file
+
+    sup = next(b for b in desk.console.handle_get("/unite/brains")[1]["brains"] if b["name"] == "r1_supine_hold")
+    desk.job, desk.desk.last_stage, before = None, {}, len(desk.started)  # the checks of this test share one service
+    assert desk.console.handle_post("/unite/stage/fetch_log", {})[0] == 400  # which brain, which stage?
+    body = {"path": sup["path"], "stage": "supine"}
+    assert desk.console.handle_post("/unite/stage/fetch_log", body)[1]["needs_robot"]
+    code, kit = desk.console.handle_get("/robot/kit")
+    assert kit["ok"] and not kit["connected"] and kit["robot"] is None and kit["laptop"] == K.code_sha256()
+    assert desk.console.handle_post("/robot/kit/update", {})[1]["needs_robot"]
+    assert len(desk.started) == before
+    desk.real_connected = True
+    calls = []
+    monkeypatch.setattr(
+        D.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")
+    )
+    code, res = desk.console.handle_post("/unite/stage/fetch_log", body)
+    assert code == 404 and "no supine run of this brain" in res["error"]
+    assert f"{sha256_file(Path(sup['path']))[:16]}_supine_real_*.npz" in calls[-1][-1]  # never "the newest log"
+    monkeypatch.setattr(K, "robot_kit_status", lambda host=None: {"current": False, "robot": "ab" * 32, "laptop": "x"})
+    code, kit = desk.console.handle_get("/robot/kit?refresh=1")
+    assert kit["connected"] and kit["current"] is False and kit["robot"] == "ab" * 32
+    code, res = desk.console.handle_post("/robot/kit/update", {})
+    assert code == 200 and desk.started[-1][0] == "kit_update" and "--push" in desk.started[-1][1]
+
+
 def test_unite_desk(checks):
     """Library, viewer, bring-up and bench endpoints of the behaviour service; robot paths refuse without a robot."""
     checks(
@@ -283,4 +319,5 @@ def test_unite_desk(checks):
         check_the_library_never_reads_popunkoutersoftware_training_folders,
         check_the_viewer_plays_a_posture_brain_and_takes_commands,
         check_robot_paths_say_needs_robot_and_open_no_connection,
+        check_the_log_fetched_is_this_brains_stage_run_and_the_robot_code_updates_as_a_job,
     )

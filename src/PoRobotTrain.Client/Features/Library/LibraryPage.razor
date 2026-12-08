@@ -8,7 +8,7 @@
 @inject IValidator<VerifySkillRequest> VerifyValidator
 @inject IValidator<RejectSkillRequest> RejectValidator
 
-<PageTitle>Skills — PoRobotTrain</PageTitle>
+<PageTitle>Library — PoRobotTrain</PageTitle>
 
 @* SKILLS: the one page for everything the robot can play (/skills and /library both open it). No training here: brains
    are trained and evaluated in PoPunkouterSoftware (owner decision 2026-12-03); this page lists the installed ones.
@@ -20,16 +20,15 @@
     <section class="po-card">
         <div class="ctrl-top">
             <div>
-                <h1 class="dash-h1">SKILLS</h1>
-                <span class="po-muted">Installed RL brains (trained in PoPunkouterSoftware), or teach a new head pose. <b>Use</b> opens a skill on <a href="/">Operate</a>; coded moves are ready there without a brain. UNITE brains and the R1 bench: <a href="/brains">UNITE brains</a>.</span>
+                <h1 class="dash-h1">LIBRARY</h1>
+                <span class="po-muted">Everything the R1 can play, trained in PoPunkouterSoftware. <b>Head skills</b> open on <a href="/">Run</a> with Use; <b>whole-body brains</b> go to the robot on <a href="/?do=brain">Run</a> as <b>A brain</b>.</span>
             </div>
             <span class="po-pill @(Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Ui.Online ? "READY" : "OFFLINE")</span>
         </div>
-        <div class="lib-tabs" role="tablist" aria-label="Skills views">
-            <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Trained skills (@Skills.Count)</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_view == "teach" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "teach") ? "true" : "false")" Click='() => _view = "teach"'>Teach a pose</RadzenButton>
+        <div class="lib-tabs" role="tablist" aria-label="What to show">
+            <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Head skills (@Skills.Count)</RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_view == "brains" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "brains") ? "true" : "false")" Click='() => _view = "brains"'>Whole-body brains</RadzenButton>
         </div>
-        <a class="po-chip lib-compare-link" href="/lab/compare">Gap check (sim vs real) →</a>
         <div class="btn-row">
             @if (!Ui.Online)
             {
@@ -65,6 +64,10 @@
         }
     </section>
 
+    @if (_view == "brains")
+    {
+        <BrainsPanel />
+    }
     @if (_view == "trained")
     {
     @* docs/prd.md F3: keep stand and world behaviours apart *@
@@ -220,10 +223,6 @@
     }
     </div>
     }
-    else
-    {
-        <TeachPosePanel Skills="Skills" Online="Ui.Online" IsIdle="IsIdle" />
-    }
 </div>
 
 @code {
@@ -243,8 +242,6 @@
     private int _openVersion;
     private SkillDetailDto? _detail;
     private string _view = "trained";
-
-    private static readonly HashSet<string> CompareTools = ["gap"];
 
     /// <summary>Skills whose training sessions are unfolded.</summary>
     private readonly HashSet<string> _sessions = [];
@@ -358,17 +355,30 @@
     {
         Ui.Changed += OnChanged;
         _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(700));
-        var tool = new Uri(Nav.Uri).Query.TrimStart('?').Split('&').FirstOrDefault(q => q.StartsWith("tool=", StringComparison.Ordinal))?[5..];
-        if (tool is not null && CompareTools.Contains(tool))
+        var query = new Uri(Nav.Uri).Query.TrimStart('?').Split('&');
+        if (query.Contains("type=brains"))
         {
-            Nav.NavigateTo($"/lab/compare?tool={Uri.EscapeDataString(tool)}", replace: true);
-            return;
+            _view = "brains"; // the old /brains address and links from the Run page land on the brains tab
         }
         await Ui.InitAsync();
         await Ui.RefreshNowAsync();
     }
 
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    private string? _prevJob;
+
+    private void OnChanged()
+    {
+        // say how the copy ended instead of leaving "Copying…" on the page
+        var job = Ui.Status?.Job;
+        if (_prevJob == "push" && string.IsNullOrEmpty(job))
+        {
+            var done = Ui.Status?.Results.GetValueOrDefault("push");
+            _toast = done is { Ok: false } ? $"Copy to the robot did not finish: {done.Reason}" : "Copied to the robot.";
+            _busySkill = null;
+        }
+        _prevJob = job;
+        InvokeAsync(StateHasChanged);
+    }
 
     private async Task ToggleAsync(string id, int version)
     {

@@ -1,6 +1,6 @@
 // Live 3D R1 stand twin for the Blazor control UI.
 // three.js WebGPURenderer (falls back to WebGL2 automatically) + TSL node materials, Draco glTF exported from the
-// compiled MuJoCo model, Rapier pose checks, WebGPU-compute reach clouds, three-nebula particles, Tone.js cues.
+// compiled MuJoCo model, Rapier pose checks.
 // It only *displays* poses that MuJoCo / the robot produced (and checks proposed ones); it never simulates.
 // Walk mode (opts.mode = "walk", Level 2 sandbox, docs/service_api.md §3): no stand, the floating base follows the
 // pelvis pose the service's headless MuJoCo reports, the course (boxes, checkpoint rings) is drawn from its geometry
@@ -24,15 +24,6 @@ const LOOKAT_MJ = [-0.08, 0.0, 0.78];
 // same presets as the server PNG renderer (RobotControl/behaviours/robot_view.py): azimuth, elevation, distance
 const CAMERA_PRESETS = { iso: [136, -14, 2.35], front: [180, -10, 2.25], side: [90, -10, 2.3], back: [25, -14, 2.35], chase: [-30, -24, 5.2] };
 const WALK_IDLE_PELVIS = [0, 0, 0.73]; // standing pelvis height on the ground scene, shown until the sandbox reports a pose
-// Head behaviours: the envelope that matters is where the robot can *look*, so the tip is a gaze point 0.3 m in
-// front of the face (+x is forward in the R1 head frame). Arm behaviours use the wrist collider's far end.
-const GAZE_TIP = [0.3, 0, 0];
-const BEHAVIOUR_CHAINS = {
-  neck_turn: { end: "head_yaw_link", primary: "head_yaw_joint", tip: GAZE_TIP },
-  neck_nod: { end: "head_yaw_link", primary: "head_pitch_joint", tip: GAZE_TIP },
-  arm_raise: { end: "right_wrist_roll_link", primary: "right_shoulder_pitch_joint" },
-  hand_wave: { end: "right_wrist_roll_link", primary: "right_shoulder_roll_joint" },
-};
 // Status palette, shared with the joint panel (JointTelemetryPanel.razor)
 const C = {
   amber: new THREE.Color("#ffbd42"),
@@ -80,16 +71,12 @@ class Twin {
     this.angles = null; // displayed (smoothed) angles
     this.target = null;
     this.ghostTarget = null;
-    this.prevJob = null;
     this.ghostOn = true;
-    this.reachOn = false;
     this.overlayMode = "status"; // #6: "status" | "thermal" | "torque" | "error"
     this.focusJoint = -1;
     this.cableOn = false;
-    this.labFxOn = false;
     this.bloomOn = false;
     this.studioIblOn = true;
-    this.prevFootContacts = 0;
     this.comTrailPts = [];
     this.feedback = { self: [], stand: [] };
     // THREE.Clock is deprecated (three r18x): Timer needs an update() each frame, see the render loop
@@ -188,7 +175,6 @@ class Twin {
     this.ghost = this._makeGhost(gltf.scene);
     this.zUp.add(this.ghost.root);
     this._buildStand(manifest.stand);
-    this._buildReachMeshes();
 
     this.angles = this.joints.map((j) => j.defaultDeg);
     this._applyPose(this.robot, this.angles);
@@ -209,17 +195,8 @@ class Twin {
 
   async _loadExtras() {
     const out = {};
-    const tasks = [
-      import("./particles.js").then((m) => (this.particles = new m.TwinParticles(THREE, this.scene))),
-      import("./collide.js").then((m) => m.createChecker(this.model)).then((c) => (this.checker = c)),
-      import("./audio.js").then((m) => (this.audio = m)),
-      import("./reach.js").then((m) => (this.reach = m)),
-      import("./thermal_fluid.js").then((m) => {
-        this.plume = new m.ThermalPlumeField(THREE, this.scene, 256);
-        this.cloth = new m.WalkClothBanner(THREE, this.zUp);
-      }),
-    ];
-    const names = ["particles", "rapier", "audio", "reach", "labfx"];
+    const tasks = [import("./collide.js").then((m) => m.createChecker(this.model)).then((c) => (this.checker = c))];
+    const names = ["rapier"];
     (await Promise.allSettled(tasks)).forEach((r, i) => {
       out[names[i]] = r.status === "fulfilled" ? "ok" : String(r.reason?.message ?? r.reason);
       if (r.status === "rejected") console.warn(`[twin] ${names[i]} unavailable`, r.reason);
@@ -370,21 +347,6 @@ class Twin {
     }
   }
 
-  _buildReachMeshes() {
-    const geo = new THREE.IcosahedronGeometry(0.0045, 0);
-    const mk = (n, col, opacity) => {
-      const m = new THREE.MeshBasicNodeMaterial({ color: col, transparent: true, opacity, depthWrite: false });
-      const mesh = new THREE.InstancedMesh(geo, m, n);
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      mesh.visible = false;
-      this.zUp.add(mesh);
-      return mesh;
-    };
-    this.reachFull = mk(16384, "#6366f1", 0.22);
-    this.reachSweep = mk(1024, "#ffe066", 0.95);
-  }
-
   _applyPose(rig, qDeg) {
     const tmp = new THREE.Quaternion();
     const axis = new THREE.Vector3();
@@ -414,8 +376,8 @@ class Twin {
   }
 
   /**
-   * One animation-loop tick. While something moves (joints easing toward a new target, the camera, walk mode, particles,
-   * Lab FX, bloom, the cable) every frame is drawn; a still robot is redrawn every IDLE_MS (PULSE_MS while a status
+   * One animation-loop tick. While something moves (joints easing toward a new target, the camera, walk mode,
+   * bloom, the cable) every frame is drawn; a still robot is redrawn every IDLE_MS (PULSE_MS while a status
    * colour pulses).
    * Drawing a static scene 60 times a second kept the browser's GPU process busy for nothing (see init()).
    */
@@ -436,23 +398,6 @@ class Twin {
       this._applyPose(this.robot, this.angles);
     }
     const camMoved = this.controls.update();
-    this.particles?.tick(dt);
-    // #20 Lab FX: thermal plumes & walk cloth finish banner
-    if (this.plume) {
-      if (this.labFxOn && this.state.temps) {
-        this.state.temps.forEach((t, i) => {
-          if (t >= 55 && Math.random() < 0.35) {
-            const wp = this._jointWorld(i);
-            if (wp) this.plume.seed(wp, t);
-          }
-        });
-      }
-      this.plume.step(dt, this.labFxOn);
-    }
-    if (this.cloth) {
-      const pelvisPos = this.walk?.rootPos ?? null;
-      this.cloth.step(dt, pelvisPos, this.mode === "walk" && this.labFxOn);
-    }
     // #18 Umbilical cable async step in Rapier worker (stand mode)
     if (this.cableOn && this.mode !== "walk" && this.checker?.stepCable && !this._cableBusy) {
       this._cableBusy = true;
@@ -462,22 +407,14 @@ class Twin {
         .catch(() => {})
         .finally(() => (this._cableBusy = false));
     }
-    if (this.audio?.isEnabled()) {
-      const fwd = this.camera.getWorldDirection(new THREE.Vector3());
-      this.audio.setListener(this.camera.position, fwd, this.camera.up);
-      // #10 Drive procedural servo whine from live angular velocity
-      this.audio.setServoLoad?.(Math.min(1, maxVel / 90), this.state.job ? 0.5 : 0.15);
-    }
     const now = performance.now();
     const live =
       this._dirty ||
       camMoved ||
       maxVel > 0.05 ||
       !!this.walk ||
-      this.labFxOn ||
       this.bloomOn ||
-      this.cableOn ||
-      (this.particles?.system?.emitters ?? []).some((e) => e.particles?.length > 0);
+      this.cableOn;
     const gap = live ? (this.softwareGpu ? SOFTWARE_MS : 0) : this._pulsing ? PULSE_MS : IDLE_MS;
     if (now - (this._drawnAt ?? 0) < gap) return;
     this._dirty = false;
@@ -687,20 +624,7 @@ class Twin {
       if (!Array.isArray(c?.pos) || !Array.isArray(c?.force)) continue;
       const k = 0.0015; // m per N: the robot's weight (~250 N) draws about 0.4 m
       f.push(...c.pos, c.pos[0] + k * c.force[0], c.pos[1] + k * c.force[1], c.pos[2] + k * c.force[2]);
-      // #7 Foot-slip sparks & #10 impact audio
-      const horiz = Math.hypot(c.force[0], c.force[1]);
-      if (horiz > 45 && this.particles) {
-        const wp = this.zUp.localToWorld(new THREE.Vector3(...c.pos));
-        this.particles.footSlip(wp, horiz / 120);
-      }
     }
-    if (contacts.length > this.prevFootContacts && contacts[0]?.pos) {
-      const wp = this.zUp.localToWorld(new THREE.Vector3(...contacts[0].pos));
-      const fz = Math.abs(contacts[0].force?.[2] ?? 180);
-      this.particles?.footImpact(wp, fz);
-      this.audio?.footstep?.(wp, fz);
-    }
-    this.prevFootContacts = contacts.length;
     set(this.phForces, f);
   }
 
@@ -748,11 +672,6 @@ class Twin {
     if (this._cableLine) this._cableLine.visible = this.cableOn && this.mode !== "walk";
   }
 
-  /** #20: Toggle WebGPU Lab FX (convective thermal plume + walk finish cloth). */
-  setLabFx(on) {
-    this.labFxOn = !!on;
-  }
-
   /** #9: Toggle WebGPU selective bloom post-processing. */
   setBloom(on) {
     this.bloomOn = !!on && !!this._postProcessing;
@@ -789,12 +708,6 @@ class Twin {
     this._cableLine.visible = this.cableOn && this.mode !== "walk";
   }
 
-  async setSound(on) {
-    await this.extras;
-    if (!this.audio) return false;
-    return this.audio.setEnabled(!!on);
-  }
-
   info() {
     return {
       backend: this.backend,
@@ -814,8 +727,7 @@ class Twin {
 
   /**
    * state: { actual: number[26]|null, sim: number[26]|null, temps: number[26]|null, mode: 'real'|'virtual',
-   *          preview: { index, deg }|null, job: string|null, results: {job: {ok}}, primaryJoint: string|null,
-   *          reach: { on, behaviour, amplitude }|null }
+   *          preview: { index, deg }|null, job: string|null, results: {job: {ok}}, primaryJoint: string|null }
    * Returns feedback for the proposed (preview) pose: { self: [...], stand: [...], limit }.
    */
   update(state) {
@@ -835,18 +747,11 @@ class Twin {
         const res = this.checker.check(preview);
         const toPoint = (h) => ({ ...h, point: undefined });
         feedback = { self: res.self.map(toPoint), stand: res.stand.map(toPoint), checked: true };
-        const firstHit = res.self[0] ?? res.stand[0];
-        if (firstHit) {
-          const at = this.zUp.localToWorld(new THREE.Vector3(...firstHit.point));
-          this.particles?.sparks(at);
-          this.audio?.cue("collision", at);
-        }
         this._hitBodies = new Set([...res.self.flatMap((h) => [h.a, h.b]), ...res.stand.map((h) => h.a)]);
       }
       const j = this.joints[this.state.preview.index];
       const ls = limitStatus(j, this.state.preview.deg);
       feedback.limit = ls.degMargin < 15 ? 1 - Math.max(0, ls.degMargin) / 15 : 0;
-      if (feedback.limit > 0) this.audio?.cue("limit", this._jointWorld(this.state.preview.index), feedback.limit);
     } else {
       this._hitBodies = null;
     }
@@ -854,9 +759,6 @@ class Twin {
     this.feedback = feedback;
     this._refreshGhost();
     this._refreshStatus(cur);
-    this._jobCues();
-    this._refreshHeat();
-    this._refreshReach(cur);
     return feedback;
   }
 
@@ -934,118 +836,9 @@ class Twin {
     this._dirty = true;
   }
 
-  _jobCues() {
-    const job = this.state.job || null;
-    const prev = this.prevJob;
-    if (job === prev) return;
-    this.prevJob = job;
-    const real = this.state.realConnected;
-    if (job && !prev) {
-      if (job === "preview") this.audio?.cue("virtualStart");
-      else if (job === "run") this.audio?.cue(real ? "realStart" : "practiceStart");
-      this.audio?.setPowered(job === "run" && real);
-    }
-    if (prev && !job) {
-      this.audio?.setPowered(false);
-      if (!["preview", "run", "check"].includes(prev)) return;
-      const res = this.state.results?.[prev];
-      if (!res) return;
-      const pj = this.joints.findIndex((j) => j.name === this.state.primaryJoint);
-      const at = pj >= 0 ? this._jointWorld(pj) : null;
-      if (res.ok) this.audio?.cue("ok", at);
-      else {
-        this.audio?.cue("fail", at);
-        if (at) this.particles?.fault(at);
-      }
-    }
-  }
-
-  _refreshHeat() {
-    if (!this.particles) return;
-    const temps = this.state.mode === "real" ? this.state.temps : null;
-    const pos = this.joints.map((_, i) => (temps?.[i] >= 55 ? this._jointWorld(i) : null));
-    this.particles.setHeat(temps, pos, 55);
-    if (temps?.some((t) => t >= 65)) this.audio?.cue("hot");
-  }
-
-  _refreshReach(cur) {
-    const r = this.state.reach;
-    const on = !!(r && r.on && BEHAVIOUR_CHAINS[r.behaviour] && this.reach);
-    this.reachFull.visible = on;
-    this.reachSweep.visible = on;
-    if (!on) {
-      this._reachKey = null;
-      return;
-    }
-    const key = `${r.behaviour}|${r.amplitude}|${cur.map((v) => Math.round(v)).join(",")}`;
-    if (key === this._reachKey || this._reachBusy) return;
-    this._reachKey = key;
-    this._reachBusy = true;
-    this._computeReach(r, cur)
-      .catch((e) => console.warn("[twin] reach failed", e))
-      .finally(() => (this._reachBusy = false));
-  }
-
-  async _computeReach(r, cur) {
-    const spec = BEHAVIOUR_CHAINS[r.behaviour];
-    const { root, links } = fk.chainTo(this.model, spec.end);
-    const rootPose = fk.forward(this.model, cur).get(root);
-    const tip = spec.tip ?? fk.tipOffset(this.model, spec.end);
-    const mkLinks = (sweepOnly) =>
-      links.map((b) => {
-        const j = this.joints[b.joint];
-        let lo = j.minDeg;
-        let hi = j.maxDeg;
-        if (sweepOnly) {
-          const c = cur[b.joint];
-          if (j.name === spec.primary) {
-            lo = Math.max(j.minDeg, c - r.amplitude);
-            hi = Math.min(j.maxDeg, c + r.amplitude);
-          } else {
-            lo = hi = c;
-          }
-        }
-        return { pos: b.pos, quat: b.quat, axis: b.axis, lo, hi };
-      });
-    const full = await this.reach.computeReach({ root: rootPose, links: mkLinks(false), tip, count: this.reachFull.instanceMatrix.count, seed: 1 });
-    const sweep = await this.reach.computeReach({ root: rootPose, links: mkLinks(true), tip, count: this.reachSweep.instanceMatrix.count, seed: 2 });
-    this._fillCloud(this.reachFull, full.points, true);
-    this._fillCloud(this.reachSweep, sweep.points, false);
-    this.reachInfo = { backend: full.backend, ms: full.ms + sweep.ms, samples: full.points.length / 4 + sweep.points.length / 4 };
-    if (!this.reachChecked) {
-      this.reachChecked = true;
-      this.reachSelfTest = await this.reach.selfTest({ root: rootPose, links: mkLinks(false), tip, count: 256, seed: 3 });
-    }
-  }
-
-  _fillCloud(mesh, pts, colorByManip = false) {
-    const m = new THREE.Matrix4();
-    const n = pts.length / 4;
-    let maxM = 1e-4;
-    if (colorByManip) {
-      for (let i = 0; i < n; i++) maxM = Math.max(maxM, pts[i * 4 + 3] || 0);
-    }
-    const c = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      m.makeTranslation(pts[i * 4], pts[i * 4 + 1], pts[i * 4 + 2]);
-      mesh.setMatrixAt(i, m);
-      if (colorByManip) {
-        // #14: Yoshikawa manipulability coloring (red near singularity -> cyan high margin)
-        const u = Math.min(1, (pts[i * 4 + 3] || 0) / maxM);
-        c.set("#ff5c57").lerp(new THREE.Color("#3dc7f2"), u);
-        mesh.setColorAt(i, c);
-      }
-    }
-    mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (colorByManip && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }
-
   diagnostics() {
     return {
       ...this.info(),
-      reach: this.reachInfo ?? null,
-      reachSelfTest: this.reachSelfTest ?? null,
       rapierPairs: this.checker?.pairs.length ?? 0,
     };
   }
@@ -1066,8 +859,6 @@ class Twin {
   dispose() {
     this.renderer?.setAnimationLoop(null);
     this._resize?.disconnect();
-    this.audio?.setPowered(false);
-    this.particles?.dispose();
     this.controls?.dispose();
     this.renderer?.dispose();
   }

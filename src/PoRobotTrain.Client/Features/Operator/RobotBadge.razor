@@ -1,21 +1,26 @@
 @implements IDisposable
 @inject UiState Ui
 
-@* Simplification #10: one always-visible answer to "can a click move hardware right now?" *@
-<span class="robot-badge @Cls" role="status" title="@Title">
-    <span class="robot-badge__dot" aria-hidden="true"></span>@Text
-</span>
+@* Simplification #10: one always-visible answer to "can a click move hardware right now?". It is also the way to the
+   System page (2026-12-07: the System tab moved here): the robot's health, battery, temperatures, alarm log and code. *@
+<a class="robot-badge @Cls @(Active ? "active" : string.Empty)" href="/system" title="@Title" aria-current="@(Active ? "page" : null)">
+    <span class="robot-badge__dot" aria-hidden="true"></span><span role="status">@Text</span><span class="robot-badge__go" aria-hidden="true">›</span><span class="sr-only"> (open System)</span>
+</a>
 
 @code {
+    /// <summary>The System page (or its app check) is the open page.</summary>
+    [Parameter] public bool Active { get; set; }
+
     private string Cls => !Ui.Online ? "off" : Ui.RealConnected ? "real" : "twin";
 
     private string Text => !Ui.Online ? "Offline" : Ui.RealConnected ? "R1 connected" : "R1 not connected";
 
-    private string Title => !Ui.Online
-        ? "The behaviour service is not reachable: start python -m robotcontrol.behaviours.service"
+    private string Title => (!Ui.Online
+        ? "The behaviour service is not reachable: start python -m robotcontrol.behaviours.service."
         : Ui.RealConnected
             ? "The physical R1 is streaming state. Before it plays: virtual play, no-power check, automatic pre-flight checks and confirmation."
-            : "No physical robot connected: only the virtual robot (left column) can play.";
+            : "No physical robot connected: only the virtual robot can play.")
+        + " Click to open System: health, battery, temperatures, alarm log, robot code.";
 
     protected override void OnInitialized() => Ui.Changed += OnChanged;
 

@@ -29,9 +29,10 @@ from .. import PACKAGE_DIR, PROJECT_ROOT
 from .deploy_pack import verify_bundle
 
 # walk: the Level 2 walk sandbox is simulation only and must never reach the robot; sim_features + scenarios are
-# simulation-only display tools (docs/sim_features.md)
+# simulation-only display tools (docs/sim_features.md); user_data: this PC's git-ignored operator data (diagnostics
+# records): running diagnostics wrote there and made the robot's code look "old" (2026-12-08)
 EXCLUDE_DIRS = {"__pycache__", "training", "models", "tests", ".pytest_cache", "robot_kit_files", "walk",
-                "sim_features", "scenarios"}  # fmt: skip
+                "sim_features", "scenarios", "user_data"}  # fmt: skip
 FILES_DIR = PACKAGE_DIR / "tools" / "robot_kit_files"
 
 
@@ -171,16 +172,49 @@ def build(bundle: Path, out_dir: Path, vendor: Path) -> Path:
     return out
 
 
+def push_kit(kit: Path, host: Optional[str] = None, remote_dir: Optional[str] = None) -> int:
+    """Copy the kit to the Jetson, unpack it over the robot's folder (its .venv is kept) and run setup_robot.sh, which
+    ends with a software-only preflight. The same steps as scripts/push_to_robot.ps1, without a password prompt (ssh
+    keys). Sends nothing to the motors. Returns the exit code of the failing step, or 0."""
+    import subprocess
+
+    from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS
+
+    host, remote_dir = host or ROBOT_HOST, remote_dir or ROBOT_DIR
+    print(f"@progress 1/3\ncopying {kit.name} ({kit.stat().st_size / 1e6:.1f} MB) to {host}", flush=True)
+    r = subprocess.run(["scp", "-q", *SSH_OPTS, str(kit), f"{host}:{kit.name}"], timeout=600)
+    if r.returncode != 0:
+        print("ERROR: copy to the robot failed (is the laptop on 192.168.123.x and the robot on?)", flush=True)
+        return r.returncode
+    print("@progress 2/3\nunpacking and running setup_robot.sh on the robot", flush=True)
+    remote = (
+        f"mkdir -p {remote_dir} && tar -xzf ~/{kit.name} -C {remote_dir} && rm -f ~/{kit.name} "
+        f"&& cd {remote_dir} && bash setup_robot.sh"
+    )
+    r = subprocess.run(["ssh", *SSH_OPTS, host, remote], timeout=1800)
+    if r.returncode != 0:
+        print("ERROR: setup on the robot failed: see the lines above", flush=True)
+        return r.returncode
+    st = robot_kit_status(host)
+    print("@progress 3/3", flush=True)
+    if not st["current"]:
+        print(f"ERROR: the robot still reports code {st['robot']}, this PC has {st['laptop']}", flush=True)
+        return 1
+    print(f"robot code updated: {st['laptop'][:16]}", flush=True)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Build the offline robot kit (.tar.gz) for the R1 Jetson")
     ap.add_argument("--bundle", type=Path, default=None, help="deploy bundle dir (default: newest in dist/)")
     ap.add_argument("--out", type=Path, default=PROJECT_ROOT / "dist")
     ap.add_argument("--vendor", type=Path, default=PROJECT_ROOT / "vendor" / "robot")
+    ap.add_argument("--push", action="store_true", help="then install it on the robot (no motor command is sent)")
     args = ap.parse_args(argv)
     bundle = args.bundle or latest_bundle(PROJECT_ROOT / "dist")
     out = build(bundle, args.out, args.vendor)
     print(f"robot kit: {out}  ({out.stat().st_size / 1e6:.1f} MB)  bundle: {bundle.name}")
-    return 0
+    return push_kit(out) if args.push else 0
 
 
 if __name__ == "__main__":

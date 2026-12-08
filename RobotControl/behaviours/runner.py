@@ -26,6 +26,7 @@ import numpy as np
 
 from .. import LOGS_DIR
 from ..configs.joint_map import JointMap
+from .backends import LoopClock
 from .neck_turn import SweepParams
 from .stand_behaviours import BEHAVIOUR_SPECS
 
@@ -62,7 +63,6 @@ class CsvLog:
 
 def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: float = 5.0) -> int:
     names = jm.names
-    dt = 1.0 / backend.rate_hz
     q, dq, _ = backend.read()
     beh.start(dict(zip(names, q)))
     q_start = q.copy()
@@ -74,8 +74,9 @@ def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: floa
     i_primary = names.index(primary)
     primary_label = spec.primary_label if spec else primary.replace("_joint", "").upper()
     print(f"start: {beh.describe()}; powered joints: {', '.join(beh.powered)}")
-    t0 = time.monotonic()
-    t, k, next_print, max_other = 0.0, 0, 0.0, 0.0
+    clock = LoopClock(backend)
+    emit_dt = max(10.0 * clock.dt, 0.05)  # telemetry for the web app: at most 20 a second, in behaviour time
+    t, next_emit, next_print, max_other = 0.0, 0.0, 0.0, 0.0
     try:
         while t < beh.duration_s and not stop["flag"]:
             q, dq, age = backend.read()
@@ -94,7 +95,8 @@ def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: floa
                 return 3
             backend.command(targets)
             log.row(t, beh.phase(t), [targets[n] for n in beh.powered], q)
-            if k % 10 == 0:  # 5 Hz telemetry + head readout for the web app (behaviours/service.py)
+            if t >= next_emit:  # telemetry + head readout for the web app (behaviours/service.py)
+                next_emit = t + emit_dt
                 tg_yaw = targets.get("head_yaw_joint", float("nan"))
                 print(
                     f"@head t={t:.2f} phase={beh.phase(t)} yaw={math.degrees(q[i_yaw]):.2f} "
@@ -124,13 +126,7 @@ def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: floa
                 )
                 print(f"t={t:5.1f}s {beh.phase(t):8s} {tg}   other joints max change {math.degrees(max_other):.1f} deg")
                 next_print += 1.0
-            k += 1
-            t = k * dt
-            backend.advance(t)
-            if backend.realtime:
-                sleep = t0 + t - time.monotonic()
-                if sleep > 0:
-                    time.sleep(sleep)
+            t = clock.tick()
         print(
             "stopped by Ctrl-C"
             if stop["flag"]
@@ -140,6 +136,7 @@ def run(backend, beh, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: floa
     finally:
         backend.release()
         log.close()
+        print(clock.summary())
         print(f"log: {log.path}")
 
 
@@ -237,9 +234,10 @@ def main(argv=None) -> int:
         },
     )
     stop = {"flag": False}
-    signal.signal(signal.SIGINT, lambda *_: stop.__setitem__("flag", True))
-    if hasattr(signal, "SIGBREAK"):  # Windows: the behaviour service stops previews with CTRL_BREAK
-        signal.signal(signal.SIGBREAK, lambda *_: stop.__setitem__("flag", True))
+    # Ctrl-C, pkill, a dropped ssh session (SIGHUP) and, on Windows, the service's CTRL_BREAK all end the run cleanly
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: stop.__setitem__("flag", True))
     try:
         return run(backend, beh, jm, log, stop, max_other_deg=args.max_other)
     except RuntimeError as exc:

@@ -1,5 +1,9 @@
 # Voice commands and spoken replies
 
+**2026-12-07: the web app's voice and "Ask" box were removed (owner request, less clutter).** The service matcher
+below (`POST /assistant/interpret`) still exists; nothing in the UI calls it. The rest of this page describes the
+feature as it was.
+
 Say what you want; the web app fills in the selection and answers out loud.
 
 | | Web app (Blazor) |

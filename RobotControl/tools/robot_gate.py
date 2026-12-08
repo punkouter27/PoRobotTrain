@@ -15,16 +15,19 @@ What it checks, in order (docs/unite_r1_robot_path.md steps 3-5):
 2. **Calibrated twin** - ``RobotControl/configs/sim_calibration.yaml``: ``last_calibrated_at`` set and
    ``parity_rms_deg`` <= 2, ``parity_max_deg`` <= 5 (written by ``calibrate_sim``).
 3. **sim_real_diff** - recorded here by ``diff``: < 5 deg on every joint at every tick, over >= 500 ticks.
-4. **Bring-up, in order** - ``gantry`` -> ``low_gain`` -> ``supported_floor`` -> ``free``. ``gantry`` and ``low_gain``
-   need 1-3; once both pass the gate writes the evidence into the card (tier ``robot``, R43 ``robot`` block; the
-   release card is kept as ``policy.training.release.json``), and ``supported_floor`` and ``free`` also need
+4. **Bring-up, in order** - ``gantry`` -> ``low_gain`` -> ``supported_floor`` -> ``free``. The **first stage** (on the
+   stand) is where sim_real_diff is measured: it may START with 1-2 alone, because only a real run of this brain can
+   produce the log check 3 compares, and it is recorded as PASSED only when check 3 passes on that run's own log
+   (``bringup_report`` rehearses the same run on the twin and records the diff). Every later stage needs 1-3. Once
+   ``gantry`` and ``low_gain`` pass, the gate writes the evidence into the card (tier ``robot``, R43 ``robot`` block;
+   the release card is kept as ``policy.training.release.json``), and ``supported_floor`` and ``free`` also need
    ``verify_policy.py --require-robot-ready`` to pass. A failed stage clears itself and every later stage: the brain
    goes back to the twin (step 3 or 4), not forward.
 
 **Posture brains** (UNITE v3.2, R49-R50: the sidecar says ``posture``) have their own short list: check 1 is
 ``verify_policy.py --verify-sidecar --require-posture <posture>`` (posture-portable; a posture brain is never
 ``portable``), checks 2-3 are the same, then ONE stage: ``gantry`` (on the stand) for a gantry brain, ``supine``
-(lying flat on its back) for a supine brain. A posture brain never gets another stage, a standing brain never gets
+(lying flat on its back) for a supine brain. That one stage is its first stage: it starts with 1-2 and passes with 3. A posture brain never gets another stage, a standing brain never gets
 ``supine``, and the gate writes no robot card for a posture brain (docs/unite_r1_robot_path.md, "Posture brains").
 
 Records live in the git-ignored ``logs/robot_gate/<sha16>.json``, keyed by the ONNX sha256, so a new brain starts
@@ -165,7 +168,11 @@ def status(brain_dir: Path) -> dict:
         "calibration": calibration_check(limits=limits),
         "sim_real_diff": sim_real_check(rec, limits),
     }
+    load_name = next(iter(checks))
     pre_ok = all(c["ok"] for c in checks.values())
+    # The first stage is where sim_real_diff is measured, so it may start without one; record_stage then refuses to
+    # mark it passed until the diff of that run is within the limit. Every later stage needs all three checks.
+    start_ok = checks[load_name]["ok"] and checks["calibration"]["ok"]
     if posture != P.STANDING:  # one stage, no card: robot-ready (R43) belongs to the standing bring-up
         robot_ready = {"ok": False, "why": [f"posture brain ({posture}): its one stage needs no robot card"]}
     else:
@@ -175,7 +182,10 @@ def status(brain_dir: Path) -> dict:
     stages = {}
     for i, s in enumerate(stage_list):
         earlier = [p for p in stage_list[:i] if not (rec["bringup"].get(p) or {}).get("passed")]
-        why = [] if pre_ok else [f"{next(iter(checks))}, calibrated twin and sim_real_diff first"]
+        if i == 0:
+            why = [] if start_ok else [f"{load_name} and a calibrated twin first"]
+        else:
+            why = [] if pre_ok else [f"{load_name}, calibrated twin and sim_real_diff first"]
         if earlier:
             why.append(f"earlier stage(s) not passed: {', '.join(earlier)}")
         if posture == P.STANDING and s not in PRE_CARD and not robot_ready["ok"]:
@@ -278,6 +288,18 @@ def stage_verdict(st: dict, stage: str) -> dict:
     return st["stages"][stage]
 
 
+def first_stage_pass_refusal(st: dict, rec: dict, log: Optional[Path] = None) -> List[str]:
+    """Why the first stage cannot be recorded as passed: it started without a sim_real_diff, so it passes only with
+    one inside the limit, and (when the stage log is named) one made from that log, not from an earlier run."""
+    srd = st["checks"]["sim_real_diff"]
+    if not srd["ok"]:
+        return list(srd["why"]) + ["compare this run with the twin first (bringup_report, or robot_gate diff)"]
+    diff_log = (rec.get("sim_real_diff") or {}).get("real_log")
+    if log and diff_log and Path(diff_log).name != Path(log).name:
+        return [f"the recorded sim_real_diff is from {Path(diff_log).name}, not from this run's log {Path(log).name}"]
+    return []
+
+
 def record_stage(brain_dir: Path, stage: str, passed: bool, log: Optional[Path] = None, note: str = "") -> dict:
     f = _files(brain_dir)
     st = status(brain_dir)
@@ -288,6 +310,10 @@ def record_stage(brain_dir: Path, stage: str, passed: bool, log: Optional[Path] 
             f"robot_gate: {stage} was not allowed for this brain: " + "; ".join(st["stages"][stage]["why"])
         )
     rec = load_record(f["onnx"])
+    if passed and stage == stage_list[0]:
+        why = first_stage_pass_refusal(st, rec, log)
+        if why:
+            raise SystemExit(f"robot_gate: {stage} cannot be recorded as passed: " + "; ".join(why))
     if passed:
         rec["bringup"][stage] = {"passed": True, "at": _now(), "log": str(log) if log else None, "note": note}
     else:

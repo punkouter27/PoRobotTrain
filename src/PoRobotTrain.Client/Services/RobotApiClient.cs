@@ -38,15 +38,6 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<CommandResultDto> StopAsync(CancellationToken ct = default) =>
         PostCommandAsync("/api/robot/stop", new EmptyBody(), Ctx.EmptyBody, ct);
 
-    // ---- voice intent (docs/service_api.md)
-    public async Task<AssistantInterpretResponse?> InterpretAsync(AssistantInterpretRequest req, CancellationToken ct = default)
-    {
-        using var resp = await http.PostAsJsonAsync("/api/robot/assistant/interpret", req, Ctx.AssistantInterpretRequest, ct);
-        return resp.IsSuccessStatusCode
-            ? await resp.Content.ReadFromJsonAsync(Ctx.AssistantInterpretResponse, ct)
-            : null;
-    }
-
     // ---- trained head skills (docs/head_skills.md)
     public Task<CommandResultDto> ActivateSkillAsync(string skill, int version, bool replaceProven = false, CancellationToken ct = default) =>
         PostCommandAsync("/api/robot/skills/activate", new ActivateSkillRequest(skill, version, replaceProven), Ctx.ActivateSkillRequest, ct);
@@ -122,31 +113,10 @@ public sealed class RobotApiClient(HttpClient http)
     public Task<(EstopResultDto? Value, string? Error)> EstopAsync() =>
         PostAsync("estop", new EmptyBody(), Ctx.EmptyBody, Ctx.EstopResultDto);
 
-    public Task<(ChatResponseDto? Value, string? Error)> ChatAsync(ChatRequest req) =>
-        PostAsync("assistant/chat", req, Ctx.ChatRequest, Ctx.ChatResponseDto);
-
     public Task<(DocsDto? Value, string? Error)> DocsAsync() => GetAsync("docs", Ctx.DocsDto);
 
     public Task<(DocTextDto? Value, string? Error)> DocAsync(string name) =>
         GetAsync("docs/" + Uri.EscapeDataString(name), Ctx.DocTextDto);
-
-    public Task<(PosesDto? Value, string? Error)> PosesAsync() => GetAsync("poses", Ctx.PosesDto);
-
-    public Task<(MotionResultDto? Value, string? Error)> PreviewPoseAsync(string name, string target) =>
-        PostAsync("poses/preview", new NameTargetRequest(name, target), Ctx.NameTargetRequest, Ctx.MotionResultDto);
-
-    public Task<(RunsDto? Value, string? Error)> RunsAsync() => GetAsync("runs", Ctx.RunsDto);
-
-    public Task<(GapResultDto? Value, string? Error)> GapAsync(GapRequest req) =>
-        PostAsync("gap", req, Ctx.GapRequest, Ctx.GapResultDto);
-
-    public Task<(TaughtPosesDto? Value, string? Error)> TaughtPosesAsync() => GetAsync("poses", Ctx.TaughtPosesDto);
-
-    public Task<(TaughtPoseResultDto? Value, string? Error)> SaveTaughtPoseAsync(TaughtPoseRequest req) =>
-        PostAsync("poses", req, Ctx.TaughtPoseRequest, Ctx.TaughtPoseResultDto);
-
-    public Task<(CommandResultDto? Value, string? Error)> DeleteTaughtPoseAsync(TaughtPoseDto pose) =>
-        PostAsync("poses/delete", new TaughtPoseDeleteRequest(pose.Id!.Value), Ctx.TaughtPoseDeleteRequest, Ctx.CommandResultDto);
 
     private static async Task<(T? Value, string? Error)> ReadAsync<T>(HttpResponseMessage resp, JsonTypeInfo<T> type, CancellationToken ct)
     {

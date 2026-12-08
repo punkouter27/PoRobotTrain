@@ -347,6 +347,9 @@ def build_interface(
 class PolicyRunner:
     """Fixed-rate control loop (``deploy.step_dt``, 50 Hz by default)."""
 
+    SHUTDOWN_DAMPING_S = 0.5  # real robot: damping is repeated this long, so one lost message cannot leave it stiff
+    SLOW_LOOP_FRAC = 0.9  # warn when a second of the loop ran below this share of the brain's rate
+
     def __init__(
         self,
         interface: RobotHardwareInterface,
@@ -452,7 +455,60 @@ class PolicyRunner:
         self.last_state: Optional[LowStateData] = None
         self.last_target = self.hold_full.copy()
         self.loop_hz = 0.0
+        self.loop_hz_min: Optional[float] = None  # slowest full second of this run (realtime only)
+        self.slow_seconds = 0
         self._stop = threading.Event()
+
+    # ------------------------------------------------------------------ helpers
+    def _state_age(self) -> Optional[float]:
+        """Seconds since the robot's last reading arrived; None on an interface without that clock (the twin)."""
+        age = getattr(self.itf, "state_age_s", None)
+        return None if age is None else float(age)
+
+    @property
+    def _drives_hardware(self) -> bool:
+        return not getattr(self.itf, "is_simulation", False) and not getattr(self.itf, "dry_run", False)
+
+    def ramp_to(
+        self,
+        target_q: np.ndarray,
+        duration_s: float = 3.0,
+        stop_event: Optional[threading.Event] = None,
+        rate_hz: float = 250.0,
+    ) -> bool:
+        """Move from the current pose to ``target_q`` over ``duration_s`` (linear, like the Unitree examples' stage 1)
+        with every step through ``self.safety``: tilt, stale state, soft limits, slew and torque caps, the same guard
+        the policy loop then keeps using (so its first tick is slew-limited from where the ramp ended). Returns False
+        when the guard tripped (damping was sent; the caller must not start the policy) or the operator stopped it."""
+        target_q = np.asarray(target_q, dtype=np.float64)
+        q0 = self.itf.get_low_state().q.copy()
+        dt = 1.0 / float(rate_hz)
+        steps = max(1, int(round(float(duration_s) / dt)))
+        t_next = time.perf_counter()
+        for k in range(1, steps + 1):
+            if stop_event is not None and stop_event.is_set():
+                return False
+            state = self.itf.get_low_state()
+            self.last_state = state
+            r = k / steps
+            goal = (1.0 - r) * q0 + r * target_q
+            goal[self.passive_idx] = state.q[self.passive_idx]
+            safe_q, rep = self.safety.apply(
+                goal, state, self.kp_full, self.kd_full, t=state.timestamp, state_age_s=self._state_age()
+            )
+            self.itf.send_low_cmd(safe_q, rep.kp, rep.kd)
+            self.itf.tick()
+            self.last_report, self.last_target = rep, safe_q
+            if rep.tripped:
+                self.tripped = True
+                log.error("SAFETY TRIP while moving to the start pose: %s -- damping", rep.trip_reason)
+                return False
+            if self.realtime and self._drives_hardware:
+                t_next += dt
+                slack = t_next - time.perf_counter()
+                if slack > 0:
+                    time.sleep(slack)
+        return True
 
     # ------------------------------------------------------------------ loop
     def step_once(self, t: float) -> dict:
@@ -480,7 +536,9 @@ class PolicyRunner:
             target[self.act_idx] = target_act
         target[self.passive_idx] = state.q[self.passive_idx]
 
-        safe_q, rep = self.safety.apply(target, state, self.kp_full, self.kd_full, t=state.timestamp)
+        safe_q, rep = self.safety.apply(
+            target, state, self.kp_full, self.kd_full, t=state.timestamp, state_age_s=self._state_age()
+        )
         self.itf.send_low_cmd(safe_q, rep.kp, rep.kd)
         self.itf.tick()
         if self.posture_clock is not None:
@@ -526,6 +584,18 @@ class PolicyRunner:
                 if now - hz_t0 >= 1.0:
                     self.loop_hz = hz_count / (now - hz_t0)
                     hz_count, hz_t0 = 0, now
+                    if self.realtime:
+                        self.loop_hz_min = (
+                            self.loop_hz if self.loop_hz_min is None else min(self.loop_hz_min, self.loop_hz)
+                        )
+                        if self.loop_hz < self.SLOW_LOOP_FRAC / self.dt:
+                            self.slow_seconds += 1
+                            if self.slow_seconds == 1 or self.slow_seconds % 10 == 0:
+                                log.warning(
+                                    "loop ran at %.0f Hz, below the brain's %.0f Hz (%d slow second(s) so far): "
+                                    "the robot does not see the motion the brain was trained for",
+                                    self.loop_hz, 1.0 / self.dt, self.slow_seconds,
+                                )  # fmt: skip
                 if self.status_hz > 0 and self.t_elapsed >= next_status:
                     next_status = self.t_elapsed + 1.0 / self.status_hz
                     self.status_fn(self.status())
@@ -569,9 +639,17 @@ class PolicyRunner:
         paths: dict = {}
         try:
             if self.itf.connected:
-                for _ in range(3):
+                # the twin: three ticks. The robot: repeated for SHUTDOWN_DAMPING_S, so a lost message cannot leave
+                # the motors holding the last stiff target after this process stops publishing
+                hold_s = self.SHUTDOWN_DAMPING_S if self._drives_hardware else 0.0
+                t_end = time.monotonic() + hold_s
+                sent = 0
+                while sent < 3 or time.monotonic() < t_end:
                     self.itf.send_damping()
                     self.itf.tick()
+                    sent += 1
+                    if hold_s:
+                        time.sleep(0.004)
         except Exception as exc:  # pragma: no cover
             log.warning("damping on shutdown failed: %s", exc)
         if self.logger is not None and len(self.logger):
@@ -588,6 +666,8 @@ class PolicyRunner:
             "t": self.t_elapsed,
             "steps": self.step_count,
             "hz": self.loop_hz,
+            "hz_min": self.loop_hz_min,
+            "slow_seconds": self.slow_seconds,
             "infer_ms": self.policy.last_infer_ms,
             "command": self.command.copy(),
             "q_act": None if st is None else st.q[self.act_idx].copy(),

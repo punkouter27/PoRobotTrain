@@ -1,0 +1,144 @@
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+@* The one pre-flight list of the app (GET preflight?scope=): the same automatic checks, in the same words, wherever a
+   real-robot action starts. Scope "skill" = a head skill on the Run page, "bench" = a brain stage, a lying-flat test or
+   a joint jog (there the brain is judged by the deploy gate instead of the "selected move" row). Compact = one line that
+   opens to the full list. Nothing here can tick a check: every row is measured by the service. *@
+@if (Compact)
+{
+    <details class="pf pf--compact">
+        <summary class="@(Complete ? "pf__sum ok" : "pf__sum warn")">@Summary</summary>
+        @Rows
+    </details>
+}
+else
+{
+    <div class="pf">
+        <div class="sec-hdr">
+            <span class="sub-title">PRE-FLIGHT</span>
+            <span class="po-pill @(Complete ? "po-pill--ok" : "po-pill--warn")">@(Complete ? "PASSING" : _pre is null ? "CHECKING…" : $"{Open} TO CLEAR")</span>
+        </div>
+        @Rows
+    </div>
+}
+
+@code {
+    /// <summary>"skill" (a head skill) or "bench" (brain stages, lying-flat tests, jog).</summary>
+    [Parameter] public string Scope { get; set; } = "skill";
+
+    /// <summary>One summary line that opens to the list.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    /// <summary>Raised after each reload with whether every check passes.</summary>
+    [Parameter] public EventCallback<bool> OnChecked { get; set; }
+
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private PreflightDto? _pre;
+    private bool _loading;
+    private DateTime _at = DateTime.MinValue;
+
+    private bool Complete => _pre?.Complete == true;
+
+    private int Open => _pre?.Items.Count(i => !i.Ok) ?? 0;
+
+    private string Summary => _pre is null ? "Pre-flight: checking…"
+        : Complete ? "✓ Pre-flight checks pass (automatic)."
+        : $"Pre-flight: {Open} of {_pre.Items.Count} to clear. {Fix(_pre.Items.First(i => !i.Ok))}";
+
+    private RenderFragment Rows => @<div class="bench-rows pf__rows">
+        @foreach (var it in _pre?.Items ?? [])
+        {
+            <div class="bench-row"><span class="po-pill @(it.Ok ? "po-pill--ok" : "po-pill--warn")">@(it.Ok ? "OK" : "TO DO")</span> @Label(it)</div>
+            @if (!it.Ok)
+            {
+                <div class="po-muted bench-why">@Fix(it)</div>
+            }
+        }
+        @if (_pre is null)
+        {
+            <div class="po-muted">Checking…</div>
+        }
+    </div>;
+
+    /// <summary>Plain label; the service's own wording stays in the tooltip-free detail below it.</summary>
+    private static string Label(PreflightItemDto it) => it.Id switch
+    {
+        "l0_validated" => "Robot software passed its validation",
+        "policies" => "The move you picked was played on the virtual robot",
+        "robot_reachable" => "Robot answers on the network",
+        "fresh_state" => "Robot was read in the last minute",
+        "temps" => "Motors are cool enough",
+        "diagnostics" => "Diagnostics passed today",
+        "no_critical" => "No safety stop in the last 10 minutes",
+        _ => it.Label,
+    };
+
+    /// <summary>What to do about an open check, with what the service found.</summary>
+    private static string Fix(PreflightItemDto it)
+    {
+        var found = string.IsNullOrWhiteSpace(it.Detail) ? string.Empty : $" ({it.Detail})";
+        return it.Id switch
+        {
+            "policies" => "Play it on the virtual robot first" + found,
+            "robot_reachable" => "Switch the R1 on and plug in the cable" + found,
+            "fresh_state" => "Press Connect: it is then kept fresh automatically" + found,
+            "temps" => "Let the motors cool, or read the robot" + found,
+            "diagnostics" => "Press Run diagnostics (read-only)",
+            "no_critical" => "It clears on its own 10 minutes after the stop" + found,
+            _ => it.Detail ?? "Not passing yet",
+        };
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        await ReloadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_pre is not null && _scopeLoaded != Scope)
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private string? _scopeLoaded;
+
+    private void OnChanged()
+    {
+        // the list changes as readings age and checks pass: reload every 4 s, never per status poll
+        if (!_loading && DateTime.UtcNow - _at > TimeSpan.FromSeconds(4))
+        {
+            _ = InvokeAsync(ReloadAsync);
+        }
+    }
+
+    /// <summary>Reload now (after a reading or a diagnostics run).</summary>
+    public async Task ReloadAsync()
+    {
+        _loading = true;
+        _at = DateTime.UtcNow;
+        try
+        {
+            var scope = Scope;
+            var (pre, _) = await Api.GetAsync("preflight?scope=" + Uri.EscapeDataString(scope), Ctx.PreflightDto);
+            if (pre is not null)
+            {
+                _pre = pre;
+                _scopeLoaded = scope;
+                await OnChecked.InvokeAsync(pre.Complete);
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+        StateHasChanged();
+    }
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

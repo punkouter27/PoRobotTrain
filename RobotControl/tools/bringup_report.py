@@ -56,6 +56,25 @@ def log_tripped(real_log: Path) -> bool:
         return False
 
 
+def log_refusal(real_log: Path, policy_sha256: str, stage: str) -> Optional[str]:
+    """Why this log is not evidence for this brain and stage, from what the runner wrote into it (``meta_*``); None
+    when it matches. A log from before the runner recorded this has no ``meta_policy_sha256`` and is accepted."""
+    try:
+        d = np.load(real_log, allow_pickle=False)
+    except (OSError, ValueError) as e:
+        return f"cannot read {real_log.name}: {e}"
+    sha = str(d["meta_policy_sha256"]) if "meta_policy_sha256" in d else None
+    if sha and sha != policy_sha256:
+        return f"{real_log.name} is a run of another brain ({sha[:16]}), not this one ({policy_sha256[:16]})"
+    log_stage = str(d["meta_stage"]) if "meta_stage" in d else None
+    if log_stage and log_stage != stage:
+        return f"{real_log.name} is a {log_stage} run, not a {stage} run"
+    kind = str(d["meta_run_kind"]) if "meta_run_kind" in d else ""
+    if kind.endswith(("-observe", "-dryrun")):
+        return f"{real_log.name} is a watch-only run: nothing moved, so it proves nothing about the stage"
+    return None
+
+
 def rehearse(brain_dir: Path, stage: str, real_log: Path, out_dir: Path) -> Path:
     """The same brain, stage, command and duration on the twin: returns the sim log."""
     from ..unite_runner import build_runner
@@ -86,6 +105,9 @@ def report(
     brain_dir, real_log = Path(brain_dir), Path(real_log)
     f = G._files(brain_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    refusal = log_refusal(real_log, sha256_file(f["onnx"]), stage)
+    if refusal:
+        raise SystemExit(f"bringup_report: {refusal}")
     tripped = log_tripped(real_log)
     diff, diff_error = None, None
     try:

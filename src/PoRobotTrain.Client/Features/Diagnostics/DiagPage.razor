@@ -8,11 +8,9 @@
 
 <PageTitle>App &amp; Browser Check — PoRobotTrain</PageTitle>
 
-<SectionTabs Group="system" />
-
 <div class="diag-page">
 <div class="po-card diag-app">
-    <h1 class="dash-h1">APP &amp; BROWSER CHECK</h1>
+    <div class="sec-hdr"><h1 class="dash-h1">APP &amp; BROWSER CHECK</h1><a class="po-chip" href="/system">← System</a></div>
     @if (_diag is null)
     {
         <p class="po-muted">Loading diagnostics...</p>
@@ -38,13 +36,13 @@
 
 <div class="po-card diag-run">
     <div class="sec-hdr">
-        <h2 class="tel-title">BROWSER RUNTIME (3D VIRTUAL ROBOT, CHECKS, LOCAL AI)</h2>
+        <h2 class="tel-title">BROWSER RUNTIME (3D VIRTUAL ROBOT, CHECKS)</h2>
         <span class="po-pill @(Overall switch { true => "po-pill--ok", false => "po-pill--bad", _ => string.Empty })">
             @(Overall switch { true => "ALL CHECKS PASS", false => $"{_rows.Count(r => !r.Ok && !IsOptional(r))} FAILING", _ => "RUNNING…" })
         </span>
     </div>
     <p class="po-muted">Probed live from this browser now. Nothing here moves the robot.</p>
-    @foreach (var section in new[] { "GPU", "Data", "Services", "Checks", "Sandbox" })
+    @foreach (var section in new[] { "GPU", "Data", "Services", "Checks" })
     {
         var rows = _rows.Where(r => r.Section == section).ToList();
         <div class="diag-block">
@@ -73,20 +71,18 @@
     private DiagSnapshotDto? _diag;
     private IJSObjectReference? _module;
     private readonly List<TwinProbeRow> _rows = [];
-    private readonly HashSet<string> _pending = ["GPU", "Data", "Services", "Checks", "Sandbox"];
+    private readonly HashSet<string> _pending = ["GPU", "Data", "Services", "Checks"];
 
-    // optional: a fallback exists (WebGL2 + CPU for WebGPU, local Whisper for the Web Speech API)
-    private static bool IsOptional(TwinProbeRow r) =>
-        r.Name.StartsWith("WebGPU", StringComparison.Ordinal) || r.Name.StartsWith("Speech recognition", StringComparison.Ordinal);
+    // optional: a fallback exists (WebGL2 when there is no WebGPU)
+    private static bool IsOptional(TwinProbeRow r) => r.Name.StartsWith("WebGPU", StringComparison.Ordinal);
 
     private bool? Overall => _pending.Count > 0 ? null : _rows.All(r => r.Ok || IsOptional(r));
 
     private static string SectionTitle(string s) => s switch
     {
-        "GPU" => "GPU (WebGPU is optional: WebGL2 + CPU fallbacks are used without it)",
+        "GPU" => "GPU (WebGPU is optional: WebGL2 is used without it)",
         "Data" => "Data (virtual robot assets, decoders)",
         "Services" => "Services (bundled browser libraries)",
-        "Sandbox" => "Voice (speech, model files, live API call)",
         _ => "Checks (contracts verified in the browser)",
     };
 
@@ -117,7 +113,6 @@
         await RunAsync("Services", "modulesJson");
         await RunAsync("Checks", "selfTestsJson", keepPending: true);
         await RunAsync("Checks", "policyParityJson");
-        await RunAsync("Sandbox", "sandboxJson");
     }
 
     private async Task RunAsync(string section, string fn, bool keepPending = false)

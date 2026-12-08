@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -32,7 +33,7 @@ from typing import Dict, List, Optional
 
 from .. import LOGS_DIR, PACKAGE_DIR, PROJECT_ROOT
 from ..configs import postures as P
-from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, sha256_file
+from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, remote_quote, sha256_file
 
 UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 STORE_INDEX = UNITE_DIR / "brains.json"
@@ -169,6 +170,8 @@ class UniteDesk:
         self.accepts: Dict[str, dict] = {}
         self.fit_state: dict = {"running": False, "results": [], "error": None}
         self.last_stage: dict = {}
+        self._kit: dict = {}
+        self._kit_at = 0.0
 
     # ------------------------------------------------------------------ library (C)
     def dirs(self) -> List[str]:
@@ -388,7 +391,7 @@ class UniteDesk:
             "pushes": pushes[-5:],
             "failures": (rec.get("failures") or [])[-5:],
             "robot_connected": bool(self.svc.real_connected),
-            "preflight": self.svc.console.preflight_brief(),
+            "preflight": self.svc.console.preflight_brief("bench"),
             "last_stage": self.last_stage if self.last_stage.get("path") == str(onnx) else None,
         }
 
@@ -450,12 +453,12 @@ class UniteDesk:
         v = G.stage_verdict(G.status(onnx.parent), stage)
         if not observe and not v["allowed"]:
             return 400, {"ok": False, "error": f"deploy gate: {stage} is blocked - " + "; ".join(v["why"])}
-        pf = self.svc.console.preflight_why_not()
+        pf = self.svc.console.preflight_why_not("bench")
         if not observe and pf:
             return 400, {"ok": False, "error": pf}
         remote_dir = f"{ROBOT_DIR}/{G.REMOTE_BRAINS}/{sha256_file(onnx)[:16]}"
         remote = (
-            f"cd {shlex.quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.unite_runner {remote_dir} "
+            f"cd {remote_quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.unite_runner {remote_dir} "
             f"--stage {stage} --target real --telemetry-lines --yes "
             + ("--observe " if observe else "")
             + " ".join(shlex.quote(a) for a in cargs)
@@ -468,17 +471,28 @@ class UniteDesk:
         return 200, {"ok": True, "job": "stage_real"}
 
     def fetch_log(self, body: dict) -> tuple:
-        """Copy the newest stage telemetry log back from the robot (scp; needs the robot)."""
+        """Copy the newest powered-run log of THIS brain and stage back from the robot (scp; needs the robot). The
+        robot names a stage log ``<sha16>_<stage>_real_<time>.npz``; a watch-only run is ``_real-observe_``."""
+        path, stage = body.get("path") or self.last_stage.get("path"), body.get("stage") or self.last_stage.get("stage")
+        if not path or not stage:
+            return 400, {"ok": False, "error": "pick the brain and the stage whose log you want"}
+        onnx = self._known_onnx(path)
+        if not re.fullmatch(r"[a-z_]+", str(stage)):
+            raise ValueError("stage must be a stage name")
         if not self.svc.real_connected:
             return needs_robot("the stage log is on the Jetson")
         dest = LOGS_DIR / "unite_runs"
         dest.mkdir(parents=True, exist_ok=True)
+        pattern = f"{ROBOT_DIR}/logs/unite_runs/{sha256_file(onnx)[:16]}_{stage}_real_*.npz"
         try:
-            r = subprocess.run(["ssh", *SSH_OPTS, ROBOT_HOST, f"ls -t {ROBOT_DIR}/logs/unite_runs/*.npz | head -1"],
+            r = subprocess.run(["ssh", *SSH_OPTS, ROBOT_HOST, f"ls -t {pattern} 2>/dev/null | head -1"],
                                capture_output=True, text=True, timeout=20)  # fmt: skip
             remote = r.stdout.strip()
-            if r.returncode != 0 or not remote:
-                return 404, {"ok": False, "error": "no stage log on the robot"}
+            if r.returncode == 255:
+                return 502, {"ok": False, "error": "the robot did not answer"}
+            if not remote:
+                return 404, {"ok": False, "error": f"no {stage} run of this brain on the robot yet: run the stage first "
+                                                   "(a watch-only run does not count)"}  # fmt: skip
             subprocess.run(["scp", "-q", *SSH_OPTS, f"{ROBOT_HOST}:{remote}", str(dest) + "/"], check=True,
                            timeout=60)  # fmt: skip
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
@@ -496,11 +510,49 @@ class UniteDesk:
             raise ValueError("outcome must be pass, fail or null")
         if not real_log.is_file() or real_log.suffix != ".npz":
             return 400, {"ok": False, "error": f"no telemetry log {real_log} (a .npz from the stage run)"}
+        # the gate's sim-vs-real evidence must come from the robot: a twin rehearsal compared with the twin proves nothing
+        if "_real_" not in real_log.name:
+            return 400, {"ok": False, "error": f"{real_log.name} is a twin rehearsal, not a log from the R1: "
+                                               "fetch the stage log from the robot first"}  # fmt: skip
         try:
             s = BR.report(onnx.parent, stage, real_log, outcome, str(body.get("note") or ""))
         except SystemExit as e:
             return 400, {"ok": False, "error": str(e)}
         return 200, {"ok": True, **s}
+
+    def kit(self, refresh: bool = False) -> dict:
+        """The robot's code version against this PC's (``robot_gate push`` refuses a robot on older code). Cached; the
+        robot is asked only when connected."""
+        from ..tools import robot_kit as K
+
+        now = time.time()
+        if refresh or now - self._kit_at > 60.0 or self._kit.get("connected") != bool(self.svc.real_connected):
+            out = {"connected": bool(self.svc.real_connected), "laptop": K.code_sha256(), "robot": None,
+                   "current": None, "error": None, "checked_at": now}  # fmt: skip
+            if self.svc.real_connected:
+                try:
+                    st = K.robot_kit_status()
+                    out.update(robot=st["robot"], current=st["current"])
+                    if st["robot"] is None:
+                        out["error"] = "the robot has no PoRobotTrain code yet (or an old kit without a version)"
+                except (subprocess.TimeoutExpired, OSError) as e:
+                    out["error"] = f"could not ask the robot: {e}"
+            self._kit, self._kit_at = out, now
+        return {"ok": True, **self._kit, "updating": self.svc.job == "kit_update",
+                "last_update": self.svc.results.get("kit_update")}  # fmt: skip
+
+    def kit_update(self, body: dict) -> tuple:
+        """Build the robot kit from this PC's code and install it on the Jetson (scripts/push_to_robot.ps1, as a job).
+        Copies files and runs the software-only setup: no motor command is sent."""
+        if not self.svc.real_connected:
+            return needs_robot("the update is copied to the Jetson")
+        with self.svc.lock:
+            if self.svc.job:
+                return 409, {"ok": False, "error": f"{self.svc.job} is running"}
+            self.svc._start("kit_update", [sys.executable, "-u", "-m", "robotcontrol.tools.robot_kit", "--push"],
+                            {"behaviour": "kit_update", "amplitude": 0.0})  # fmt: skip
+        self._kit_at = 0.0
+        return 200, {"ok": True, "job": "kit_update"}
 
     def reports(self) -> dict:
         rows = []
@@ -552,11 +604,11 @@ class UniteDesk:
             return 400, {"ok": False, "error": f"type '{S.CONFIRM}' to confirm the robot lies flat on its back"}
         if not self.svc.real_connected:
             return needs_robot("the lying-flat tests run on the Jetson")
-        pf = self.svc.console.preflight_why_not()
+        pf = self.svc.console.preflight_why_not("bench")
         if pf:
             return 400, {"ok": False, "error": pf}
         remote = (
-            f"cd {shlex.quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.tools.supine_tests run "
+            f"cd {remote_quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.tools.supine_tests run "
             f"--target real --yes --telemetry-lines --log-dir logs/supine " + " ".join(shlex.quote(a) for a in jarg)
         )
         with self.svc.lock:
@@ -613,6 +665,8 @@ class UniteDesk:
         if not 0.0 < abs(step) <= JOG_MAX_DEG:
             raise ValueError(f"step_deg must be non-zero and at most {JOG_MAX_DEG:g} deg")
         jm = self.svc.jm
+        if joint and not joint.endswith("_joint"):
+            joint += "_joint"  # /status lists the joints without the suffix; the joint map has it
         i = jm.index_of(joint)  # KeyError -> 400 for an unknown joint
         if target == "real":
             if not self.svc.real_connected or not self.svc.last_real_q_deg:
@@ -678,6 +732,8 @@ class UniteDesk:
             return 200, self.runs()
         if path == "/bringup/reports":
             return 200, self.reports()
+        if path == "/robot/kit":
+            return 200, self.kit(refresh=qs.get("refresh") in ("1", "true"))
         if path == "/supine":
             return 200, self.supine_plan()
         if path == "/camera/status":
@@ -695,6 +751,7 @@ class UniteDesk:
             "/unite/stage/start": self.stage_start,
             "/unite/stage/fetch_log": self.fetch_log,
             "/bringup/report": self.report,
+            "/robot/kit/update": self.kit_update,
             "/supine/run": self.supine_run,
             "/supine/fit": self.supine_fit,
             "/supine/diff": self.supine_diff,

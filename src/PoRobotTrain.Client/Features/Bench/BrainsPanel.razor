@@ -1,13 +1,8 @@
-@page "/brains"
 @using System.Globalization
 @using System.Text.Json
 @implements IAsyncDisposable
 @inject RobotApiClient Api
 @inject IJSRuntime JS
-
-<PageTitle>UNITE Brains — PoRobotTrain</PageTitle>
-
-<SectionTabs Group="bench" />
 
 @* UNITE brains (docs/service_api.md section 9, unite_desk.py): the library (Complete brains only, owner decision
    2026-12-06 (UNITE R52): PoPunkouterSoftware Step 6 exports and brain store fetches, both in unite/brains, and
@@ -15,13 +10,7 @@
    and the in-app twin player: any brain on the stand / ground / gantry / supine scene with its skill command. Display
    and simulation only: nothing on this page reaches the robot. *@
 <div class="bench-page">
-    <section class="po-card bench-head">
-        <div>
-            <h1 class="dash-h1">UNITE BRAINS</h1>
-            <span class="po-muted">Complete brains from PoPunkouterSoftware (Step 6 exports and the brain store). Play one on the virtual robot; nothing here moves the real R1.</span>
-        </div>
-        <span class="po-pill po-pill--blue">SIMULATION ONLY</span>
-    </section>
+    <div class="po-muted bench-note">Whole-body brains from PoPunkouterSoftware. Play one on the virtual robot here (nothing on this tab moves the real R1); to run one on the robot, open <a href="/?do=brain">Run</a> and choose <b>A brain</b>.</div>
 
     <div class="bench-grid bench-grid--brains">
         <section class="po-card bench-col" aria-label="Brain library">
@@ -44,21 +33,27 @@
                     <div class="po-muted">No brains yet. Mark a brain Complete on PoPunkouterSoftware Step 5, then Export it to PoRobotTrain on Step 6.</div>
                 }
             </div>
-            <div class="bench-store">
-                <span class="sub-title">BRAIN STORE</span>
-                @if (_lib?.Store is { } st)
-                {
-                    <div class="po-muted">@(st.Ok ? $"{st.Count} published in brains.json" : st.Error)</div>
-                    @foreach (var s in st.Brains ?? [])
+            @* The store index is reference only: closed by default so the playable library keeps the column. It lists
+               just the brains that are not on this PC yet, each with the command that fetches it. *@
+            @if (_lib?.Store is { } st)
+            {
+                var missing = (st.Brains ?? []).Where(s => s.LocalPath is null).ToList();
+                <details class="ops-details bench-store">
+                    <summary>Brain store: @(st.Ok ? $"{st.Count} published, {missing.Count} not on this PC" : st.Error)</summary>
+                    @foreach (var s in missing)
                     {
-                        <div class="bench-row"><b>@s.Name</b> <span class="po-muted">@s.Skill · @s.Tier@(s.LocalPath is null ? " · not local" : " · local")</span></div>
-                        @if (s.LocalPath is null && s.FetchCommand is not null)
+                        <div class="bench-row"><b>@s.Name</b> <span class="po-muted">@s.Skill · @s.Tier</span></div>
+                        @if (s.FetchCommand is not null)
                         {
                             <code class="bench-code">@s.FetchCommand</code>
                         }
                     }
-                }
-            </div>
+                    @if (missing.Count == 0)
+                    {
+                        <div class="po-muted">Every published brain is already on this PC.</div>
+                    }
+                </details>
+            }
         </section>
 
         <section class="po-card bench-col bench-view" aria-label="Virtual robot playing the brain">
@@ -168,7 +163,7 @@
     private ElementReference _canvas;
     private IJSObjectReference? _module;
     private IJSObjectReference? _view;
-    private DotNetObjectReference<BrainsPage>? _self;
+    private DotNetObjectReference<BrainsPanel>? _self;
     private UniteLibraryDto? _lib;
     private UniteBrainDto? _sel;
     private PlayStateDto? _play;
@@ -338,6 +333,17 @@
     public async ValueTask DisposeAsync()
     {
         _acceptPoll?.Cancel();
+        if (_play is { Running: true })
+        {
+            // leaving the tab ends the playback: a brain must not keep looping on the virtual robot unseen
+            try
+            {
+                await Api.PostAsync("unite/play/stop", new EmptyBody(), Ctx.EmptyBody, Ctx.BenchResultDto);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+            }
+        }
         try
         {
             if (_view is not null)

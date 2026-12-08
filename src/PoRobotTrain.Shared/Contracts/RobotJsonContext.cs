@@ -84,6 +84,7 @@ namespace PoRobotTrain.Shared.Contracts;
 [JsonSerializable(typeof(BrainStageRequest))]
 [JsonSerializable(typeof(StageStartRequest))]
 [JsonSerializable(typeof(BenchResultDto))]
+[JsonSerializable(typeof(RobotKitDto))]
 [JsonSerializable(typeof(BringupReportRequest))]
 [JsonSerializable(typeof(BringupReportDto))]
 [JsonSerializable(typeof(BringupReportsDto))]

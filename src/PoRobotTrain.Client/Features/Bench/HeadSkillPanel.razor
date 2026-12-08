@@ -1,0 +1,524 @@
+@using System.Globalization
+@using PoRobotTrain.Client.Features.Skills
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+@* Steps 2 and 3 of the Run page for a head skill (2026-12-07: the former Operate page, now one of the things the Run
+   page runs). Step 2, blue: choose a skill and play it on the VIRTUAL robot. Step 3, orange: check it on the REAL R1
+   with no motor power, then play it. Step 1 (connection, robot code, pre-flight, diagnostics, the red STOP) is the
+   shared Ready panel beside them. The real column keeps every gate the service enforces: played on the virtual robot,
+   a fresh no-power check, the automatic pre-flight checks and a confirmation; nothing here bypasses them. *@
+<section class="po-card bench-col hs-col hs-col--virtual" aria-label="Virtual robot">
+    <div class="sec-hdr">
+        <span class="sub-title sub-title--virtual">2 · CHOOSE A SKILL · PLAY IT ON THE VIRTUAL ROBOT</span>
+        <span class="rc-state rc-state--@StateClass(false)">@StateText(false)</span>
+    </div>
+    <div class="hs-pick">
+        @foreach (var g in Groups)
+        {
+            <div class="mc-group" role="group" aria-label="@g.Title">
+                <span class="mc-group__title" title="@g.Hint">@g.Title</span>
+                <div class="chip-grid">
+                    @foreach (var b in g.Items)
+                    {
+                        var sel = b.Id == _behaviour;
+                        var locked = b.Kind == "trained" && !b.Ready;
+                        <RadzenButton class="@($"po-plain po-chip {(sel ? "active" : string.Empty)}")" Disabled="@(locked || (!IsIdle && !sel))" aria-pressed="@(sel ? "true" : "false")"
+                                      title="@(locked ? "Needs training: see the Library" : PlainOf(b.Desc))" Click="() => SelectAsync(b.Id, _amp)">
+                            @b.Label@(locked ? " (needs training)" : string.Empty)
+                        </RadzenButton>
+                    }
+                </div>
+            </div>
+        }
+        @if (Sizes.Count > 0)
+        {
+            <div class="mc-group" role="group" aria-label="Size">
+                <span class="mc-group__title">SIZE</span>
+                <div class="chip-grid">
+                    @foreach (var amp in Sizes)
+                    {
+                        var sel = Math.Abs(_amp - amp) < 0.01;
+                        <RadzenButton class="@($"po-plain po-chip {(sel ? "active" : string.Empty)}")" Disabled="@(!IsIdle && !sel)" aria-pressed="@(sel ? "true" : "false")" Click="() => SelectAsync(_behaviour, amp)">@($"{amp:0}°")</RadzenButton>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+    <div class="po-muted hs-desc">
+        @if (SelectedSkill is { } kindOf)
+        {
+            <KindPill Kind="@kindOf.Kind" Portable="kindOf.Portable" />
+        }
+        @PlainDesc @(_online ? string.Empty : "· The behaviour service is not answering: start python -m robotcontrol.behaviours.service")
+        @if (IsIdle && SelectedSkill is { State: "ready", Kind: "world", Portable: true } sk)
+        {
+            @* publish this brain to the UNITE store (PoPunkouterSoftware, R44) for the other apps: portable world
+               behaviours only (docs/prd.md rule 4b) *@
+            <RadzenButton class="po-plain po-chip" Disabled="@sk.Shared" Click="() => ShareAsync(sk.Id)"
+                          title="@(sk.Shared ? "Already in the UNITE brain store" : "Publish this brain to the UNITE brain store so other UNITE apps can use it")">
+                @(sk.Shared ? "In UNITE store ✓" : "Share to UNITE")
+            </RadzenButton>
+        }
+    </div>
+
+    <Twin3DView Actual="VirtualQ" WantReal="false" RealConnected="false" Camera="iso" Job="@_status?.Job" Results="@_status?.Results"
+                PrimaryJoint="@Virtual?.PrimaryJoint" Simple="@(!Ui.Advanced)" />
+    @Readout(Virtual, "#8ab8ff", "Shows the simulated joints while something plays. Nothing physical moves.")
+
+    <div class="rc-actions">
+        <div class="rc-act">
+            <RadzenButton class="po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big" Disabled="@(!(IsIdle && Ready && _online))" Click="PlayVirtualAsync">@(IsJob("preview") ? $"Play {Info?.Label}: running…" : VirtualPlayLabel)</RadzenButton>
+            @* the virtual robot's own Stop: blue, never red (red means hardware) *@
+            <RadzenButton class="po-plain vstop__btn" Disabled="@(!BusyOn(false))" Click="() => StopAsync(false)" aria-label="Stop the virtual robot"><span aria-hidden="true">■</span> Stop</RadzenButton>
+            <span class="rc-act__why">@VirtualPlayWhy</span>
+        </div>
+        @Waiting(false)
+    </div>
+    @Toast(false)
+</section>
+
+<section class="po-card bench-col hs-col hs-col--real" aria-label="Real robot">
+    <div class="sec-hdr">
+        <span class="sub-title sub-title--real">3 · PLAY IT ON THE REAL R1</span>
+        <span class="rc-state rc-state--@StateClass(true)">@StateText(true)</span>
+    </div>
+    <ol class="rc-steps" aria-label="What the real R1 needs before it plays">
+        @foreach (var (label, done, now) in Gates)
+        {
+            <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
+                <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+            </li>
+        }
+    </ol>
+
+    @if (RealConnected)
+    {
+        <Twin3DView Actual="RealQ" Sim="@(Ui.Advanced && _ghost ? VirtualQ : null)" Temps="@Real?.TempsC" WantReal="true" RealConnected="true"
+                    Camera="iso" Job="@_status?.Job" Results="@_status?.Results" PrimaryJoint="@Real?.PrimaryJoint" Simple="@(!Ui.Advanced)" />
+        @if (Ui.Advanced)
+        {
+            <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: show the virtual robot over the real R1 (purple = differs by more than 2°)</label>
+        }
+        @Readout(Real, "#ffb170", "Shows the measured joints after a read, check or run.")
+        <div class="rc-rows">
+            @Row("Joint readings", Real is null ? "not read yet" : $"{Real.Source} · {UiFormat.Age(Real.AgeS)}", Real is null ? "pending" : "ok")
+            @Row("Body tilt (IMU)", Imu(Real), Real?.ImuRpyDeg is null ? "pending" : "ok")
+        </div>
+    }
+    else
+    {
+        <p class="hs-off">The R1 is not connected. Connect it in step 1 to check and play <b>@(Info?.Label ?? "a skill")</b> on the robot. The virtual robot works without it.</p>
+    }
+
+    <div class="rc-actions">
+        @Act("Check (no motor power)", CheckWhy, IsIdle && RealConnected && Ready, "po-btn--teal", CheckRealAsync, IsJob("check"))
+        @Act($"▶ Play {Info?.Label}{SizeText} on the R1", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, "po-btn--orange", AskRunAsync, IsJob("run"), big: true)
+        @Act(IsJob("monitor") ? "Live view on…" : "Live view", "Follows the robot's measured joints for 30 s. No motor power.", IsIdle && RealConnected, "po-btn--teal", LiveRealAsync, IsJob("monitor"))
+        @Waiting(true)
+    </div>
+    @Toast(true)
+</section>
+
+@if (Ui.Advanced)
+{
+    <div class="hs-joints">
+        <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync"
+                             HighlightJoint="@Joint" Simple="false" />
+    </div>
+}
+
+@if (_confirm)
+{
+    <div class="po-modal-bg">
+        <div class="po-modal">
+            <h2>MOVE THE REAL ROBOT?</h2>
+            <p>Plays <b>@(Info?.Label)</b>@(Sizes.Count > 0 ? $" ({EffAmp:0}°)" : string.Empty) on the physical R1. Only @PoweredText will be powered.</p>
+            <p>Robot hanging on its stand, area clear, remote in your hand (emergency stop: L2 + B, hold 5 s)?</p>
+            <div class="btn-row">
+                <RadzenButton class="po-plain po-btn po-btn--orange" style="flex:1" Click="ConfirmAsync">Yes, move the REAL robot</RadzenButton>
+                <RadzenButton class="po-plain po-btn" Click="() => _confirm = false">Cancel</RadzenButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>From a link (the Library's Use and Play): the skill to open on.</summary>
+    [Parameter] public string? Behaviour { get; set; }
+
+    [Parameter] public double? Amp { get; set; }
+
+    /// <summary>Highlight this joint in the Advanced joint panel.</summary>
+    [Parameter] public string? Joint { get; set; }
+
+    /// <summary>From the Library: play this stored training session on the virtual robot instead of the active version.</summary>
+    [Parameter] public int? Version { get; set; }
+
+    /// <summary>The Library's "Play" link: start the skill on the virtual robot right away.</summary>
+    [Parameter] public bool AutoPlay { get; set; }
+
+    /// <summary>Which column a service job belongs to (the service runs one job at a time).</summary>
+    private static readonly HashSet<string> VirtualJobs = new(StringComparer.OrdinalIgnoreCase) { "preview", "move_virtual" };
+    private static readonly HashSet<string> RealJobs = new(StringComparer.OrdinalIgnoreCase) { "check", "run", "move_real", "snapshot", "monitor" };
+
+    private RobotStatusDto? _status;
+    private bool _online;
+    private string _behaviour = "neck_turn";
+    private string? _prevJob;
+    private double _amp = 10.0;
+    private bool _ghost;
+    private bool _confirm;
+    private string? _toast;
+    private bool _toastReal;
+    private IDisposable? _pollLease;
+
+    /// <summary>What the service wants before the real R1 plays, ticked off as each passes (the service enforces them).</summary>
+    private IEnumerable<(string Label, bool Done, bool Now)> Gates
+    {
+        get
+        {
+            var gates = new (string Label, bool Done)[]
+            {
+                ("Played on the virtual robot", PreviewMatched),
+                ("R1 connected", RealConnected),
+                ("Pre-flight checks", PreflightOk),
+                ("No-power check", CheckMatched),
+            };
+            var first = Array.FindIndex(gates, s => !s.Done);
+            return gates.Select((s, i) => (s.Label, s.Done, i == first));
+        }
+    }
+
+    private RenderFragment Row(string label, string detail, string state) => __builder =>
+    {
+        <div class="step-row rc-row @state">
+            <span class="step-row__mark" aria-hidden="true">@(state switch { "ok" => "✓", "bad" => "✕", _ => "…" })</span>
+            <span class="step-row__label">@label</span>
+            <span class="step-row__detail">@detail</span>
+        </div>
+    };
+
+    private RenderFragment Act(string label, string why, bool enabled, string color, Func<Task> click, bool running, bool big = false) => __builder =>
+    {
+        <div class="rc-act">
+            <RadzenButton class="@($"po-plain po-btn {color} rc-act__btn {(big ? "rc-act__btn--big" : string.Empty)}")" Disabled="@(!enabled)" Click="click">@(running ? $"{label.Replace("▶ ", string.Empty)}: running…" : label)</RadzenButton>
+            <span class="rc-act__why">@why</span>
+        </div>
+    };
+
+    private RenderFragment Waiting(bool real) => __builder =>
+    {
+        if (!IsIdle && !BusyOn(real) && _online)
+        {
+            <div class="rc-act__why warn">Waiting: @BusyWhat(real) is running. One action runs at a time.</div>
+        }
+    };
+
+    private RenderFragment Toast(bool real) => __builder =>
+    {
+        if (!string.IsNullOrEmpty(_toast) && _toastReal == real)
+        {
+            <div class="po-toast rc-toast rc-toast--@(real ? "real" : "virtual")" role="status"><b>@(real ? "REAL R1:" : "VIRTUAL:")</b> @_toast</div>
+        }
+    };
+
+    private RenderFragment Readout(TelemetryReadoutDto? t, string accent, string empty) => __builder =>
+    {
+        if (t?.ActualDeg is not double actual)
+        {
+            <div class="po-muted mc-readout">@empty</div>
+            return;
+        }
+        var pct = Math.Clamp((actual + 30.0) / 60.0 * 100.0, 0, 100);
+        <div class="mc-readout">
+            <div class="mc-readout__row"><span>@Pretty(t.PrimaryLabel ?? t.PrimaryJoint)</span><b>@($"{actual:+0;-0;0}°")</b></div>
+            <div class="gauge"><div class="gauge-zero"></div><div class="gauge-actual" style="left:@pct.ToString("0.#", CultureInfo.InvariantCulture)%;background:@accent"></div></div>
+            @if (Ui.Advanced)
+            {
+                <div class="po-muted">target @(t.TargetDeg is double tg ? $"{tg:+0.0;-0.0;0.0}°" : "—") · other joints drift @($"{t.OtherMaxDeg ?? 0:0.0}°")</div>
+            }
+        </div>
+    };
+
+    // ------------------------------------------------------------------ derived state
+    private bool IsIdle => _online && string.IsNullOrEmpty(_status?.Job);
+    private bool IsJob(string j) => string.Equals(_status?.Job, j, StringComparison.OrdinalIgnoreCase);
+    private bool BusyOn(bool real) => _status?.Job is { Length: > 0 } j && (real ? RealJobs : VirtualJobs).Contains(j);
+    private bool RealConnected => _status?.RealConnected ?? false;
+    // what keeps this column waiting, named for what it is
+    private string BusyWhat(bool real) => _status?.Job switch
+    {
+        "snapshot" => "a read of the real R1",
+        var j when RealJobs.Contains(j ?? string.Empty) => $"the real R1 ({j})",
+        var j when VirtualJobs.Contains(j ?? string.Empty) => $"the virtual robot ({j})",
+        var j => $"another job ({j})",
+    };
+    private bool PreflightOk => _status?.Console?.Preflight?.Complete ?? false;
+    private string PreflightReason => _status?.Console?.Preflight?.Reason ?? "checking…";
+    private bool PreviewMatched => _status?.Previewed is { } p && p.Behaviour == _behaviour && Math.Abs(p.Amplitude - _amp) < 0.01;
+    private bool CheckMatched => _status?.Checked is { } c && c.Behaviour == _behaviour && Math.Abs(c.Amplitude - _amp) < 0.01
+        && _status.CheckAgeS is >= 0 and < 300.0;
+    private bool CanRunRobot => PreviewMatched && CheckMatched && (_status?.CanRunRobot ?? false);
+
+    private string StateClass(bool real) => !_online ? "bad" : BusyOn(real) ? "busy" : real && !RealConnected ? "bad" : "ok";
+    private string StateText(bool real) => !_online ? "offline" : BusyOn(real) ? $"busy: {JobText}" : real ? (RealConnected ? "connected" : "not connected") : "ready";
+    private string JobText => _status?.Job?.ToLowerInvariant() switch
+    {
+        "preview" => "playing",
+        "move_virtual" or "move_real" => "moving a joint",
+        "check" => "checking",
+        "run" => "PLAYING",
+        "snapshot" => "reading",
+        "monitor" => "live view",
+        var j => j ?? string.Empty,
+    };
+
+    /// <summary>A failed last try counts only for the move it belongs to.</summary>
+    private bool FailedHere(JobResultDto? r) => r is { Ok: false } && IsIdle && (r.Behaviour is null || r.Behaviour == _behaviour);
+
+    private static string JobName(string job) => job.ToLowerInvariant() switch
+    {
+        "preview" => "Virtual play",
+        "check" => "No-power check",
+        "run" => "Real run",
+        "snapshot" => "Read",
+        "monitor" => "Live view",
+        "move_virtual" or "move_real" => "Joint move",
+        var j => j,
+    };
+
+    private string VirtualPlayLabel => $"▶ Play {Info?.Label}{SizeText}{(SessionVersion is int sv ? $" (session v{sv})" : string.Empty)}";
+
+    private string VirtualPlayWhy => _status?.Results.GetValueOrDefault("preview") is { } f && FailedHere(f) ? $"Last try stopped: {f.Reason}"
+        : !Ready ? $"{Info?.Label} needs training first (see the Library)."
+        : PreviewMatched ? "Played cleanly: the real R1 can check it now (step 3)."
+        : "Plays the selected skill in simulation.";
+
+    private string CheckWhy => !RealConnected ? "Connect the R1 first (step 1)."
+        : CheckMatched ? $"Checked {UiFormat.Age(_status?.CheckAgeS ?? 0)} (valid 5 min)."
+        : "Play it on the virtual robot first, then this runs it read-only on the robot.";
+
+    private string RealPlayWhy
+    {
+        get
+        {
+            if (!RealConnected)
+            {
+                return "Connect the R1 first (step 1).";
+            }
+            if (_status?.Results.GetValueOrDefault("run") is { } f && FailedHere(f))
+            {
+                return $"Last try stopped: {f.Reason}";
+            }
+            return !PreviewMatched ? "Play it on the virtual robot first (step 2)."
+                : !CheckMatched ? "Run the no-power check first."
+                : !PreflightOk ? $"Pre-flight checks not passing: {PreflightReason}"
+                : CanRunRobot ? $"Asks to confirm, then powers only {PoweredText}."
+                : _status?.WhyNotRun ?? "Not ready.";
+        }
+    }
+
+    private TelemetryReadoutDto? Virtual => _status?.Telemetry.GetValueOrDefault("virtual");
+    private TelemetryReadoutDto? Real => _status?.Telemetry.GetValueOrDefault("real");
+    private double[]? VirtualQ => Virtual?.QDeg;
+    private double[]? RealQ => Real?.QDeg;
+    private static string Imu(TelemetryReadoutDto? t) => t?.ImuRpyDeg is { Length: >= 2 } r ? $"roll {r[0]:+0.0;-0.0;0.0}°, pitch {r[1]:+0.0;-0.0;0.0}°" : "not read yet";
+
+    private static string Pretty(string? l) => string.IsNullOrEmpty(l) ? "Joint"
+        : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(l.Replace("_joint", string.Empty).Replace('_', ' ').ToLowerInvariant());
+
+    // ------------------------------------------------------------------ the skill picker
+    private sealed record PickGroup(string Title, string Hint, List<BehaviourInfoDto> Items);
+
+    private IReadOnlyList<BehaviourInfoDto> All => _status?.Behaviours is { Count: > 0 } b ? b : [];
+
+    private IEnumerable<PickGroup> Groups
+    {
+        get
+        {
+            var coded = All.Where(b => b.Kind != "trained" && UiFormat.CodedHeadSkills.Contains(b.Id)).ToList();
+            var trained = All.Where(b => b.Kind == "trained").ToList();
+            if (coded.Count > 0)
+            {
+                yield return new("CODED MOVES", "Fixed motions written in code: no training needed", coded);
+            }
+            if (trained.Count > 0)
+            {
+                yield return new("TRAINED SKILLS (RL)", "Learned by reinforcement learning on the virtual robot (trained in PoPunkouterSoftware; see the Library)", trained);
+            }
+        }
+    }
+
+    private static string PlainOf(string d) => UiFormat.Plain(d);
+    private BehaviourInfoDto? Info => All.FirstOrDefault(b => b.Id == _behaviour);
+    private bool Ready => Info is null || Info.Ready;
+    private string PlainDesc => Info is null ? string.Empty : (Info.Kind == "trained" ? "Trained skill: " : "Coded move: ") + PlainOf(Info.Desc);
+    private SkillInfoDto? SelectedSkill => _status?.Skills?.FirstOrDefault(s => s.Id == _behaviour);
+    private int? SessionVersion => Version is int v && v > 0 && _behaviour == Behaviour ? v : null;
+    private string SizeText => Sizes.Count > 0 ? $" {EffAmp:0}°" : string.Empty;
+
+    /// <summary>10 / 20 / 30 up to the skill's max, plus its max; none for Hold Centre (size does not apply).</summary>
+    private List<double> Sizes
+    {
+        get
+        {
+            if (_behaviour == "hold_centre" || Info is null)
+            {
+                return [];
+            }
+            var list = new[] { 10.0, 20.0, 30.0 }.Where(a => a <= Info.MaxDeg + 1e-6).ToList();
+            if (!list.Any(a => Math.Abs(a - Info.MaxDeg) < 0.01))
+            {
+                list.Add(Info.MaxDeg);
+            }
+            return list;
+        }
+    }
+
+    private double EffAmp => Math.Min(_amp, Info?.MaxDeg ?? _amp);
+    private string PoweredText => SelectedSkill is { } s
+        ? string.Join(" + ", s.Powered.Select(p => p.Replace('_', ' ')))
+        : Info?.PrimaryLabel.ToLowerInvariant() ?? "the selected joint";
+
+    // ------------------------------------------------------------------ lifecycle
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnUiChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(300));
+        await Ui.InitAsync();
+        _behaviour = Behaviour is { Length: > 0 } qb ? qb : Ui.LastSkill;
+        _amp = Amp is double a && a is >= 1 and <= 30 ? a : Ui.LastSize;
+        await Ui.RefreshNowAsync();
+        SyncFromUi();
+        FixAmp();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // the Library's "Play" link (?behaviour=..&play=1) starts it on the virtual robot right away
+        if (firstRender && AutoPlay)
+        {
+            for (var i = 0; i < 20 && !IsIdle; i++)
+            {
+                await Task.Delay(250);
+            }
+            if (IsIdle && Ready)
+            {
+                await PlayVirtualAsync();
+            }
+        }
+    }
+
+    private void FixAmp()
+    {
+        var sizes = Sizes;
+        if (sizes.Count > 0 && !sizes.Any(s => Math.Abs(s - _amp) < 0.01))
+        {
+            _amp = sizes.Where(s => s <= _amp).DefaultIfEmpty(sizes[0]).Max();
+        }
+    }
+
+    private async Task SelectAsync(string id, double amp)
+    {
+        _behaviour = id;
+        _amp = amp;
+        FixAmp();
+        await Ui.SetSkillAsync(_behaviour, _amp);
+    }
+
+    private void SyncFromUi()
+    {
+        _status = Ui.Status;
+        _online = Ui.Online;
+        // a "Playing…" message must not outlive the job: say how it ended
+        var job = _status?.Job;
+        if (!string.IsNullOrEmpty(_prevJob) && string.IsNullOrEmpty(job) && _toast is not null
+            && _status?.Results.GetValueOrDefault(_prevJob) is { } done)
+        {
+            _toast = done.Ok ? $"{JobName(_prevJob)} finished." : $"{JobName(_prevJob)} stopped: {done.Reason}";
+        }
+        _prevJob = job;
+        var visible = Groups.SelectMany(g => g.Items).ToList();
+        var current = visible.FirstOrDefault(b => b.Id == _behaviour);
+        // never start on a move that cannot play (no brain yet) unless a link asked for it by name
+        if (visible.Count > 0 && (current is null || (!current.Ready && string.IsNullOrEmpty(Behaviour))))
+        {
+            _behaviour = (visible.FirstOrDefault(b => b.Ready) ?? visible[0]).Id;
+            FixAmp();
+        }
+    }
+
+    private void OnUiChanged()
+    {
+        SyncFromUi();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PollOnceAsync()
+    {
+        await Ui.RefreshNowAsync();
+        SyncFromUi();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ------------------------------------------------------------------ actions
+    private async Task Report(bool real, CommandResultDto res, string okText)
+    {
+        _toastReal = real;
+        _toast = res.Ok ? okText : res.Error;
+        await PollOnceAsync();
+    }
+
+    private async Task PlayVirtualAsync()
+    {
+        await Ui.SetSkillAsync(_behaviour, _amp);
+        var res = await Api.PreviewAsync(new PreviewRequest(_behaviour, _amp, 0.2, 20.0, "sim", SessionVersion));
+        await Report(false, res, $"Playing {Info?.Label} in simulation. Nothing physical moves.");
+    }
+
+    private async Task ReadRealAsync() =>
+        await Report(true, await Api.SnapshotAsync(practice: false), "Reading the robot (no motor power)…");
+
+    private async Task LiveRealAsync() =>
+        await Report(true, await Api.MonitorAsync(practice: false), "Live view: this step follows the robot's measured joints (no motor power).");
+
+    private async Task CheckRealAsync()
+    {
+        await Ui.SetSkillAsync(_behaviour, _amp);
+        var res = await Api.CheckAsync(new BehaviourParamsDto(_behaviour, _amp, 0.2, 20.0, Practice: false));
+        await Report(true, res, $"Checking {Info?.Label} on the robot (no motor power)…");
+    }
+
+    private Task AskRunAsync()
+    {
+        _confirm = true;
+        return Task.CompletedTask;
+    }
+
+    private async Task MoveFromPanelAsync(MoveJointRequest req)
+    {
+        var real = req.Target == "real";
+        await Report(real, await Api.MoveJointAsync(req), $"Moving {Pretty(req.Joint)} to {req.TargetDeg:+0.0;-0.0;0.0}°…");
+    }
+
+    private async Task ConfirmAsync()
+    {
+        _confirm = false;
+        var res = await Api.RunAsync(new RunRequest(_behaviour, _amp, 0.2, 20.0, true, Practice: false));
+        await Report(true, res, $"Playing {Info?.Label} on the REAL robot. This step shows its measured joints.");
+    }
+
+    private async Task StopAsync(bool real) =>
+        await Report(real, await Api.StopAsync(), real ? "Stopped what this app runs on the R1." : "Stopped the virtual robot.");
+
+    private async Task ShareAsync(string id) =>
+        await Report(false, await Api.ShareSkillAsync(id), "Publishing to the UNITE brain store… the button shows ✓ when it is there.");
+
+    public void Dispose()
+    {
+        Ui.Changed -= OnUiChanged;
+        _pollLease?.Dispose();
+    }
+}

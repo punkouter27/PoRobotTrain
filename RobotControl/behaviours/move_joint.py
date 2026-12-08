@@ -20,6 +20,7 @@ import numpy as np
 
 from .. import LOGS_DIR
 from ..configs.joint_map import JointMap
+from .backends import LoopClock
 from .neck_turn import _smoothstep
 from .runner import CsvLog
 
@@ -151,7 +152,6 @@ class MoveJoint:
 
 def execute_move(backend, beh: MoveJoint, jm: JointMap, log: CsvLog, stop: dict, max_other_deg: float = 5.0) -> int:
     names = jm.names
-    dt = 1.0 / backend.rate_hz
     q, dq, _ = backend.read()
     beh.start(dict(zip(names, q)))
     q_start = q.copy()
@@ -159,9 +159,8 @@ def execute_move(backend, beh: MoveJoint, jm: JointMap, log: CsvLog, stop: dict,
     others = [i for i, n in enumerate(names) if n not in beh.powered and n not in skip]
     primary_label = beh.joint.replace("_joint", "").upper()
     print(f"start: {beh.describe()}; powered: {beh.joint}")
-    t0 = time.monotonic()
-    t, k, max_other = 0.0, 0, 0.0
-    emit_every = max(1, int(round(backend.rate_hz / 5.0)))
+    clock = LoopClock(backend)
+    t, next_emit, max_other = 0.0, 0.0, 0.0
     try:
         while t < beh.duration_s and not stop["flag"]:
             q, dq, age = backend.read()
@@ -179,7 +178,8 @@ def execute_move(backend, beh: MoveJoint, jm: JointMap, log: CsvLog, stop: dict,
                 return 3
             backend.command(targets)
             log.row(t, beh.phase(t), [targets[beh.joint]], q)
-            if k % emit_every == 0:
+            if t >= next_emit:  # 5 a second, in behaviour time
+                next_emit = t + 0.2
                 pkt = {
                     "t": round(t, 2),
                     "phase": beh.phase(t),
@@ -193,13 +193,7 @@ def execute_move(backend, beh: MoveJoint, jm: JointMap, log: CsvLog, stop: dict,
                 }
                 pkt.update(_read_telemetry(backend, jm))
                 print("@telemetry " + json.dumps(pkt, separators=(",", ":")), flush=True)
-            k += 1
-            t = k * dt
-            backend.advance(t)
-            if backend.realtime:
-                sleep = t0 + t - time.monotonic()
-                if sleep > 0:
-                    time.sleep(sleep)
+            t = clock.tick()
         q, _, _ = backend.read()
         pkt = {
             "t": round(t, 2),
@@ -265,9 +259,10 @@ def main(argv=None) -> int:
     stamp = time.strftime("%Y%m%d_%H%M%S")
     log = CsvLog(Path(args.log_dir) / f"move_{args.joint}_{args.target}_{stamp}.csv", beh.powered, jm.names)
     stop = {"flag": False}
-    signal.signal(signal.SIGINT, lambda *_: stop.__setitem__("flag", True))
-    if hasattr(signal, "SIGBREAK"):
-        signal.signal(signal.SIGBREAK, lambda *_: stop.__setitem__("flag", True))
+    # Ctrl-C, pkill, a dropped ssh session (SIGHUP) and, on Windows, the service's CTRL_BREAK all end the run cleanly
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: stop.__setitem__("flag", True))
     try:
         return execute_move(backend, beh, jm, log, stop, max_other_deg=args.max_other)
     except RuntimeError as exc:

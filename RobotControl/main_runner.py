@@ -290,7 +290,9 @@ def main(argv: Optional[list] = None) -> int:
         log.info("Ctrl-C -> damping -> exit")
         stop_event.set()
 
-    signal.signal(signal.SIGINT, _sigint)
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):  # Ctrl-C, kill, and a dropped ssh session all damp
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _sigint)
 
     with itf:
         cmd_fn = make_command_fn(args.command_mode, deploy, jm, stop_event, amplitude=args.amplitude)
@@ -316,8 +318,12 @@ def main(argv: Optional[list] = None) -> int:
                 log.error("refusing to drive the robot with a foreign brain (R13/R21); retrain or re-target")
                 return 4
         if args.target == "real" and not args.dry_run and not args.observe:
-            log.info("moving to the policy default pose over 3 s")
-            itf.move_to(runner.hold_full, duration_s=3.0, kp=runner.kp_full, kd=runner.kd_full, stop_event=stop_event)
+            log.info("moving to the policy default pose over 3 s, through the safety guard")
+            if not runner.ramp_to(runner.hold_full, duration_s=3.0, stop_event=stop_event):
+                runner.shutdown()
+                status = runner.status()
+                log.info("not started: %s", "safety trip" if status["tripped"] else "stopped")
+                return 2 if status["tripped"] else 1
         status = runner.run(duration_s=args.duration, stop_event=stop_event)
     log.info("done: %d steps, tripped=%s", status["steps"], status["tripped"])
     return 2 if status["tripped"] else 0

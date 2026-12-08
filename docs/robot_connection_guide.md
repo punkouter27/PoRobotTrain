@@ -50,6 +50,9 @@ and logs in. The kit installs everything offline, so the robot does not need int
 powershell -ExecutionPolicy Bypass -File scripts\push_to_robot.ps1
 ```
 
+With the R1 connected in the app, **Update robot code** (step 1 of the Run page, and the System page) does the same
+and shows whether the robot's code matches this PC's.
+
 `push_to_robot.ps1` builds `dist\r1_robot_kit_<policy>_<time>.tar.gz` (about 82 MB), copies it to the Jetson,
 unpacks it into `~/porobot`, and runs `setup_robot.sh`. What lands on the robot:
 
@@ -114,9 +117,9 @@ up/down = arm; `r` reset, `q` quit).
 
 ## Stage 6: compare with the twin
 
-Do this in two steps, calibration first. The twin's friction, damping and zero offsets have never been measured
-(`sim_calibration.yaml` still reads `last_calibrated_at: null`), so a policy sweep compared before calibration
-measures the twin's guesses, not the robot.
+Do this in two steps, calibration first. Step 6a was done once on 2026-12-03 (`sim_calibration.yaml`: parity
+1.20 deg RMS, 2.40 deg max), from a run where only `head_yaw` moved, so the arm, waist and leg values are still the
+twin's guesses. Repeat 6a whenever a new joint has a real log.
 
 **6a. Calibrate with the safest behaviour you have.** `neck_turn` powers *only* `head_yaw` (0.86 Nm), so nothing
 else can move even if something is wrong. Robot on its stand, head facing forward:
@@ -167,7 +170,7 @@ on the same subnet and has ffmpeg, so no Jetson code is needed:
 .venv\Scripts\python.exe -m RobotControl.tools.head_camera snap --backend rtsp --out head.jpg
 ```
 
-The app's `/stand` page reads the same feed (`/camera/real`) and falls back to the Jetson server below. Read-only:
+The app's Run > One joint view (`/?do=jog`) reads the same feed (`/camera/real`) and falls back to the Jetson server below. Read-only:
 nothing here moves a motor. If PC1 does not answer on 8551, run the full `probe` on the Jetson (below).
 
 
@@ -191,7 +194,7 @@ cd ~/porobot
 ./run.sh robotcontrol.tools.head_camera serve --port 8090  # GET /frame.jpg, /stream.mjpg, /status
 ```
 
-With `serve` running and the R1 connected, Skills > On the stand (`/stand`) shows the robot's frame next to the
+With `serve` running and the R1 connected, Run > One joint (`/?do=jog`) shows the robot's frame next to the
 twin's simulated head camera (the service proxies `http://192.168.123.164:8090/frame.jpg` as `/camera/real`). While
 the R1 is off the page says "robot not connected" and makes no connection attempt.
 
@@ -210,13 +213,21 @@ Train or retrain, run the verification gate, `deploy_pack`, then `push_to_robot.
 | `ReleaseMode failed` | a Unitree mode is active and cannot be released: power-cycle and stay in zero-torque |
 | setup cannot build CycloneDDS | `sudo apt install cmake build-essential` (needs internet once) |
 
-## Still unverified for your specific robot
+## What is confirmed on this robot, and what is not
 
-These come from Unitree's SDK examples and third-party R1 guides (Weston Robot, quadruped.de), not from your unit:
+Confirmed by the first powered run on the stand (2026-12-03 and 2026-12-04, `neck_turn`, head_yaw +-10 deg; log
+`logs/robot/neck_turn_real_20261204_012319.csv`):
 
-* Jetson address `192.168.123.164`, login `unitree` / `123`, motion controller `192.168.123.161`.
-* The Jetson's network interface name for the internal LAN (auto-detected from its 192.168.123.x address).
-* Head motors on low-level slots 29 (pitch) and 30 (yaw), and the A5 arm variant (no wrist pitch/yaw).
-* Whether CycloneDDS and `unitree_sdk2py` come preinstalled (setup handles both cases).
+* The Jetson answers at `192.168.123.164` with user `unitree` over SSH; the laptop's "Ethernet" adapter keeps
+  `192.168.123.222/24`.
+* `rt/lowstate` reaches our code and `rt/lowcmd` moves a motor: `head_yaw` (slot 30) followed the +-10 deg sweep to
+  within 0.4 deg.
+* All 26 joints of the A5 map report an angle inside their limits while hanging (head_pitch, slot 29, read
+  -29.2 deg; its limit is +-36 deg). No joint of the map was missing, so the 26-motor A5 variant fits this unit.
 
-Stage 3 checks all of these read-only before anything moves.
+Not confirmed yet:
+
+* `head_pitch` (slot 29) and every arm, waist and leg motor have only been read, never driven by our code. Their
+  first powered motion is the first `gantry` stage; watch the direction of each joint against the twin.
+* The motion controller address `192.168.123.161` (only needed for the head camera).
+* The robot's weight. The twin uses Unitree's 29 kg (owner decision, 2026-11-28).

@@ -104,14 +104,14 @@ conventions: `unitreerobotics/unitree_rl_mjlab`. Real-robot interface: `unitreer
 ## Browser twin (Blazor control UI)
 
 The control UI shows a live three.js / WebGPU twin with limit, error and temperature tints, a Rapier check of
-slider-preview poses, reach clouds and browser-side policy parity on `/diag`. Build its assets with
+slider-preview poses and browser-side policy parity on `/diag`. Build its assets with
 `scripts/build_web_twin.py --compress`; details and the library-by-library map are in `docs/web_twin.md`.
 
 ## Voice
 
 **Voice commands** (`docs/voice.md`), served by the behaviour service (`python -m robotcontrol.behaviours.service`;
-API contract `docs/service_api.md`): speak a request and the panel answers out loud. Voice only *suggests* a
-selection; the gates are unchanged.
+API contract `docs/service_api.md`): a lexical intent matcher that only *suggests* a selection. The web app's
+voice and "Ask" box were removed on 2026-12-07; the service endpoint remains.
 
 ## Operator console
 
@@ -119,9 +119,13 @@ The Blazor UI opens on a short "What do you want to do?" chooser (try a motion o
 the real robot). Running on the robot shows its four gates as a progress bar; expert tools stay behind the
 **Advanced** switch, and a header badge always says TWIN ONLY or REAL ROBOT CONNECTED.
 
-The behaviour service also provides 20 features modelled on the Unitree Explore app. The Blazor UI shows them on
-the **Motions**, **Health** and **Setup** pages, behind a **? Help** drawer. The red **STOP REAL ROBOT** button (`Esc`) sits at the top of the real-robot column
-on the Robots page only (`docs/prd.md` B1); simulation work has its own Stop buttons.
+The behaviour service also provides 20 features modelled on the Unitree Explore app. Since 2026-12-07 the Blazor UI
+has two tabs: **Run** (`/`: a head skill, a brain, one joint or the leg sweeps, always in three steps: 1 Ready,
+2 and 3 for what was chosen) and **Library** (`/skills`). **System** (`/system`: monitoring and session limits) opens
+from the robot status chip at the top right, and the **?** beside it opens a Help drawer with `docs/*.md` for the
+open page. The motion, pose, mode, calibration-wizard and network-profile screens were removed (their service
+endpoints remain). The red **STOP REAL ROBOT** button (`Esc`) sits in step 1 (Ready) of the Run page only
+(`docs/prd.md` B1); simulation work has its own Stop buttons.
 The contract is in `docs/service_api.md` sections 4-7 and the code is in `RobotControl/behaviours/console.py`.
 
 | Area | Features |

@@ -210,7 +210,7 @@ def svc(monkeypatch):
         s.job = job
 
     monkeypatch.setattr(s, "_start", fake_start)
-    monkeypatch.setattr(s.console, "preflight_why_not", lambda: None)
+    monkeypatch.setattr(s.console, "preflight_why_not", lambda scope="skill": None)
     s.started = started
     return s
 

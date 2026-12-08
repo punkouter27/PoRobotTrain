@@ -30,7 +30,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/skills", "/brains", "/stand", "/bringup", "/lying", "/lab/compare", "/motions", "/system", "/setup", "/diag", "/no-such-page" })
+        foreach (var route in new[] { "/", "/?do=brain", "/?do=jog", "/?posture=lying", "/?posture=lying&do=sweeps", "/skills", "/skills?type=brains", "/system", "/diag", "/no-such-page" })
         {
             data.Add(route);
         }
@@ -73,7 +73,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
                 }
                 if (BrowserFixture.ShotDir is { } dir)
                 {
-                    var name = route.Trim('/').Replace('/', '-') is { Length: > 0 } n ? n : "home";
+                    var name = route.Trim('/').Replace('/', '-').Replace('?', '-').Replace('&', '-').Replace('=', '-') is { Length: > 0 } n ? n : "home";
                     await page.ScreenshotAsync(new() { Path = Path.Combine(dir, $"{name}-{width}.png"), FullPage = true });
                 }
 
@@ -89,14 +89,18 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         }
     }
 
-    /// <summary>Old addresses (before the 4-tab layout) land on the page's one route, keeping the query.</summary>
+    /// <summary>Old addresses (before the 2-tab layout, the pages merged into Run, Library and System, and the removed
+    /// Sim Lab, 2026-12-07) land on the page that holds them now.</summary>
     [Fact]
     public async Task OldAddressesRedirectToTheirPage()
     {
         var (ctx, page, errors) = await fx.OpenAsync(1366, 800);
         try
         {
-            foreach (var (from, to) in new[] { ("/library?x=1", "/skills?x=1"), ("/robot-health", "/system"), ("/walk", "/motions"), ("/lab", "/motions") })
+            foreach (var (from, to) in new[] { ("/library?x=1", "/skills?x=1"), ("/robot-health", "/system"), ("/walk", "/"), ("/lab", "/"), ("/motions", "/"),
+                ("/stand", "/?do=jog"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/skills?type=brains"),
+                ("/lab/compare", "/?do=brain"), ("/setup", "/system"), ("/r1", "/?do=brain"), ("/r1?do=jog", "/?do=jog"),
+                ("/r1?posture=lying&do=sweeps", "/?posture=lying&do=sweeps") })
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + from);
                 await page.WaitForURLAsync(BrowserFixture.BaseUrl + to, new() { Timeout = 30000 });

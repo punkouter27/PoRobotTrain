@@ -12,12 +12,8 @@ const FILES = [
 const MODULES = [
   ["three.js WebGPU build", "three/webgpu"],
   ["three.js TSL", "three/tsl"],
-  ["three-nebula", "three-nebula"],
-  ["three-nebula WebGPU renderer", "three-nebula/webgpu"],
   ["Rapier 3D (WASM)", "@dimforge/rapier3d-compat"],
-  ["Tone.js", "tone"],
   ["ONNX Runtime Web", "onnxruntime-web"],
-  ["Transformers.js", "@huggingface/transformers"],
 ];
 
 async function timed(fn) {
@@ -44,14 +40,13 @@ export async function capabilities() {
   });
   rows.push({
     section: "GPU",
-    name: "WebGPU (compute + renderer)",
+    name: "WebGPU (renderer)",
     ...(await timed(async () => {
-      if (!navigator.gpu) throw new Error("navigator.gpu missing: twin uses WebGL2 + CPU reach sampling");
+      if (!navigator.gpu) throw new Error("navigator.gpu missing: the 3D view uses WebGL2");
       const a = await navigator.gpu.requestAdapter();
-      if (!a) throw new Error("no adapter: twin uses WebGL2 + CPU reach sampling");
-      const { classifyAdapter } = await import("./gpu_tolerance.js");
-      const c = classifyAdapter(a.info);
-      return `${c.label} (${c.kind})`;
+      if (!a) throw new Error("no adapter: the 3D view uses WebGL2");
+      const i = a.info ?? {};
+      return i.description || [i.vendor, i.architecture].filter(Boolean).join(" ") || "available";
     })),
   });
   return rows;
@@ -112,27 +107,6 @@ export async function selfTests() {
       return `${c.pairs.length} collider pairs (${mode})`;
     })),
   });
-  rows.push({
-    section: "Checks",
-    name: "Reach kernel (WebGPU vs CPU)",
-    ...(await timed(async () => {
-      const reach = await import("./reach.js");
-      const { root, links } = fk.chainTo(model, "right_wrist_roll_link");
-      const spec = {
-        root: fk.forward(model, null).get(root),
-        links: links.map((b) => ({ pos: b.pos, quat: b.quat, axis: b.axis, lo: model.joints[b.joint].minDeg, hi: model.joints[b.joint].maxDeg })),
-        tip: fk.tipOffset(model, "right_wrist_roll_link"),
-        count: 256,
-        seed: 3,
-      };
-      const r = await reach.selfTest(spec);
-      const on = `${r.adapter.label} (${r.adapter.kind})`;
-      if (!r.ok) throw new Error(`GPU/CPU differ by ${(r.maxErrM * 1000).toFixed(3)} mm > tol ${(r.tolM * 1000).toFixed(1)} mm on ${on}`);
-      return r.backend === "webgpu"
-        ? `WebGPU = CPU within ${(r.maxErrM * 1e6).toFixed(1)} µm (tol ${(r.tolM * 1000).toFixed(1)} mm) on ${on}`
-        : `${r.note} · ran on ${r.adapter.label}`;
-    })),
-  });
   return rows;
 }
 
@@ -142,66 +116,11 @@ export async function policyParity() {
   return { section: "Checks", name: "Policy parity (ONNX Runtime Web vs Python)", ...r };
 }
 
-// Voice (#11): browser speech capability, the local-AI model files it downloads, and a live call to the voice
-// intent endpoint (read-only: interpret only suggests, nothing starts).
-const HF = "https://huggingface.co/";
-async function json(url, init) {
-  const r = await fetch(url, { cache: "no-store", ...init });
-  if (!r.ok) {
-    let d = `HTTP ${r.status}`;
-    try {
-      d = (await r.json()).detail ?? d;
-    } catch {
-      /* not problem+json */
-    }
-    throw new Error(d);
-  }
-  return r.json();
-}
-
-export async function sandbox() {
-  const row = async (name, fn) => ({ section: "Sandbox", name, ...(await timed(fn)) });
-  const SR = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
-  return Promise.all([
-    row("Speech recognition (Web Speech API)", async () => {
-      if (!SR) throw new Error("not in this browser: voice uses Whisper tiny.en locally instead");
-      return "available";
-    }),
-    row("Microphone recorder (Whisper fallback)", async () => {
-      if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) throw new Error("getUserMedia / MediaRecorder missing");
-      return "MediaRecorder + getUserMedia";
-    }),
-    row("Speech synthesis (spoken replies)", async () => {
-      if (!("speechSynthesis" in globalThis)) throw new Error("speechSynthesis missing");
-      const n = speechSynthesis.getVoices().length;
-      return n ? `${n} voices` : "available (voices load on first use)";
-    }),
-    row("Whisper tiny.en model (Hugging Face)", async () => {
-      const c = await json(HF + "Xenova/whisper-tiny.en/resolve/main/config.json");
-      return c.model_type ?? "config ok";
-    }),
-    row("MiniLM model (Hugging Face)", async () => {
-      const c = await json(HF + "Xenova/all-MiniLM-L6-v2/resolve/main/config.json");
-      return c.model_type ?? "config ok";
-    }),
-    row("Voice intent endpoint (service matcher)", async () => {
-      const r = await json("/api/robot/assistant/interpret", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "nod the head twenty degrees", arm_unlocked: false }),
-      });
-      if (!r.kind) throw new Error("no kind in reply");
-      return `"nod the head twenty degrees" → ${r.kind}${r.id ? " " + r.id : ""}${r.amplitude ? " " + r.amplitude + "°" : ""}`;
-    }),
-  ]);
-}
-
 // JSON-string entry points for Blazor
 export const capabilitiesJson = async () => JSON.stringify(await capabilities());
 export const filesJson = async () => JSON.stringify(await files());
 export const modulesJson = async () => JSON.stringify(await modules());
 export const selfTestsJson = async () => JSON.stringify(await selfTests());
-export const sandboxJson = async () => JSON.stringify(await sandbox());
 export async function policyParityJson() {
   const row = await policyParity();
   if (row.ok && row.detail && typeof row.detail === "object") {

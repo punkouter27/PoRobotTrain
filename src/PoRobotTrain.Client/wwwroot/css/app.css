@@ -54,8 +54,7 @@ body {
 .po-stamp { font-size: 12px; color: var(--po-muted); font-family: ui-monospace, Consolas, monospace; }
 .po-foot { margin-top: auto; display: flex; justify-content: flex-end; padding: 6px 20px 10px; }
 .field-error { display: block; color: var(--po-bad); font-size: 12px; font-weight: 600; margin-top: 2px; }
-.motion-import .rz-fileupload-choose { text-transform: none; font: inherit; font-size: 12px; letter-spacing: 0; padding: 6px 8px; border-radius: 6px; background: #252b38; color: var(--po-text); box-shadow: none; }
-.motion-import .rz-fileupload-files { display: none; }
+
 /* Radzen inputs carrying the app's assist-input look: the inner input inherits it instead of the theme's size */
 .rz-numeric.assist-input, .rz-dropdown.assist-input { height: auto; min-height: 0; padding: 0; display: inline-flex; align-items: center; }
 .assist-input .rz-numeric-input, .assist-input .rz-dropdown-label { font: inherit; font-size: 12px; color: var(--po-text); background: transparent; border: 0; padding: 6px 8px; height: auto; line-height: 1.45; }
@@ -185,12 +184,7 @@ body {
 .twin-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .twin-ee { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .twin-ee b { color: var(--po-text); margin-right: 4px; }
-.hist-card { margin-top: 12px; background: var(--po-card); border: 1px solid var(--po-border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.hist-body { display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
-.hist-labels { display: flex; flex-direction: column; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
-.hist-labels > div { padding-left: 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
-.hist-canvas { width: 100%; display: block; border-radius: 4px; image-rendering: pixelated; background: #0a0c10; }
-.hist-scale { font-size: 11px; color: var(--po-muted); }
+
 .jrow--hl { outline: 2px solid #ffe066; outline-offset: 2px; border-radius: 4px; }
 .assist { display: flex; flex-direction: column; gap: 6px; }
 .assist-row { display: flex; gap: 6px; }
@@ -203,20 +197,15 @@ body {
 .diag-table td.ok { color: var(--po-ok); font-weight: 700; width: 44px; }
 .diag-table td.bad { color: var(--po-bad); font-weight: 700; width: 44px; }
 .diag-table td.num { text-align: right; font-variant-numeric: tabular-nums; width: 64px; }
-@media (max-width: 720px) { .twin-stage { height: 340px; } .hist-body { grid-template-columns: 64px 1fr; } }
+@media (max-width: 720px) { .twin-stage { height: 340px; }  }
 @media (max-width: 560px) { .po-header { flex-wrap: wrap; padding: 10px 16px; gap: 8px; } .po-main { padding: 12px 16px; } }
 .diag-table td.off { color: var(--po-muted); font-weight: 700; width: 44px; }
 
 /* ---- voice (#11) ---- */
 :root { --po-status-good: #0ca30c; --po-status-warn: #fab219; --po-status-crit: #d03b3b; }
-.voice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.voice-mic { display: inline-flex; align-items: center; gap: 6px; }
-.voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--po-muted); }
-.voice-mic--on { background: #3a1f24; outline: 1px solid var(--po-bad); }
-.voice-mic--on .voice-dot { background: var(--po-bad); animation: voice-pulse 1s ease-in-out infinite; }
+
 @keyframes voice-pulse { 50% { opacity: .3; } }
-.voice-status { font-size: 12px; color: var(--po-muted); }
-.voice-status.warn { color: var(--po-warn); }
+
 kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border: 1px solid var(--po-border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--po-text); }
 
 /* ---------------------------------------------------------------- operator console (Health, Motions, Setup, help, E-STOP) */
@@ -232,10 +221,9 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
 .diag-table td.warnc { color: var(--po-warn); font-weight: 700; }
 .diag-table tr.sel td { background: rgba(39,112,224,.12); }
 .mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
-.ok-text { color: var(--po-ok); font-weight: 700; }
-.bad-text { color: var(--po-bad); font-weight: 700; }
+
 .health-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 4px 16px; }
-.cam-img { width: 100%; max-width: 520px; aspect-ratio: 520 / 420; object-fit: cover; border-radius: 8px; background: #0f131b; border: 1px solid var(--po-border); }
+
 .stat-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .stat { flex: 1 1 120px; background: var(--po-card); border: 1px solid var(--po-border); border-radius: 8px; padding: 8px 10px; }
 .stat__v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -254,47 +242,29 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
 .chart-dot { fill: #6ea8ff; stroke: var(--po-surface); stroke-width: 2; }
 .chart-tip { position: absolute; top: 4px; background: #0f131b; border: 1px solid var(--po-border); border-radius: 6px; padding: 3px 6px; font-size: 11px; color: var(--po-text); pointer-events: none; white-space: nowrap; }
 .chart-empty { font-size: 12px; color: var(--po-muted); padding: 8px 0; }
-.player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; }
-.pose-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
-.joint-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 2px 8px; }
-.joint-pick { font-size: 12px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
 .lim-cell { display: flex; align-items: center; gap: 8px; }
 .lim-cell input[type=range] { flex: 1; min-width: 80px; accent-color: var(--po-blue); }
 .lim-cell .num { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .file-pick { position: relative; overflow: hidden; cursor: pointer; }
 .file-pick input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.editor-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-.editor-meta label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--po-muted); min-width: 120px; flex: 1 1 140px; }
-.editor-meta label.joint-pick { flex-direction: row; flex: 0 0 auto; min-width: 0; }
-.timeline-wrap { background: var(--po-card); border: 1px solid var(--po-border); border-radius: 8px; padding: 4px 12px; }
+
 .timeline { width: 100%; height: 64px; display: block; overflow: visible; touch-action: none; }
-.tl-grid { stroke: rgba(255,255,255,.08); }
-.tl-tick { fill: var(--po-muted); font-size: 10px; }
-.tl-kf { fill: #6ea8ff; stroke: var(--po-surface); stroke-width: 2; cursor: ew-resize; }
-.tl-kf.sel { fill: var(--po-warn); }
-.kf-table-wrap { overflow-x: auto; }
-.kf-table { min-width: 520px; }
-.kf-table td { padding: 2px 4px; }
-.num-in { width: 64px; flex: none; text-align: right; }
-.x-btn { background: none; border: 0; color: var(--po-muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
-.x-btn:hover { color: var(--po-bad); }
+
 .check-item { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 6px 8px; border-radius: 6px; background: var(--po-card); cursor: pointer; }
 .check-item.done { outline: 1px solid rgba(82,217,132,.35); }
 .check-item input { margin-top: 3px; accent-color: var(--po-ok); }
-.wizard { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--po-muted); }
-.wizard li.on { color: var(--po-text); }
-.wizard .ctrl-row { margin-top: 4px; }
-/* Red STOP: top of the real-robot column on the Robots page only (docs/prd.md B1; never inside a canvas) */
+
+/* Red STOP: in the Ready panel (step 1) of the Run page only (docs/prd.md B1; never inside a canvas) */
 .estop { position: relative; z-index: 80; } /* above the help drawer: STOP is always reachable */
 .estop--real { margin: 10px 0 4px; }
 .estop--real .estop__btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px; }
-/* the virtual card's Stop: same size and place as the red STOP (cards line up), plain blue: red means hardware */
-.vstop { position: relative; margin: 10px 0 4px; }
+/* the virtual robot's own Stop, beside its Play button: plain blue, red means hardware */
 .vstop__btn {
   display: inline-flex; align-items: center; gap: 6px; border: 2px solid #4a7fd0; border-radius: 8px; cursor: pointer;
-  width: 100%; justify-content: center; min-height: 52px; font: inherit; font-size: 18px; font-weight: 800; letter-spacing: .04em;
-  padding: 6px 12px; background: rgba(39,112,224,.24); color: #cfe0ff;
+  justify-content: center; min-height: 42px; font: inherit; font-size: 14px; font-weight: 800; letter-spacing: .04em;
+  padding: 6px 14px; background: rgba(39,112,224,.24); color: #cfe0ff;
 }
 .vstop__btn:hover { background: rgba(39,112,224,.4); }
 .vstop__btn[disabled] { opacity: .45; cursor: default; }
@@ -310,12 +280,17 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
   background: #1d2433; border: 1px solid var(--po-ok); color: var(--po-text); border-radius: 8px; padding: 8px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45);
 }
 .estop__toast.bad { border-color: var(--po-bad); }
-.help-btn { background: none; border: 0; cursor: pointer; font-family: inherit; }
+/* Help: a round "?" at the right of the header (the drawer opens on the document for the open page) */
+.help-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--po-border); background: none; color: var(--po-muted); font-family: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.help-btn:hover, .help-btn[aria-expanded="true"] { color: var(--po-text); background: rgba(255,255,255,.08); border-color: #6ea8ff; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .help-drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 50; overflow-y: auto;
-  background: var(--po-surface); border-left: 1px solid var(--po-border); box-shadow: -12px 0 32px rgba(0,0,0,.5); padding: 64px 16px 12px;
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 300; overflow-y: auto;
+  background: var(--po-surface); border-left: 1px solid var(--po-border); box-shadow: -12px 0 32px rgba(0,0,0,.5); padding: 0 16px 12px;
 }
-.help-drawer__bar { display: flex; gap: 8px; position: sticky; top: 52px; z-index: 1; background: var(--po-surface); padding: 4px 0 8px; }
+.help-drawer__bar { display: flex; gap: 8px; position: sticky; top: 0; z-index: 1; background: var(--po-surface); padding: 12px 0 8px; }
+.help-drawer__bar .assist-input { flex: 1 1 auto; min-width: 0; }
 .help-md { font-size: 13px; line-height: 1.55; color: var(--po-text); }
 .help-md h2, .help-md h3, .help-md h4 { margin: 16px 0 6px; }
 .help-md code { background: #0f131b; border-radius: 4px; padding: 1px 4px; font-size: 12px; }
@@ -343,8 +318,6 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
   .po-nav { order: 3; width: 100%; }
   .estop__btn { padding: 6px 10px; }
   .stick { width: 104px; height: 104px; }
-  .help-drawer { padding-top: 112px; }
-  .help-drawer__bar { top: 100px; }
   .row-actions { justify-content: flex-start; }
 }
 
@@ -354,14 +327,15 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
 .adv-toggle input { accent-color: var(--po-blue); }
 .robot-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: .04em; border: 1px solid; }
 .robot-badge__dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+/* the chip is the link to the System page */
+a.robot-badge { text-decoration: none; cursor: pointer; }
+a.robot-badge:hover, a.robot-badge.active { filter: brightness(1.2); }
+a.robot-badge.active { box-shadow: 0 0 0 2px rgba(255,255,255,.22); }
+.robot-badge__go { font-size: 15px; line-height: 1; margin-left: 1px; }
 .robot-badge.twin { color: #8ab8ff; background: rgba(39,112,224,.16); border-color: rgba(39,112,224,.5); }
 .robot-badge.real { color: #ffb36b; background: rgba(224,114,20,.2); border-color: rgba(224,114,20,.6); }
 .robot-badge.off { color: var(--po-muted); background: #1a1f2b; border-color: var(--po-border); }
-.askbar { max-width: 1600px; width: 100%; margin: 12px auto 0; padding: 0 20px; display: flex; flex-direction: column; gap: 6px; }
-.askbar__row { display: flex; gap: 8px; }
-.askbar__input { font-size: 13px; padding: 8px 10px; }
-.askbar__chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.askbar__chip { font-weight: 500; color: var(--po-muted); }
+
 a.po-chip, a.po-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .why { font-size: 12px; color: var(--po-warn); background: rgba(255,189,66,.07); border-left: 3px solid rgba(255,189,66,.6); padding: 4px 8px; border-radius: 4px; }
 .chooser { max-width: 1100px; margin: 0 auto; }
@@ -387,36 +361,24 @@ a.po-chip, a.po-btn { text-decoration: none; display: inline-flex; align-items: 
 .joints-toggle { align-self: flex-start; }
 .verdict { margin: 0; font-size: 15px; line-height: 1.5; color: var(--po-text); }
 .diag-table td.idle { color: var(--po-muted); font-weight: 600; width: 44px; white-space: nowrap; }
-.motion-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-.motion-card { background: var(--po-card); border: 1px solid var(--po-border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
-.motion-card.invalid { border-color: rgba(255,92,87,.45); }
-.motion-card__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.motion-card__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
-.teach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; background: var(--po-card); border: 1px dashed rgba(224,114,20,.45); border-radius: 8px; padding: 8px 10px; }
-.teach .po-muted { flex-basis: 100%; }
-.tour { max-width: 520px; }
-.tour__step { font-size: 12px; color: var(--po-muted); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.tour__dots { display: flex; gap: 6px; margin: 4px 0 8px; }
-.tour__dots span { width: 8px; height: 8px; border-radius: 50%; background: #2a3142; }
-.tour__dots span.on { background: #6ea8ff; }
+
 .help-links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 @media (max-width: 560px) {
-  .askbar { padding: 0 16px; }
+
   .po-header__right { width: 100%; }
 }
 
 /* readable links inside pages (default link blue is too dark on the dark surface) */
-.po-main a:not(.po-chip):not(.po-btn):not(.sub-tabs__link), .askbar a:not(.po-chip):not(.po-btn) { color: #8ab8ff; }
+.po-main a:not(.po-chip):not(.po-btn) { color: #8ab8ff; }
 .status-msg.info { color: #8ab8ff; }
 
 /* Trained skills page (/skills) and the ★ trained chips on Control */
 .sk-page { display: flex; flex-direction: column; gap: 12px; }
 .sk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
-.sk-card { display: flex; flex-direction: column; gap: 8px; }
-.sk-title { font-size: 16px; }
+
 .sk-meta, .sk-metrics { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
 .sk-metrics b { font-variant-numeric: tabular-nums; }
-.sk-card .btn-row { flex-wrap: wrap; }
+
 .po-chip--trained:not(.active):not(:disabled) { box-shadow: inset 0 0 0 1px rgba(138,184,255,.55); }
 
 /* Twin | Robot mission control (/mission): virtual left, real (measured joints) right, gates between */
@@ -537,18 +499,6 @@ a.chooser__card { text-decoration: none; }
 .lib-gate-form { display: flex; flex-direction: column; gap: 6px; max-width: 640px; padding: 6px 0; }
 .lib-gate-form label { display: flex; flex-direction: column; gap: 4px; }
 .lib-gate-form__btns { display: flex; gap: 8px; }
-.lib-tool { display: flex; flex-direction: column; gap: 10px; }
-.lib-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
-.lib-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--po-muted); flex: 1 1 160px; min-width: 0; }
-.gap-heat { width: 100%; height: 120px; display: block; border-radius: 4px; image-rendering: pixelated; background: #0a0c10; }
-.gap-scrub { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.gap-scrub .rz-slider { flex: 1 1 200px; min-width: 0; }
-.gap-stage { height: 380px; }
-.pose-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-.pose-slider { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--po-muted); }
-.pose-list { display: flex; flex-direction: column; gap: 6px; }
-.pose-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--po-border); padding-top: 6px; font-size: 13px; }
-@media (max-width: 900px) { .pose-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* training window (Features/Skills/TrainProgressModal.razor): blue while running, green / red when done */
 .tm-modal { width: min(560px, 94vw); background: var(--po-surface, #121826); border-color: var(--po-blue); border-top-color: var(--po-blue); }
@@ -563,28 +513,8 @@ a.chooser__card { text-decoration: none; }
 .tm-ok { color: #5fd35f; font-weight: 600; }
 .tm-bad { color: #ff7b7b; font-weight: 600; }
 
-/* Robots page (Features/Robots/RobotsPage.razor): virtual robot always left (blue), real R1 always right (orange).
-   One stepper (.rc-steps) under the picker shows the path to a real run; while the R1 is not connected its column folds
-   to STOP + Look for the robot (.rc-col--compact) and the virtual robot takes the room (.rc-grid--compact). */
-.rc-page { display: flex; flex-direction: column; gap: 12px; }
-.rc-pick { display: flex; flex-direction: column; gap: 8px; }
-.rc-pick__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; }
-.rc-pick__h1 { margin: 0; white-space: nowrap; }
-.rc-pick__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
-.rc-pick__note { font-size: 14px; color: var(--po-text); }
-.rc-act__link { background: #23626c; }
-.rc-pick__links { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.rc-tag--virtual { color: #8ab8ff; }
-.rc-tag--real { color: #ffb170; }
-.rc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-.rc-col { display: flex; flex-direction: column; gap: 10px; border-width: 2px; }
-.rc-col--virtual { border-color: #2770e0; background: #121a2a; }
-.rc-col--real { border-color: #a5591a; background: #1e160f; }
-.rc-col__hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.rc-col__title { font-size: 18px; font-weight: 800; letter-spacing: .04em; }
-.rc-col--virtual .rc-col__title { color: #8ab8ff; }
-.rc-col--real .rc-col__title { color: #ffb170; }
-.rc-col__sub { font-size: 13px; color: var(--po-muted); }
+/* Head skills on the Run page (Features/Bench/HeadSkillPanel.razor): the virtual robot is step 2 (blue), the real R1
+   step 3 (orange). The .rc-* rules below are the rows, action buttons and gate pills those two steps share. */
 .rc-state { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
 .rc-state--ok { background: rgba(82,217,132,.15); color: var(--po-ok); }
 .rc-state--bad { background: rgba(255,138,128,.14); color: #ff8a80; }
@@ -599,12 +529,10 @@ a.chooser__card { text-decoration: none; }
 .rc-act__why { flex: 1 1 200px; font-size: 13px; color: var(--po-muted); }
 .rc-act__why.ok { color: var(--po-ok); }
 .rc-act__why.warn { color: #ffb170; }
-.rc-move__joint { width: 200px; }
-.rc-move__deg { width: 110px; }
 .rc-toast { border-left: 4px solid; }
 .rc-toast--virtual { border-left-color: #2770e0; }
 .rc-toast--real { border-left-color: #a5591a; }
-@media (max-width: 1000px) { .rc-grid { grid-template-columns: minmax(0, 1fr); } .rc-act__btn { min-width: 0; width: 100%; } .rc-move__joint, .rc-move__deg { flex: 1 1 140px; } }
+@media (max-width: 1000px) { .rc-act__btn { min-width: 0; width: 100%; } }
 
 /* ---- UI audit 2026-11-30 ---- */
 /* FocusOnNavigate (App.razor) focuses the page h1 for screen readers; no box around it, it is not a control */
@@ -612,8 +540,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 
 /* first-run tour: never under the red STOP (z-index 80 on purpose). Desktop: STOP sits high in the real column, so the
    tour docks to the bottom; narrow: STOP is pinned to the bottom (or far down), so the tour docks to the top */
-.po-modal-bg:has(.tour) { align-items: flex-end; padding: 24px 16px; }
-@media (max-width: 900px) { .po-modal-bg:has(.tour) { align-items: flex-start; } }
 
 /* the real STOP stays in thumb reach on narrow screens while the R1 is connected: docked to the bottom of the viewport */
 @media (max-width: 900px) {
@@ -631,16 +557,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .rc-steps li.now { color: var(--po-text); border-color: #6ea8ff; background: rgba(39,112,224,.18); font-weight: 700; }
 .rc-steps__mark { width: 12px; text-align: center; }
 
-/* R1 not connected: its column folds; the virtual robot gets the room */
-.rc-grid--compact { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
-.rc-col--compact { gap: 12px; }
-.rc-compact__msg { margin: 0; font-size: 14px; color: var(--po-muted); }
-.rc-compact__link { font-size: 13px; color: #ffb170; }
-.rc-col--compact .rc-act__btn { width: 100%; min-width: 0; }
-.rc-col__body { display: contents; }
 .rc-ghost { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-/* stacked (narrow): the folded R1 card is short, so it goes first and its STOP is near the top of the page */
-@media (max-width: 1000px) { .rc-grid--compact { grid-template-columns: minmax(0, 1fr); } .rc-grid--compact .rc-col--compact { order: -1; } }
 
 /* header: More menu (Advanced) and the expert-page note */
 .po-more { position: relative; }
@@ -658,35 +575,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 .lib-sessions-toggle { margin-left: auto; }
 
 /* ---- UI consolidation: stable 4-tab nav, Ask popover, inline Pre-flight, Sim Lab & System hubs ---- */
-.ask-panel {
-  background: #10141c; border-bottom: 1px solid var(--po-border); padding-bottom: 12px;
-}
-.sub-tabs {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-  margin-bottom: 12px; padding: 8px 12px; border-radius: 10px;
-  background: var(--po-surface); border: 1px solid var(--po-border);
-}
-.po-main .sub-tabs__link {
-  color: var(--po-muted); text-decoration: none; font-weight: 600; font-size: 13px;
-  padding: 6px 10px; border-radius: 6px;
-}
-.po-main .sub-tabs__link:hover { color: var(--po-text); background: rgba(255,255,255,.06); }
-.po-main .sub-tabs__link.active { background: #e6ebf5; color: #0e1118; }
-.rc-compact__links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.motions-hero {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 14px; align-items: start;
-}
-.motions-hero__ctrl { display: flex; flex-direction: column; gap: 10px; }
-.motions-hero__twin { min-width: 0; }
-@media (max-width: 900px) { .motions-hero { grid-template-columns: minmax(0, 1fr); } }
 
-/* ---- layout review 2026-11-30: Operate page reads cleaner with Advanced on and the R1 disconnected ---- */
-/* the folded R1 card follows the scroll on wide screens: STOP stays in view, no empty gutter under it */
-@media (min-width: 1001px) { .rc-grid--compact .rc-col--compact { position: sticky; top: 12px; } }
+
 /* joint history: an empty run says so instead of showing a black box */
-.hist-stage { position: relative; min-width: 0; }
-.hist-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center;
-  font-size: 13px; color: var(--po-muted); pointer-events: none; }
 
 /* ===================================================================================== fit to one screen (desktop)
    A maximized browser on a common desktop (1920x1080, viewport ~1920x945; also 1366x768 laptops where possible) shows
@@ -700,15 +591,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   .po-main > * { flex: 0 0 auto; }
   .po-foot { padding: 0 20px 4px; }
   .po-main .po-card { padding: 12px 16px; }
-  .po-main .sub-tabs { padding-block: 6px; }
 
-  /* Operate: picker on top, the two robot columns take the rest; the virtual robot's 3D view flexes */
-  .rc-page { flex: 1 1 auto; min-height: 0; gap: 10px; }
-  .rc-pick { gap: 6px; padding-block: 12px; }
-  .rc-grid { flex: 1 1 auto; min-height: 0; align-items: stretch; }
-  .rc-col { min-height: 0; overflow: auto; gap: 6px; }
-  .rc-col .twin-stage { flex: 1 1 0; height: auto; min-height: 160px; }
-  .rc-col .vstop__btn, .rc-col .estop { min-height: 40px; }
   .rc-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 8px; }
   .rc-rows .rc-row { display: grid; grid-template-columns: 20px minmax(90px, auto) minmax(0, 1fr); align-items: center; gap: 10px; padding-block: 5px; }
   .rc-sec { margin: 2px 0 0; }
@@ -733,69 +616,38 @@ h1[tabindex="-1"]:focus { outline: none; }
 @media (min-width: 1200px) and (min-height: 600px) {
   /* Diag: app facts beside the browser runtime; the runtime's sections flow in two columns */
   .diag-page { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; }
-  /* sections: GPU, Data, Services, Checks, Voice -> left: GPU + Data + Checks, right: Services + Voice */
+  /* sections: GPU, Data, Services, Checks -> left: GPU + Data, right: Services + Checks */
   .diag-run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-content: start; }
   .diag-run > .sec-hdr, .diag-run > p { grid-column: 1 / -1; }
   .diag-run > .diag-block:nth-of-type(2) { grid-column: 1; grid-row: 3; }
   .diag-run > .diag-block:nth-of-type(3) { grid-column: 1; grid-row: 4; }
-  .diag-run > .diag-block:nth-of-type(4) { grid-column: 2; grid-row: 3 / span 2; }
-  .diag-run > .diag-block:nth-of-type(5) { grid-column: 1; grid-row: 5; }
-  .diag-run > .diag-block:nth-of-type(6) { grid-column: 2; grid-row: 5; }
+  .diag-run > .diag-block:nth-of-type(4) { grid-column: 2; grid-row: 3; }
+  .diag-run > .diag-block:nth-of-type(5) { grid-column: 2; grid-row: 4; }
   .diag-app .diag-list { grid-template-columns: minmax(0, 140px) minmax(0, 1fr); }
   .diag-run .diag-table td { padding: 2px 6px; }
   .diag-block .diag-sec { margin: 8px 0 2px; }
 
-  /* System · health: a dashboard; the camera shrinks to the room it has */
-  .ops-grid--health { flex: 1 1 auto; min-height: 0; gap: 10px; align-items: stretch;
+  /* System · health: a dashboard */
+  /* flex 1 0: the grid is at least the screen and never squeezed below its content (po-main scrolls instead): with the
+     robot-code row and the Advanced panels below it, a shrinking grid left the alarm log 60 px high */
+  .ops-grid--health { flex: 1 0 auto; min-height: 0; gap: 10px; align-items: stretch;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr);
-    grid-template-areas: "health health cam" "diag diag cam" "temps imu power" "log log power" "versions versions versions";
-    grid-template-rows: auto auto minmax(0, auto) minmax(0, 1fr); }
-  .hp-health { grid-area: health; } .hp-diag { grid-area: diag; } .hp-cam { grid-area: cam; } .hp-power { grid-area: power; }
+    grid-template-areas: "health health power" "diag diag imu" "temps temps temps" "log log log" "versions versions versions";
+    grid-template-rows: auto auto auto minmax(180px, 1fr); }
+  .hp-log { max-height: 70vh; }
+  .ops-grid--health > .po-card:not([class*="hp-"]) { grid-column: 1 / -1; }  /* the Advanced session limits: full width */
+  .hp-health { grid-area: health; } .hp-diag { grid-area: diag; } .hp-power { grid-area: power; }
   .hp-temps { grid-area: temps; } .hp-imu { grid-area: imu; } .hp-log { grid-area: log; } .hp-versions { grid-area: versions; }
   .ops-grid--health > .po-card { min-height: 0; overflow: auto; }  /* a long alarm log scrolls in its card */
-  .hp-cam .cam-img { max-height: 30vh; width: auto; max-width: 100%; }
 
   /* Sim Lab · motions: library + quick poses on the left, the live 3D view on the right */
-  .ops-grid--motions { flex: 1 1 auto; min-height: 0; gap: 10px; align-items: stretch;
-    grid-template-columns: minmax(0, 1fr) minmax(420px, 36%);
-    grid-template-areas: "lib hero" "poses hero" "modes limits" "editor editor";
-    /* the poses row takes the spare height but never less than its content: with Advanced on at 1366x800 a
-       minmax(0, 1fr) row squeezed Quick poses to 26 px and its buttons spilled over Modes (po-main scrolls instead) */
-    grid-template-rows: auto minmax(auto, 1fr); }
-  .mo-hero { grid-area: hero; display: flex; flex-direction: column; min-height: 0; }
-  .mo-lib { grid-area: lib; } .mo-poses { grid-area: poses; } .mo-modes { grid-area: modes; } .mo-limits { grid-area: limits; } .mo-editor { grid-area: editor; }
-  .mo-hero .motions-hero { grid-template-columns: minmax(0, 1fr); flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+
   /* a column: with Advanced on, Twin3DView's legend and hand readout are siblings of the stage and, in a row, squeezed
      the 3D stage to its 2 px border */
-  .mo-hero .motions-hero__twin { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-  .mo-hero .twin-stage { flex: 1 1 auto; height: auto; min-height: 200px; }
-  .mo-poses .pose-grid, .mo-poses > div:last-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 }
 @media (min-width: 1200px) and (min-height: 600px) {
   /* walk sandbox while running: pad and sticks side by side, a smaller physics inset, the 3D stage keeps the room */
-}
-@media (min-width: 1200px) and (min-height: 600px) {
-  /* Operate: an expanded robot column uses its width: 3D view on the left, status and actions beside it */
-  .rc-col:not(.rc-col--compact) { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, 1fr);
-    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto; column-gap: 14px; row-gap: 6px; align-content: stretch; }
-  .rc-col:not(.rc-col--compact) > .rc-col__hdr, .rc-col:not(.rc-col--compact) > .vstop, .rc-col:not(.rc-col--compact) > .estop { grid-column: 1 / -1; }
-  .rc-col:not(.rc-col--compact) .rc-col__body > .twin-stage { grid-column: 1; grid-row: 3 / 6; }
-  .rc-col:not(.rc-col--compact) .rc-col__body > .mc-readout, .rc-col:not(.rc-col--compact) .rc-col__body > .po-muted { grid-column: 1; grid-row: 6; min-height: 0; }
-  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-ghost { grid-column: 1; grid-row: 7; }
-  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-sec { grid-column: 2; grid-row: 3; }
-  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-rows { grid-column: 2; grid-row: 4; grid-template-columns: minmax(0, 1fr); }
-  .rc-col:not(.rc-col--compact) .rc-col__body > .rc-actions { grid-column: 2; grid-row: 5 / 8; align-content: start; }
-  .rc-col .vstop, .rc-col .estop--real { margin: 2px 0; }
-  .rc-act__btn--big { min-height: 42px; }
-}
-@media (min-width: 1200px) and (min-height: 600px) {
-  .rc-col:not(.rc-col--compact) { grid-template-columns: minmax(0, 1fr) minmax(420px, 1.05fr); }
-  .rc-actions > * { flex-shrink: 0; }  /* rows keep their height (a squeezed flex column drew them over each other) */
-  .rc-col:not(.rc-col--compact) .rc-act { flex-wrap: nowrap; min-height: 0; gap: 10px; }
-  .rc-col:not(.rc-col--compact) .rc-act__btn { flex: 0 0 190px; min-width: 0; width: 190px; min-height: 34px; }
-  .rc-col:not(.rc-col--compact) .rc-act__why { flex: 1 1 auto; font-size: 12px; }
-  .rc-rows .rc-row { padding-block: 3px; }
-  .rc-pick .mc-group .chip-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content; }
 }
 
 /* UNITE brains and the R1 bench (/brains, /stand, /bringup, /lying; docs/service_api.md section 9). Three columns that
@@ -809,6 +661,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 .bench-col > .assist-input { flex: 0 0 auto; }
 .bench-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; flex: 1 1 auto; }
 .bench-list--short { flex: 0 1 auto; max-height: 180px; }
+.bench-rows { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.bench-why { font-size: 11px; padding-left: 38px; overflow-wrap: anywhere; }
+.bench-store { flex: 0 0 auto; max-height: 45%; overflow: auto; font-size: 12px; }
+.bench-store > summary { cursor: pointer; color: var(--po-muted); padding: 4px 0; }
+.bench-grid--brains .bench-list { min-height: 160px; }
 .po-plain.bench-brain { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--po-card); color: var(--po-text); border: 1px solid transparent; }
 .po-plain.bench-brain.active { border-color: #8ab8ff; }
 .bench-brain__name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
@@ -862,3 +719,92 @@ h1[tabindex="-1"]:focus { outline: none; }
 @media (max-width: 560px) {
   .po-header__email { max-width: 100%; }
 }
+
+/* ---- 2026-12-07: one "Run on the R1" page, one pre-flight list, one System page ---- */
+.r1-head { align-items: center; }
+.r1-switches { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.r1-switches .ctrl-label { min-width: 62px; text-align: right; }
+.bench-note { font-size: 13px; }
+.ready { gap: 10px; }
+.pf { display: flex; flex-direction: column; gap: 6px; }
+.pf__rows .po-pill, .kit .po-pill { min-width: 44px; text-align: center; }
+.pf--compact { font-size: 13px; }
+.pf__sum { cursor: pointer; color: #ffb170; }
+.pf__sum.ok { color: var(--po-ok); }
+.pf--compact .pf__rows { margin-top: 6px; }
+.kit { display: flex; flex-direction: column; gap: 6px; }
+.hp-versions .diag-table td.ok, .hp-versions .diag-table td.bad { width: auto; }  /* the gate verdict is a sentence here, not a tick */
+.hp-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 8px; }
+.kit .po-muted { margin-left: 4px; }
+.po-chip--step { min-width: 56px; font-variant-numeric: tabular-nums; }
+/* three steps side by side fill the window */
+.bench-grid--stand { height: calc(100vh - 214px); }
+/* ---- 2026-12-07: Operate merged into the Run page. A head skill = step 2 on the virtual robot (blue), step 3 on the
+   real R1 (orange); the 3D view takes the room the column has left ---- */
+.hs-col { border-width: 2px; }
+.hs-col--virtual { border-color: #2770e0; background: #121a2a; }
+.hs-col--real { border-color: #a5591a; background: #1e160f; }
+.hs-col > * { flex-shrink: 0; }
+.hs-pick { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.hs-pick .chip-grid { display: flex; flex-wrap: wrap; }
+.hs-desc { font-size: 13px; }
+.hs-desc .po-chip { margin-left: 6px; }
+.hs-off { margin: 0; font-size: 14px; color: var(--po-muted); }
+.hs-col .rc-act__btn { min-width: 0; flex: 1 1 210px; }
+.hs-col .rc-act > .rc-act__why { flex: 1 1 100%; }
+.hs-col .rc-actions > * { flex-shrink: 0; }  /* rows keep their height (a squeezed flex column drew them over each other) */
+.hs-col .mc-readout { min-height: 0; }
+.hs-joints { grid-column: 1 / -1; min-width: 0; }
+@media (min-width: 1081px) {
+  .hs-col .twin-stage { flex: 1 1 0; height: auto; min-height: 170px; }
+  /* Advanced: the joint panel follows the three steps; they keep a fixed height and the page scrolls */
+  .bench-grid--stand:has(> .hs-joints) { height: auto; grid-template-rows: min(680px, 78vh) auto; }
+}
+@media (max-width: 1080px) {
+  .bench-grid--stand { height: auto; }
+  .r1-switches { align-items: flex-start; }
+  .r1-switches .ctrl-label { text-align: left; }
+}
+/* phones: finger-sized chips and buttons, and the alarm log as cards instead of a five-column table */
+@media (max-width: 720px) {
+  .po-chip { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+  .po-btn { min-height: 44px; }
+  .po-nav { gap: 2px 4px; }
+  .po-nav__link { padding: 8px 8px; }
+  .help-btn { width: 40px; height: 40px; }
+  .robot-badge { min-height: 40px; }
+  .diag-table.events, .diag-table.events tbody { display: block; }
+  .diag-table.events tr { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; gap: 0 8px;
+    border-top: 1px solid var(--po-border); padding: 6px 0; }
+  .diag-table.events tr:first-child { display: none; }
+  .diag-table.events td { border: 0; padding: 1px 0; width: auto; }
+  .diag-table.events td:nth-child(5) { grid-column: 1 / -1; font-size: 13px; }
+  .bench-cams { grid-template-columns: 1fr; }
+}
+/* ---- 2026-12-08: the real R1's joints now against where the run starts them (Features/Bench/StartPosePanel) ---- */
+.sp-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.sp-chip { font-size: 12px; }
+/* a drawer, not a card: the Run page fits one screen. z-index under .estop (80) so STOP is never covered */
+.sp-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(760px, 100vw); z-index: 70; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px; background: var(--po-surface); border-left: 1px solid var(--po-border);
+  box-shadow: -12px 0 32px rgba(0,0,0,.5); padding: 12px 16px; }
+.sp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--po-border); }
+.sp-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; align-items: center; }
+.sp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sp-key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.sp-key--start { width: 2px; height: 12px; border-radius: 0; background: #fff; }
+.sp-key--band { width: 16px; height: 8px; border-radius: 2px; background: rgba(82,217,132,.28); }
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
+.sp-row { display: grid; grid-template-columns: 96px 1fr 52px 52px 52px; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; }
+.sp-num { text-align: right; font-variant-numeric: tabular-nums; }
+.sp-bar { position: relative; height: 14px; background: rgba(255,255,255,.07); border-radius: 3px; }
+.sp-band { position: absolute; top: 0; bottom: 0; background: rgba(82,217,132,.28); border-radius: 2px; }
+.sp-start { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff; }
+.sp-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; transform: translate(-50%, -50%); border: 1px solid rgba(0,0,0,.5); }
+.sp-dot--near { background: var(--po-ok); }
+.sp-dot--off { background: var(--po-warn); }
+.sp-dot--far { background: var(--po-bad); }
+.sp-dot--unused { background: #7a8499; }
+.sp-row--notused { opacity: .45; }
+.sp-txt--off { color: var(--po-warn); font-weight: 700; }
+.sp-txt--far { color: var(--po-bad); font-weight: 700; }

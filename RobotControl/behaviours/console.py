@@ -272,8 +272,8 @@ class Console:
             ("l0_validated", "Level 0 validation report passed", lambda: ops.level0_validation_passed()),
             ("policies", "Selected behaviour's brain validated on this joint map", self._selected_brain_check),
             ("robot_reachable", f"Robot reachable ({robot_host}:22)", lambda: ops.tcp_probe(robot_host, 22, 0.5)[::2]),
-            ("fresh_state", "Robot state read in the last 60 s (Snapshot)",
-             lambda: (age is not None and age < 60.0, f"{age:.0f} s ago" if age is not None else "take a Snapshot")),
+            ("fresh_state", "Robot state read in the last 60 s (kept fresh while connected)",
+             lambda: (age is not None and age < 60.0, f"{age:.0f} s ago" if age is not None else "connect: Read pose")),
             ("temps", f"Motor temperatures below {TEMP_WARN_C} C",
              lambda: ((real.get("max_temp_c") is not None and real["max_temp_c"] < TEMP_WARN_C),
                       f"max {real.get('max_temp_c')} C" if real.get("max_temp_c") is not None else "no reading")),
@@ -286,7 +286,15 @@ class Console:
         self._auto_cache = (now, out)
         return out
 
-    def preflight_why_not(self) -> Optional[str]:
+    # One pre-flight for every real-robot action. ``scope`` says what is about to run: "skill" = a move from the
+    # Operate page, "bench" = a UNITE brain stage, a lying-flat test or a jog. The bench has no "selected behaviour":
+    # its brain is judged by the deploy gate (robot_gate) instead, so that one row is left out there.
+    BENCH_SKIP = ("policies",)
+
+    def _skip(self, scope: str) -> tuple:
+        return self.BENCH_SKIP if scope == "bench" else ()
+
+    def preflight_why_not(self, scope: str = "skill") -> Optional[str]:
         """Cheap: manual ticks first (no probes while they are open), cached automatic checks after."""
         st_ticks = self.preflight.ticks
         now = time.time()
@@ -295,7 +303,7 @@ class Console:
         ]
         if open_manual:
             return f"complete the pre-flight checklist ({len(open_manual)} item(s) open)"
-        return self.preflight.why_not()
+        return self.preflight.why_not(self._skip(scope))
 
     # ------------------------------------------------------------------ e-stop (#8)
     def estop(self) -> dict:
@@ -309,8 +317,10 @@ class Console:
         else:
             stopped, robot = [job], self.svc.stop().get("robot", "read_only")
         ok = robot != "unconfirmed"
+        # A STOP that stopped something is critical (it holds real runs for 10 min, pre-flight). A STOP with nothing
+        # running on the robot changed nothing, so it is only a note: it must not lock the operator out.
         self.events.record(
-            "critical", "estop",
+            "critical" if stopped else "info", "estop",
             "STOP pressed" + (f": stopped {job} on the real robot ({robot})" if stopped else ": nothing ran on the real robot"),
             source="real" if stopped else None,
         )  # fmt: skip
@@ -391,7 +401,7 @@ class Console:
             "imu": self.history.imu_check(src),
         }
 
-    def preflight_brief(self) -> dict:
+    def preflight_brief(self, scope: str = "skill") -> dict:
         """Cheap summary for /status (polled several times a second): manual ticks first, then the cached probes."""
         open_manual = self._open_manual_labels()
         if open_manual:
@@ -409,7 +419,10 @@ class Console:
             threading.Thread(target=refresh, daemon=True).start()
         if not autos:
             return {"complete": False, "open": 0, "reason": "checking the automatic items…"}
-        bad = [a["label"] for a in autos if not a["ok"]]
+        # name each failing check with what it found, so the page can say what to do about it
+        skip = self._skip(scope)
+        bad = [f"{a['label']} ({a['detail']})" if a.get("detail") else a["label"]
+               for a in autos if not a["ok"] and a["id"] not in skip]  # fmt: skip
         return {"complete": not bad, "open": len(bad), "reason": "; ".join(bad[:2]) or None}
 
     def preflight_why_not_manual(self) -> bool:
@@ -481,7 +494,7 @@ class Console:
             doc = self.profiles.load()
             return 200, {"ok": True, "interfaces": ops.local_interfaces(), **doc}
         if path == "/preflight":
-            return 200, self.preflight.state()
+            return 200, self.preflight.state(self._skip(qs.get("scope", "skill")))
         if path == "/docs":
             return 200, {"ok": True, "docs": ops.docs_index()}
         if path.startswith("/docs/"):

@@ -1,0 +1,167 @@
+@using System.Globalization
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+@* "Is the R1 ready?" in one place (step 1 of every real-robot flow): the connection (one Connect button; the service
+   then keeps the reading fresh by itself), the robot's code version with its update button, the one pre-flight list,
+   the read-only diagnostics run, and the red STOP. All read-only: nothing here powers a motor. *@
+<section class="po-card bench-col ready" aria-label="Is the R1 ready">
+    <div class="sec-hdr">
+        <span class="sub-title">1 · READY</span>
+        <span class="po-pill @(Ui.RealConnected ? "po-pill--ok" : "po-pill--bad")">@(Ui.RealConnected ? "R1 CONNECTED" : "R1 NOT CONNECTED")</span>
+    </div>
+
+    <div class="bench-facts">
+        <span>Robot</span><b>@ConnectionText</b>
+        @if (Real is { } t)
+        {
+            <span>Battery</span><b>@(t.BusV is { } bv ? F(bv, "0.0") + " V" : "—")</b>
+            <span>Hottest motor</span><b>@(t.MaxTempC is { } mt ? $"{mt} °C ({t.HotJoint})" : "—")</b>
+        }
+    </div>
+    <div class="btn-row">
+        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@Busy" title="Reads the robot's joints, temperatures and battery over the cable. No motor power." Click="ConnectAsync">@(Ui.RealConnected ? "Read again" : _connecting ? "Looking for the R1…" : "Connect")</RadzenButton>
+        <RadzenButton class="po-plain po-btn" Disabled="@(Busy || !Ui.RealConnected)" title="@(Ui.RealConnected ? "Checks connection, temperatures, battery, joint ranges and IMU. No motor power." : "Connect first")" Click="DiagnosticsAsync">@(_diagBusy ? "Checking…" : "Run diagnostics")</RadzenButton>
+    </div>
+    @if (_msg is not null)
+    {
+        <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
+    }
+    @if (_diag is { } rep && (!rep.Passed || Ui.Advanced))
+    {
+        <div class="bench-rows">
+            @foreach (var r in rep.Rows.Where(r => Ui.Advanced || r.Status != "pass"))
+            {
+                <div class="bench-row"><span class="po-pill @(r.Status == "pass" ? "po-pill--ok" : r.Status == "fail" ? "po-pill--bad" : "po-pill--warn")">@r.Status</span> @r.Label@(r.Detail is { Length: > 0 } d ? $": {d}" : string.Empty)</div>
+            }
+        </div>
+    }
+
+    <RobotCodeRow />
+    <PreflightList @ref="_pre" Scope="@Scope" OnChecked="@(ok => OnPreflight.InvokeAsync(ok))" />
+    @* the red STOP: one per page, here in step 1 whatever runs; on phones it docks to the bottom of the screen while the
+       R1 is connected *@
+    <EstopButton Pinned="@Ui.RealConnected" />
+</section>
+
+@code {
+    /// <summary>Which pre-flight applies: "skill" (a head skill) or "bench" (brains, lying-flat tests, jog).</summary>
+    [Parameter] public string Scope { get; set; } = "bench";
+
+    /// <summary>Raised when the pre-flight list reloads, with whether it passes.</summary>
+    [Parameter] public EventCallback<bool> OnPreflight { get; set; }
+
+    private PreflightList? _pre;
+    private DiagnosticsReportDto? _diag;
+    private string? _msg;
+    private bool _msgOk = true;
+    private bool _connecting;
+    private bool _diagBusy;
+
+    private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private TelemetryReadoutDto? Real => Ui.RealConnected ? Ui.Status?.Telemetry?.GetValueOrDefault("real") : null;
+
+    private bool Busy => _connecting || _diagBusy || Ui.Status?.Job is not null;
+
+    private string ConnectionText => !Ui.Online ? "the app's robot service is not running"
+        : !Ui.RealConnected ? "not connected: switch it on, plug in the cable, press Connect"
+        : Real is null ? "connected"
+        : Real.AgeS < 5 ? "connected, reading live"
+        : $"connected, last read {UiFormat.Age(Real.AgeS)} (refreshed automatically)";
+
+    protected override void OnInitialized() => Ui.Changed += OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    /// <summary>One read-only reading of the robot; waits until it arrived or failed.</summary>
+    private async Task<bool> ReadAsync()
+    {
+        var snap = await Api.SnapshotAsync(practice: false);
+        if (!snap.Ok)
+        {
+            _msgOk = false;
+            _msg = $"Could not read the robot: {snap.Error}";
+            return false;
+        }
+        var clicked = DateTime.UtcNow;
+        for (var i = 0; i < 80; i++)
+        {
+            await Task.Delay(250);
+            await Ui.RefreshNowAsync();
+            if (!string.IsNullOrEmpty(Ui.Status?.Job))
+            {
+                continue;
+            }
+            var real = Ui.Status?.Telemetry?.GetValueOrDefault("real");
+            if (Ui.RealConnected && real is not null && real.AgeS < (DateTime.UtcNow - clicked).TotalSeconds + 1)
+            {
+                return true;
+            }
+            if (Ui.Status?.Results.GetValueOrDefault("snapshot") is { Ok: false } bad)
+            {
+                _msgOk = false;
+                _msg = $"The R1 did not answer: {bad.Reason}";
+                return false;
+            }
+        }
+        _msgOk = false;
+        _msg = "The R1 did not answer in time.";
+        return false;
+    }
+
+    private async Task ConnectAsync()
+    {
+        _connecting = true;
+        _msgOk = true;
+        _msg = "Reading the robot (no motor power)…";
+        StateHasChanged();
+        try
+        {
+            if (await ReadAsync())
+            {
+                _msg = null;
+            }
+            if (_pre is not null)
+            {
+                await _pre.ReloadAsync();
+            }
+        }
+        finally
+        {
+            _connecting = false;
+        }
+    }
+
+    private async Task DiagnosticsAsync()
+    {
+        _diagBusy = true;
+        _msgOk = true;
+        _msg = "Reading the robot, then checking it (no motor power)…";
+        StateHasChanged();
+        try
+        {
+            if (!await ReadAsync())
+            {
+                return;
+            }
+            var (rep, err) = await Api.RunDiagnosticsAsync();
+            _diag = rep ?? _diag;
+            _msgOk = rep is { Passed: true };
+            _msg = rep is null ? $"Diagnostics did not run: {err}"
+                : rep.Passed ? (rep.Overall == "warn" ? "Diagnostics passed with warnings." : "Diagnostics passed.")
+                : "Diagnostics found a problem:";
+            if (_pre is not null)
+            {
+                await _pre.ReloadAsync();
+            }
+        }
+        finally
+        {
+            _diagBusy = false;
+        }
+    }
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

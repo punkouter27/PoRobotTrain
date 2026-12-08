@@ -7,7 +7,7 @@
 @inject IWebAssemblyHostEnvironment HostEnv
 
 @* Feature #19: the repo's docs/*.md in a drawer, opened on the document for the current page. *@
-<RadzenButton class="po-plain po-nav__link help-btn" Click="ToggleAsync" aria-expanded="@(_open ? "true" : "false")" aria-controls="@(_open ? "help-drawer" : null)" title="Help for this page">? Help</RadzenButton>
+<RadzenButton class="po-plain help-btn" Click="ToggleAsync" aria-expanded="@(_open ? "true" : "false")" aria-controls="@(_open ? "help-drawer" : null)" title="Help for this page" aria-label="Help for this page">?</RadzenButton>
 
 @if (_open)
 {
@@ -22,7 +22,6 @@
             <div class="assist-out warn">@_error</div>
         }
         <div class="help-links">
-            <RadzenButton class="po-plain po-chip" Click="TourAsync">Take the 4-step tour</RadzenButton>
             @if (HostEnv.IsDevelopment())
             {
                 <a class="po-chip" href="/scalar" target="_blank" rel="noopener">API reference (OpenAPI)</a>
@@ -38,12 +37,7 @@
     {
         [""] = "head_skills",
         ["skills"] = "head_skills",
-        ["library"] = "head_skills",
-        ["lab/compare"] = "sim_features",
         ["system"] = "robot_connection_guide",
-        ["robot-health"] = "robot_connection_guide",
-        ["setup"] = "robot_connection_guide",
-        ["motions"] = "service_api",
         ["diag"] = "web_twin",
     };
 
@@ -69,16 +63,14 @@
             _docs = docs?.Docs ?? [];
             _error = err;
         }
-        var page = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
-        var want = PageDocs.GetValueOrDefault(page, "head_skills");
+        var rel = Nav.ToBaseRelativePath(Nav.Uri);
+        var page = rel.Split('?', '#')[0].Trim('/');
+        // the Run page opened on a brain, a joint or the lying-flat tests: the robot path, not the head skills
+        var bench = page.Length == 0 && (rel.Contains("do=brain", StringComparison.Ordinal) || rel.Contains("do=jog", StringComparison.Ordinal)
+            || rel.Contains("do=sweeps", StringComparison.Ordinal) || rel.Contains("posture=lying", StringComparison.Ordinal));
+        var want = bench ? "unite_r1_robot_path" : PageDocs.GetValueOrDefault(page, "head_skills");
         _name = _docs.Any(d => d.Name == want) ? want : _docs.FirstOrDefault()?.Name ?? want;
         await LoadAsync();
-    }
-
-    private void TourAsync()
-    {
-        _open = false;
-        Ui.OpenTour();
     }
 
     private async Task PickAsync(string? name)

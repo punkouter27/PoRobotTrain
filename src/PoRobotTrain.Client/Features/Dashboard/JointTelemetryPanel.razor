@@ -44,12 +44,12 @@
             }
             @if (_wantReal)
             {
-                <RadzenButton class="@($"po-plain po-btn {(_realWriteArmed ? (PracticeActive ? " po-btn--blue" : "po-btn--orange") : (PracticeActive ? "po-btn--blue-soft" : "po-btn--orange-soft"))}")" style="padding:6px 10px;font-size:12px" Click="ToggleRealWrite">
-                    @(_realWriteArmed
+                <RadzenButton class="@($"po-plain po-btn {(Armed ? (PracticeActive ? " po-btn--blue" : "po-btn--orange") : (PracticeActive ? "po-btn--blue-soft" : "po-btn--orange-soft"))}")" style="padding:6px 10px;font-size:12px" Click="ToggleRealWrite">
+                    @(Armed
                         ? (PracticeActive ? "Sliders move the virtual robot" : "Sliders move the REAL robot")
                         : "Sliders: read-only (enable)")
                 </RadzenButton>
-                @if (_realWriteArmed)
+                @if (Armed)
                 {
                     <label class="po-muted" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">
                         <RadzenCheckBox TValue="bool" @bind-Value="_upperUnlocked" />
@@ -68,7 +68,7 @@
     {
         <div class="status-msg @BannerClass">@BannerText</div>
     }
-    @if (_wantReal && _realWriteArmed)
+    @if (_wantReal && Armed)
     {
         <div class="status-msg warn">
             <b>@(PracticeActive ? "PRACTICE SLIDERS ARMED -> VIRTUAL ROBOT (PC):" : "SLIDER WRITE ARMED -> PHYSICAL R1 (192.168.123.164):")</b> dragging a slider smoothly powers only that joint (torque/limit capped; legs stay stand-locked; e-stop: L2+B 5s).
@@ -192,20 +192,11 @@
                     Job="@Status?.Job"
                     Results="@Status?.Results"
                     PrimaryJoint="@(ActiveTelemetry?.PrimaryJoint ?? Virt?.PrimaryJoint)"
-                    Behaviour="@SelectedBehaviour"
-                    Amplitude="SelectedAmplitude"
                     FallbackUrl="@StandViewUrl"
                     OnFeedback="fb => _twinFeedback = fb" />
         }
     </div>
 
-    @if (!Simple)
-    {
-    <JointHistoryHeatmap Actual="ActiveTelemetry?.QDeg"
-                         Sim="@(_wantReal ? Virt?.QDeg : null)"
-                         SampleTime="ActiveTelemetry?.T"
-                         SourceLabel="@(_wantReal ? (PracticeActive ? "Virtual robot" : "Real robot") : "Virtual robot preview run")" />
-    }
 </div>
 
 @if (_armConfirmOpen)
@@ -238,11 +229,9 @@
     [Parameter] public bool PracticeActive { get; set; }
     [Parameter] public EventCallback OnReadPhysical { get; set; }
     [Parameter] public EventCallback<MoveJointRequest> OnMoveJoint { get; set; }
-    [Parameter] public string SelectedBehaviour { get; set; } = "neck_turn";
-    [Parameter] public double SelectedAmplitude { get; set; } = 10.0;
     [Parameter] public string? HighlightJoint { get; set; }
 
-    /// <summary>Simple view (Advanced off): the 3D virtual robot first, the 26-joint list folded away, no history heatmap.</summary>
+    /// <summary>Simple view (Advanced off): the 3D virtual robot first, the 26-joint list folded away.</summary>
     [Parameter] public bool Simple { get; set; }
 
     private bool _showJoints;
@@ -326,13 +315,30 @@
     {
         if (grp is JointGroup.LeftLeg or JointGroup.RightLeg) return false;
         if (!_wantReal) return true;
-        if (!_realWriteArmed) return false;
+        if (!Armed) return false;
         return grp == JointGroup.Head || _upperUnlocked;
+    }
+
+    private static readonly TimeSpan ArmFor = TimeSpan.FromSeconds(90);
+    private DateTime _armedAt;
+
+    /// <summary>Slider writes to the robot are armed. The arming lapses 90 s after the last slider move, so one
+    /// confirmation can never stay on for the whole session.</summary>
+    private bool Armed
+    {
+        get
+        {
+            if (_realWriteArmed && DateTime.UtcNow - _armedAt > ArmFor)
+            {
+                _realWriteArmed = false;
+            }
+            return _realWriteArmed;
+        }
     }
 
     private void ToggleRealWrite()
     {
-        if (_realWriteArmed)
+        if (Armed)
         {
             _realWriteArmed = false;
             return;
@@ -344,6 +350,7 @@
     {
         _armConfirmOpen = false;
         _realWriteArmed = true;
+        _armedAt = DateTime.UtcNow;
     }
 
     private void OnSliderInput(string jointName, string? raw)
@@ -370,7 +377,12 @@
         if (OnMoveJoint.HasDelegate)
         {
             var tgt = _wantReal ? (PracticeActive ? "practice" : "real") : "sim";
-            await OnMoveJoint.InvokeAsync(new MoveJointRequest(jointName, deg, tgt, Confirm: _wantReal && _realWriteArmed));
+            var armed = _wantReal && Armed;
+            await OnMoveJoint.InvokeAsync(new MoveJointRequest(jointName, deg, tgt, Confirm: armed));
+            if (armed)
+            {
+                _armedAt = DateTime.UtcNow; // each move keeps it armed for another 90 s
+            }
         }
     }
 

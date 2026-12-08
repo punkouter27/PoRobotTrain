@@ -442,7 +442,8 @@ class Preflight:
             self.ticks.clear()
         return self.state()
 
-    def state(self) -> dict:
+    def state(self, skip: tuple = ()) -> dict:
+        """``skip``: ids of automatic checks that do not apply to what is about to run (see Console.BENCH_SKIP)."""
         now = time.time()
         with self._lock:
             ticks = dict(self.ticks)
@@ -452,7 +453,7 @@ class Preflight:
             fresh = at is not None and now - at <= PREFLIGHT_VALID_S
             items.append({"id": k, "label": label, "kind": "manual", "ok": fresh,
                           "detail": (f"ticked {int(now - at)} s ago" if fresh else ("expired: tick again" if at else ""))})  # fmt: skip
-        autos = self.auto_checks()
+        autos = [a for a in self.auto_checks() if a.get("id") not in skip]
         items += [dict(a, kind="auto") for a in autos]
         complete = all(i["ok"] for i in items)
         oldest = min((ticks[k] for k, _ in self.MANUAL if k in ticks), default=None)
@@ -464,8 +465,8 @@ class Preflight:
             "missing": [i["label"] for i in items if not i["ok"]],
         }
 
-    def why_not(self) -> Optional[str]:
-        st = self.state()
+    def why_not(self, skip: tuple = ()) -> Optional[str]:
+        st = self.state(skip)
         if st["complete"]:
             return None
         return f"pre-flight checks not passing: {'; '.join(st['missing'][:3])}"

@@ -1,0 +1,85 @@
+@inject RobotApiClient Console
+
+@* Session limits (docs/service_api.md #10): caps for this service session. They can only make things gentler than the
+   built-in limits. A cell of the System page's grid, shown with Advanced (it was on the removed Sim Lab page). *@
+<section class="po-card">
+    <div class="sec-hdr">
+        <h2 class="tel-title">SESSION LIMITS</h2>
+        <span class="po-pill">ONLY EVER GENTLER</span>
+    </div>
+    <p class="po-muted">Caps for this service session. They can only make things gentler than the built-in limits.</p>
+    @if (_limits?.Specs is { } specs && _edit.Count > 0)
+    {
+        <table class="diag-table">
+            @foreach (var (key, spec) in specs)
+            {
+                <tr>
+                    <td>@spec.Label @(_limits.Tightened?.Contains(key) == true ? "⚠" : string.Empty)</td>
+                    <td class="lim-cell">
+                        <RadzenSlider TValue="double" Min="(decimal)spec.Min" Max="(decimal)spec.Max" Step="@Step(spec).ToString(System.Globalization.CultureInfo.InvariantCulture)" Value="@_edit[key]" aria-label="@spec.Label"
+                                      ValueChanged="@((double v) => _edit[key] = v)" />
+                        <span class="num">@_edit[key].ToString("0.##") @spec.Unit</span>
+                    </td>
+                </tr>
+            }
+        </table>
+        <div class="ctrl-row ops-row">
+            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Click="ApplyAsync">Apply limits</RadzenButton>
+            <RadzenButton class="po-plain po-chip" Click="ResetAsync">Reset to defaults</RadzenButton>
+        </div>
+    }
+    else if (_error is not null)
+    {
+        <div class="assist-out warn">Limits unavailable: @_error</div>
+    }
+    @if (_msg is not null)
+    {
+        <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
+    }
+</section>
+
+@code {
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private LimitsDto? _limits;
+    private readonly Dictionary<string, double> _edit = [];
+    private string? _error;
+    private string? _msg;
+    private bool _msgOk = true;
+
+    private static double Step(LimitSpecDto s) => s.Max - s.Min > 5 ? 1 : 0.05;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        (_limits, _error) = await Console.GetAsync("limits", Ctx.LimitsDto);
+        _edit.Clear();
+        foreach (var kv in _limits?.Values ?? [])
+        {
+            _edit[kv.Key] = kv.Value;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        var (r, err) = await Console.PostAsync("limits", new LimitsRequest(new Dictionary<string, double>(_edit)), Ctx.LimitsRequest, Ctx.LimitsDto);
+        if (r?.Ok == true)
+        {
+            _limits = r;
+            (_msg, _msgOk) = (r.Tightened is { Count: > 0 } t ? $"Limits applied: tightened {string.Join(", ", t)}." : "Limits at defaults.", true);
+        }
+        else
+        {
+            (_msg, _msgOk) = ($"Limits refused: {err}", false);
+            await LoadAsync();
+        }
+    }
+
+    private async Task ResetAsync()
+    {
+        await Console.PostAsync("limits/reset", new EmptyBody(), Ctx.EmptyBody, Ctx.LimitsDto);
+        await LoadAsync();
+        (_msg, _msgOk) = ("Limits reset to defaults.", true);
+    }
+}

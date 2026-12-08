@@ -19,6 +19,21 @@ ROBOT_DIR = os.environ.get("POROBOT_REMOTE_DIR", "~/porobot")
 MOTION_CONTROLLER_IP = os.environ.get("POROBOT_MC_IP", "192.168.123.161")
 
 
+def remote_quote(path: str) -> str:
+    """Quote a path for the robot's shell, keeping a leading ``~/`` unquoted so the shell still expands it.
+
+    ``shlex.quote("~/porobot")`` gives ``'~/porobot'``: a folder literally named ``~`` in the home directory, where
+    ``mkdir -p`` then creates a stray tree and ``cd`` lands in a folder with no ``run.sh``.
+    """
+    import shlex
+
+    if path == "~":
+        return "~"
+    if path.startswith("~/"):
+        return "~/" + shlex.quote(path[2:])
+    return shlex.quote(path)
+
+
 _SHA_CACHE: Dict[Tuple[str, int, int], str] = {}
 _YAML_CACHE: Dict[Tuple[str, int, int], Any] = {}
 _CACHE_LOCK = threading.Lock()

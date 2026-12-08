@@ -1,0 +1,133 @@
+@page "/"
+@implements IDisposable
+@inject UiState Ui
+@inject NavigationManager Nav
+
+<PageTitle>Run — PoRobotTrain</PageTitle>
+
+@* RUN: the one page for everything the robot does (2026-12-07; it holds the former Operate page and "Run on the R1",
+   which repeated the same connect / check / play steps). Always three steps, left to right: 1 READY (connection, robot
+   code, pre-flight, diagnostics, the red STOP: the same panel whatever runs), 2 and 3 depend on two switches: where the
+   robot is (on the stand / lying flat) and what to run there (a head skill, a brain stage, a single joint, the leg
+   sweeps). Every gate is the service's. Old addresses (/r1, /stand, /bringup, /lying) open this page. *@
+<div class="bench-page">
+    <section class="po-card bench-head r1-head">
+        <div>
+            <div class="sp-title">
+                <h1 class="dash-h1">RUN</h1>
+                @* the real R1's joints against where this run starts them (owner 2026-12-08): a chip that opens a drawer *@
+                @if (_do is "skill" or "brain")
+                {
+                    <StartPosePanel Mode="@(_do == "skill" ? "head" : "brain")" />
+                }
+            </div>
+            <span class="po-muted">@Blurb</span>
+        </div>
+        <div class="r1-switches">
+            <div class="size-row" role="group" aria-label="Where the robot is">
+                <span class="ctrl-label">The R1 is</span>
+                @foreach (var (id, label) in Postures)
+                {
+                    <RadzenButton class="@($"po-plain po-chip {(_posture == id ? "active" : string.Empty)}")" aria-pressed="@(_posture == id ? "true" : "false")" Click="() => SetPosture(id)">@label</RadzenButton>
+                }
+            </div>
+            <div class="size-row" role="group" aria-label="What to run">
+                <span class="ctrl-label">Run</span>
+                @foreach (var (id, label) in Activities)
+                {
+                    <RadzenButton class="@($"po-plain po-chip {(_do == id ? "active" : string.Empty)}")" aria-pressed="@(_do == id ? "true" : "false")" Click="() => _do = id">@label</RadzenButton>
+                }
+            </div>
+        </div>
+    </section>
+
+    <div class="bench-grid bench-grid--stand">
+        @* head skills are judged by the "skill" pre-flight (played on the virtual robot first); everything else by "bench" *@
+        <ReadyPanel Scope="@(_do == "skill" ? "skill" : "bench")" />
+        @switch (_do)
+        {
+            case "skill":
+                <HeadSkillPanel Behaviour="@BehaviourQuery" Amp="@AmpQuery" Joint="@JointQuery" Version="@VersionQuery" AutoPlay="@(PlayQuery == "1")" />
+                break;
+            case "jog":
+                <JogPanel />
+                break;
+            case "sweeps":
+                <SweepPanel />
+                break;
+            default:
+                <BrainStagePanel Posture="@_posture" />
+                break;
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly (string Id, string Label)[] Postures = [("stand", "On the stand"), ("lying", "Lying flat")];
+
+    /// <summary>Old links: /stand → ?do=jog, /lying → ?posture=lying.</summary>
+    [SupplyParameterFromQuery(Name = "posture")] public string? PostureQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "do")] public string? DoQuery { get; set; }
+
+    // the Library's "Use" and "Play" links for a head skill: /?behaviour=..&amp=..&version=..&play=1
+    [SupplyParameterFromQuery(Name = "behaviour")] public string? BehaviourQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "amp")] public double? AmpQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "joint")] public string? JointQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "version")] public int? VersionQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "play")] public string? PlayQuery { get; set; }
+
+    private string _posture = "stand";
+    private string _do = "skill";
+    private bool _fromQuery;
+
+    private (string Id, string Label)[] Activities => _posture == "lying"
+        ? [("brain", "A brain"), ("sweeps", "Leg sweeps")]
+        : [("skill", "A head skill"), ("brain", "A brain"), ("jog", "One joint")];
+
+    private string Blurb => (_posture, _do) switch
+    {
+        ("stand", "skill") => "The R1 hangs on its stand. Choose a head skill, play it on the virtual robot, then check and play it on the real R1.",
+        ("stand", "jog") => "The R1 hangs on its stand. Move one joint by a few degrees, on the virtual robot or the real one, and see its readings and camera.",
+        ("lying", "sweeps") => "The R1 lies on its back on the floor. Sweep one leg joint at a time, slowly, to tune the virtual robot's legs.",
+        ("lying", _) => "The R1 lies on its back on the floor. Take a lying-flat brain to it: rehearse, send, run, then compare the run with the rehearsal.",
+        _ => "The R1 hangs on its stand. Take a brain to it one stage at a time: rehearse, send, run, then compare the run with the rehearsal.",
+    };
+
+    protected override void OnInitialized() => Ui.Changed += OnChanged;
+
+    protected override void OnParametersSet()
+    {
+        if (_fromQuery)
+        {
+            return; // the address only chooses the starting view; after that the chips do
+        }
+        _fromQuery = true;
+        _posture = PostureQuery == "lying" ? "lying" : "stand";
+        // a head skill is the home view; a link that names a skill always opens it
+        _do = BehaviourQuery is { Length: > 0 } ? "skill"
+            : Activities.Any(a => a.Id == DoQuery) ? DoQuery!
+            : Activities[0].Id;
+        if (_do == "skill")
+        {
+            _posture = "stand";
+        }
+    }
+
+    private void SetPosture(string id)
+    {
+        _posture = id;
+        if (Activities.All(a => a.Id != _do))
+        {
+            _do = id == "lying" ? "brain" : "skill"; // head skills and "One joint" are stand tools, "Leg sweeps" a lying-flat one
+        }
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

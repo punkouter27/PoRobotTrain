@@ -27,10 +27,6 @@ builder.Services.AddScoped<UiState>();
 builder.Services.AddScoped<TwinKinematicsService>();
 
 // Validators by type, not by assembly scan: the trimmed Release build keeps exactly these constructors.
-builder.Services.AddScoped<IValidator<MotionClipDto>, MotionClipValidator>();
-builder.Services.AddScoped<IValidator<ConnectionProfileDto>, ConnectionProfileValidator>();
-builder.Services.AddScoped<IValidator<TaughtPoseRequest>, TaughtPoseRequestValidator>();
-builder.Services.AddScoped<IValidator<GapRequest>, GapRequestValidator>();
 builder.Services.AddScoped<IValidator<VerifySkillRequest>, VerifySkillRequestValidator>();
 builder.Services.AddScoped<IValidator<RejectSkillRequest>, RejectSkillRequestValidator>();
 

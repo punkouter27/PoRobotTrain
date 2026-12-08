@@ -46,7 +46,9 @@ public sealed record JobResultDto(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("amplitude")] double Amplitude,
     [property: JsonPropertyName("at")] double At,
-    [property: JsonPropertyName("reason")] string Reason);
+    [property: JsonPropertyName("reason")] string Reason,
+    // which move the result belongs to (null from an older service)
+    [property: JsonPropertyName("behaviour")] string? Behaviour = null);
 
 public sealed record BehaviourInfoDto(
     [property: JsonPropertyName("id")] string Id,

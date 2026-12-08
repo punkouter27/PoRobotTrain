@@ -12,14 +12,11 @@ public sealed record TwinState(
     string? Job,
     Dictionary<string, TwinJobResult>? Results,
     string? PrimaryJoint,
-    bool RealConnected,
-    TwinReach? Reach);
+    bool RealConnected);
 
 public sealed record TwinPreview(int Index, double Deg);
 
 public sealed record TwinJobResult(bool Ok);
-
-public sealed record TwinReach(bool On, string Behaviour, double Amplitude);
 
 /// <summary>Rapier check of the proposed (dragged-slider) pose.</summary>
 public sealed record TwinFeedback(
@@ -45,31 +42,6 @@ public sealed record TwinInfo(
 
 public sealed record TwinProbeRow(string Section, string Name, bool Ok, double Ms, string? Detail);
 
-public sealed record AssistantSuggestion(
-    string Kind,
-    string? Id,
-    string? Label,
-    double? Amplitude,
-    string? Joint,
-    double? Deg,
-    double? Score,
-    bool Blocked,
-    string? Note,
-    string? Say = null);
-
-public sealed record AssistantBehaviour(string Id, string Label, string Desc, double MaxDeg);
-
-public sealed record AssistantJoint(string Name, string Label, string Group, double MinDeg, double MaxDeg);
-
-public sealed record AssistantRequest(
-    string Text,
-    IReadOnlyList<AssistantBehaviour> Behaviours,
-    IReadOnlyList<AssistantJoint> Joints,
-    IReadOnlyList<double> Sizes,
-    bool ArmUnlocked);
-
-public sealed record VoiceAvailability(bool Recognition, bool Synthesis, bool Recorder);
-
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -79,7 +51,4 @@ public sealed record VoiceAvailability(bool Recognition, bool Synthesis, bool Re
 [JsonSerializable(typeof(TwinInfo))]
 [JsonSerializable(typeof(List<TwinProbeRow>))]
 [JsonSerializable(typeof(TwinProbeRow))]
-[JsonSerializable(typeof(AssistantSuggestion))]
-[JsonSerializable(typeof(AssistantRequest))]
-[JsonSerializable(typeof(VoiceAvailability))]
 internal sealed partial class TwinInteropJsonContext : JsonSerializerContext;

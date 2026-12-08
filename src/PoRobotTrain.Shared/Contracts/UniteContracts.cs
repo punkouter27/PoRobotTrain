@@ -177,6 +177,17 @@ public sealed record StageStartRequest(
     [property: JsonPropertyName("confirm_text")] string? ConfirmText = null,
     [property: JsonPropertyName("duration")] double? Duration = null);
 
+/// <summary>The robot's PoRobotTrain code against this PC's (GET robot/kit): a brain is only sent to a robot on the same code.</summary>
+public sealed record RobotKitDto(
+    [property: JsonPropertyName("ok")] bool Ok = false,
+    [property: JsonPropertyName("connected")] bool Connected = false,
+    [property: JsonPropertyName("laptop")] string? Laptop = null,
+    [property: JsonPropertyName("robot")] string? Robot = null,
+    [property: JsonPropertyName("current")] bool? Current = null,
+    [property: JsonPropertyName("error")] string? Error = null,
+    [property: JsonPropertyName("updating")] bool Updating = false,
+    [property: JsonPropertyName("last_update")] JobResultDto? LastUpdate = null);
+
 /// <summary>Any bench action's reply: ok, a started job, a copied file, or the refusal (needs_robot when the R1 is off).</summary>
 public sealed record BenchResultDto(
     [property: JsonPropertyName("ok")] bool Ok = false,

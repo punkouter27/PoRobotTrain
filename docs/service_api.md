@@ -4,7 +4,13 @@ No training or brain evaluation here (owner decision 2026-12-03): brains are tra
 PoPunkouterSoftware. The service plays installed brains, diagnoses the robot and moves parts on the stand.
 
 `python -m robotcontrol.behaviours.service` (127.0.0.1:8765) is the backend of the **Blazor control UI** (`src/`),
-through the .NET API proxy at `/api/robot/...`. The web app implements every endpoint below.
+through the .NET API proxy at `/api/robot/...`.
+
+**Web app, 2026-12-07 (owner request).** The Blazor UI no longer has screens for: voice and the "Ask R1" box
+(section 1, `/assistant/...`), motions, poses, modes and the timeline editor (#7, #11-#14), the calibration wizard
+(#15), network and connection profiles (#17), the head-camera card on System (#5), the gap check (`/runs`, `/gap`)
+and taught poses (`/poses`). The service endpoints below still exist and are still forwarded under `/api/robot/...`;
+only the UI was removed. Session limits (#10) moved to System (with Advanced).
 
 All physics is headless MuJoCo inside the service (5 ms step, 50 Hz policy); the web app's WebGPU 3D viewer only draws
 the poses the service reports. The existing endpoints (`/status`,
@@ -172,8 +178,8 @@ Clients export the filtered list as CSV.
 
 ```json
 {"ok": true, "source": "real", "available": true, "latest_v": 51.6, "cell_v": 3.97, "soc_pct": 77.0,
- "trend_v_per_min": -0.02, "minutes_left": 140.0, "low": false, "series_cells": 13,
- "assumption": "state of charge estimated from bus voltage, generic Li-ion curve, 13S pack",
+ "trend_v_per_min": -0.02, "minutes_left": 140.0, "low": false, "series_cells": 9,
+ "assumption": "state of charge estimated from bus voltage, generic Li-ion curve, 9S pack",
  "current_a": null, "current_note": "the low-level state stream does not report pack current",
  "t": [-120.0, "…"], "bus_v": [51.9, "…"]}
 ```
@@ -221,12 +227,13 @@ validation). Level 0 has no hash, so it reports its gate report instead. Show `w
 
 Body `{}`. The red STOP for the physical R1 (owner decision 2026-11-30, `docs/prd.md` B1-B3): stops the running
 job only if it talks to the real robot (`check`, `run`, `move_real`, `monitor`, `snapshot`, not practice runs), and
-logs a critical `estop` event. Previews, the player and recordings are left alone; they
+logs an `estop` event. Previews, the player and recordings are left alone; they
 have their own Stop. A powered run gets Ctrl-C through its pty and `pkill -INT` on the robot, so the runner releases
 its joints. Response: `{"ok": true, "stopped": ["run"], "robot": "confirmed", "note": "..."}`. `robot` is `confirmed`
 (the robot answered), `unconfirmed` (unreachable or timed out: `ok` is false and `error` tells the operator to use the
-remote), `read_only` (a no-power job ended) or `idle` (nothing ran on the robot). The web app shows the STOP at the top
-of the real-robot column on the Robots page only, also bound to `Esc`.
+remote), `read_only` (a no-power job ended) or `idle` (nothing ran on the robot). A STOP that stopped a job is logged
+as a `critical` event (pre-flight then holds real runs for 10 min); an `idle` STOP is logged as `info` and blocks
+nothing. The web app shows the STOP in the Ready panel (step 1) of the Run page only, also bound to `Esc`.
 
 ### Session limits
 
@@ -353,7 +360,9 @@ answers 400 for any item. Automatic items:
 - the brain of the behaviour about to run (the one previewed for the run) passed validation for its exact file and
   was trained on this joint map; a coded move has no brain (owner decision 2026-11-30: this used to check Level 0 only)
 - the robot is reachable
-- robot state was read in the last 60 s
+- robot state was read in the last 60 s. While the robot is connected, no job runs and a client has polled `/status`
+  in the last 15 s, the service repeats a 2 s read-only reading every 20 s (2026-12-07), so this item stays met
+  without pressing Read pose again; two readings in a row that fail mark the robot as not connected
 - **diagnostics passed today** (`diagnostics`): today's newest saved diagnostics run passed (owner decision
   2026-11-30, `docs/prd.md` C2); a failing re-check locks powered runs again
 
@@ -370,6 +379,10 @@ Response: `{"ok": true, "overall": "warn", "passed": true, "at": ..., "stamp": "
 - there were no critical events in the last 10 min
 
 `POST /preflight/reset {}` returns the same shape (there are no ticks to clear).
+
+`GET /preflight?scope=bench` (2026-12-07) leaves out the brain item (`policies`): brain stages, lying-flat tests and
+the one-joint jog on the Run page do not run the head skill previewed there (Run > A head skill), and a brain stage has its own gate
+(`robot_gate`). Those endpoints check the `bench` scope; `/run` keeps the default `skill` scope with every item.
 
 ---
 
@@ -460,8 +473,10 @@ active version.
 
 ## 9. UNITE brains and the R1 bench
 
-`RobotControl/behaviours/unite_desk.py` (`svc.desk`), UI pages under Skills: `/brains`, `/stand`, `/bringup`,
-`/lying`. Nothing here weakens a gate: a real stage needs the typed stage name, a complete pre-flight, the
+`RobotControl/behaviours/unite_desk.py` (`svc.desk`). UI: Library > Whole-body brains (`/skills?type=brains`, the
+virtual player) and Run (`/`, with `?do=brain|jog|sweeps` and `?posture=lying`: brain stages on the stand or lying
+flat, one joint, leg sweeps, beside the head skills; `/r1`, `/stand`, `/bringup` and `/lying` redirect to it since
+2026-12-07). Nothing here weakens a gate: a real stage needs the typed stage name, a complete pre-flight, the
 `robot_gate` verdict and the robot-side ticket (checked again by `unite_runner` on the Jetson); jog goes through
 `/move_joint`'s checks. Anything that needs the robot answers **409** `{"ok": false, "needs_robot": true, "error":
 "robot not connected: ..."}` while no real telemetry has been seen, and opens no connection to it. Only Complete brains
@@ -478,7 +493,9 @@ only": the sidecar must say `portable: true` or `posture_portable: true`).
 | `GET /unite/gate?path=` | `robot_gate status` (`posture, checks, stages, next_stage, stage_list`) + `pushes, failures, robot_connected, preflight, last_stage` |
 | `POST /unite/gate/push {"path", "stage"}` | `robot_gate push` (ticket + copy to `~/porobot/unite_brains/<sha16>/`); needs the robot |
 | `POST /unite/stage/start {"path", "stage", "target": sim\|real, "command", "duration"?, "confirm_text"}` | sim: job `stage_sim` (`unite_runner --target sim`, the stage's scene). real: `confirm_text` must equal the stage name, then robot connected, gate verdict, pre-flight -> job `stage_real` (`ssh ... ./run.sh robotcontrol.unite_runner <sha16 dir> --stage <s> --target real --yes`); STOP (`/estop`) stops it. A posture brain in the wrong stage is refused first |
-| `POST /unite/stage/fetch_log` | copy the newest `logs/unite_runs/*.npz` back from the Jetson (needs the robot) |
+| `POST /unite/stage/fetch_log {"path", "stage"?}` | copy this brain's newest powered run of that stage (`logs/unite_runs/<sha16>_<stage>_real_*.npz`; `stage` defaults to the last one started) back from the Jetson. Watch-only and dry runs are named `_real-observe_` / `_real-dryrun_` and are never fetched as stage evidence (needs the robot) |
+| `GET /robot/kit[?refresh=1]` | the robot's code version: `{"connected", "laptop", "robot", "current", "error", "updating", "last_update"}` (`code_sha256` of the laptop's `robotcontrol` against the Jetson's `KIT_MANIFEST.json`; read over ssh once connected, cached) |
+| `POST /robot/kit/update {}` | job `kit_update`: `python -m robotcontrol.tools.robot_kit --push` builds the kit, copies it, runs `setup_robot.sh` and re-reads the version (what `scripts\push_to_robot.ps1` does). Sends nothing to the motors; needs the robot and no other job |
 | `GET /unite/runs` | stage logs in `logs/unite_runs/` (`real` = from the robot) |
 | `POST /bringup/report {"path", "stage", "real_log", "outcome": pass\|fail\|null, "note"}` | `tools/bringup_report.py`: rehearse the same stage on the twin, `robot_gate diff`, record the outcome (a trip in the log is a fail), write `logs/bringup/<sha16>_<stage>_<time>.json` + `.md` with the measured.json command; `GET /bringup/reports` lists them |
 | `GET /supine` | the lying-flat tests (`tools/supine_tests.py`): `tests` (joint, amplitude, why, duration), `limits`, `confirm` ("supine"), `logs`, `fit` |

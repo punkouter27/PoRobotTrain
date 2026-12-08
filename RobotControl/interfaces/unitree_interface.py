@@ -187,7 +187,7 @@ class UnitreeSDK2Interface(RobotHardwareInterface):
             msc = MotionSwitcherClient()
             msc.SetTimeout(5.0)
             msc.Init()
-            while True:
+            for _ in range(10):  # the same bound as behaviours.backends.RealBackend
                 status, result = msc.CheckMode()
                 if status != 0:
                     raise RuntimeError(f"MotionSwitcherClient.CheckMode failed: {status}")
@@ -198,6 +198,8 @@ class UnitreeSDK2Interface(RobotHardwareInterface):
                 if status != 0:
                     raise RuntimeError(f"MotionSwitcherClient.ReleaseMode failed: {status}")
                 time.sleep(1.0)
+            else:
+                raise RuntimeError("could not release the active motion mode after 10 tries")
 
         self._publisher = ChannelPublisher(self.joint_map.lowcmd_topic, LowCmd_)
         self._publisher.Init()

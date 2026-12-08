@@ -18,21 +18,24 @@ other motor stays off (real robot) or is held still (twins), and the runner abor
 
 1. **Install** a brain trained and certified in PoPunkouterSoftware under `RobotControl/models/head_skills/<skill>/`
    (check it first with `scripts/accept_brain.ps1`). Nothing is trained in this app.
-2. **Play on the twin**: in the web app, once the skill is validated (★ chips on Control, *Play on twin* on
-   `/skills`). It runs through the same runner as the scripted behaviours.
+2. **Play on the twin**: in the web app, once the skill is validated (its chip on the Run page, or *Play* in the
+   Library at `/skills`). It runs through the same runner as the scripted behaviours.
 3. **Run on the robot**: the usual four steps (twin preview with these exact settings → read-only check → pre-flight
    checklist → confirm). The read-only check first copies the validated `policy.onnx` + `deploy.yaml` to
    `~/porobot/head_skills/<skill>/` on the Jetson (`behaviours/skill_push.py`). The robot kit also ships every
    validated skill.
 
-**Twin | Robot** (`/mission`, the Control task *Twin | Robot*, or *Run on robot* on the Skills page) shows both
-side by side. The virtual robot is on the left. On the right, the real R1 is drawn only from its **measured** joint
-angles: all 26, streamed read-only during *Read-only check*, *Live view* and the powered run. The page shows what the
-physical robot actually did, and the gates between the two sides are the same ones the service enforces. When the
-robot is not connected, the right side shows the practice twin.
+The **Run** page (`/`, "A head skill"; *Use* in the Library opens it on a skill) shows the three steps side by
+side. 1 Ready: Connect, the robot's code version, the pre-flight list, diagnostics and the red STOP. 2 (blue): choose
+a skill and a size and play it on the virtual robot. 3 (orange): *Check (no motor power)*, then *Play on the R1*;
+once the R1 is connected it is drawn there only from its **measured** joint angles: all 26, streamed read-only during
+the check, *Live view* and the powered run. The page shows what the physical robot actually did, and the gates
+between steps 2 and 3 are the same ones the service enforces. When the robot is not connected, step 3 says so and its
+buttons stay off.
 
 The robot must run the current `robotcontrol` package. After updating the PC, push it once with
-`scripts\push_to_robot.ps1`, which builds the kit, copies it and installs it, sending nothing to the motors.
+`scripts\push_to_robot.ps1` (or **Update robot code** in the app once the R1 is connected), which builds the kit,
+copies it and installs it, sending nothing to the motors.
 
 ## The web app: the Library
 

@@ -50,9 +50,51 @@ def extract_lowstate_telemetry(msg, jm: JointMap) -> dict:
     }
 
 
+class LoopClock:
+    """Behaviour time for one loop: ``t = clock.tick()`` after each step.
+
+    On the twin, time is counted in ticks (``k / rate_hz``), paced to the wall clock when ``backend.realtime``. On the
+    real robot (``backend.wall_clock``) the motors move in real time whatever this loop does, so when a tick is late
+    the clock skips ahead to the wall clock instead of stretching the move: a 20 s move takes 20 s even when the
+    robot's computer cannot hold ``rate_hz`` (measured 2026-12-07: about a quarter of the asked 500 Hz)."""
+
+    def __init__(self, backend):
+        self.backend = backend
+        self.dt = 1.0 / backend.rate_hz
+        self.follow = bool(getattr(backend, "wall_clock", False))
+        self.k = 0  # grid position: t = k * dt
+        self.ticks = 0  # steps actually run
+        self.late = 0  # ticks that were skipped because the loop was behind
+        self.t0 = time.monotonic()
+
+    def tick(self, now=None) -> float:
+        """Advance one step and return the new behaviour time. ``now`` (seconds since the start) is for tests."""
+        self.ticks += 1
+        self.k += 1
+        t = self.k * self.dt
+        self.backend.advance(t)
+        if self.backend.realtime:
+            elapsed = (time.monotonic() - self.t0) if now is None else now
+            if elapsed < t:
+                if now is None:
+                    time.sleep(t - elapsed)
+            elif self.follow and elapsed - t >= self.dt:
+                behind = int((elapsed - t) / self.dt)
+                self.late += behind
+                self.k += behind
+                t = self.k * self.dt
+        return t
+
+    def summary(self) -> str:
+        wall = max(time.monotonic() - self.t0, 1e-6)
+        s = f"loop: {self.ticks} ticks in {wall:.1f} s ({self.ticks / wall:.0f} Hz, asked {self.backend.rate_hz:.0f} Hz)"
+        return s + (f", {self.late} late ticks skipped to stay on the clock" if self.late else "")
+
+
 class _Base:
     rate_hz = 50.0
     realtime = False
+    wall_clock = False  # True: behaviour time follows the wall clock (the real robot), see LoopClock
     # joints this transport cannot hold still, so the other-joint check skips them (with a printed note)
     unchecked: Sequence[str] = ()
 
@@ -245,6 +287,7 @@ class RealBackend(_Base):
 
     rate_hz = 500.0
     realtime = True
+    wall_clock = True
 
     def __init__(self, jm: JointMap, powered: Sequence[str], iface: Optional[str], publish: bool):
         super().__init__(jm, powered)

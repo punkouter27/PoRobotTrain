@@ -1,0 +1,198 @@
+@implements IDisposable
+@inject UiState Ui
+@inject RobotApiClient Api
+@using System.Globalization
+
+@* The real R1's joints now against where the next run starts them (owner 2026-12-08). Read-only: it never moves a motor.
+   A chip beside the page title (the Run page fits one screen) opens a drawer; the drawer stays under the red STOP.
+   The angles come from the service's real-robot reading (/status telemetry "real"): live at 5 Hz while a live view or a
+   run is on, otherwise the automatic read every 20 s. Start markers: StartPose (a brain's 3 s move target, or the head
+   skills' straight-ahead start check). *@
+<RadzenButton class="@($"po-plain po-chip sp-chip {SummaryClass}")" Click="ToggleAsync" aria-expanded="@(_open ? "true" : "false")"
+              aria-controls="@(_open ? "start-pose-drawer" : null)" title="The real R1's joints against where this run starts them">
+    Joints vs start · @(HasReading ? StartPose.Summary(Joints) : "no reading")
+</RadzenButton>
+
+@if (_open)
+{
+<aside id="start-pose-drawer" class="sp-drawer" aria-label="R1 joints now and where the run starts">
+    <div class="sp-head">
+        <div>
+            <h2 class="tel-title">R1 JOINTS · NOW vs START</h2>
+            <span class="po-muted">@Blurb</span>
+        </div>
+        <div class="size-row">
+            <span class="po-pill @ReadingClass">@ReadingText</span>
+            @if (HasReading)
+            {
+                <span class="po-pill @SummaryClass">@StartPose.Summary(Joints)</span>
+            }
+            <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px"
+                          Disabled="@(!CanLive)" title="@LiveWhy" Click="LiveAsync">
+                @(IsJob("monitor") ? "Live view on…" : "Live view (30 s)")
+            </RadzenButton>
+            <RadzenButton class="po-plain po-chip" Click="ToggleAsync" aria-label="Close the joint view">Close</RadzenButton>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="status-msg bad">@_error</div>
+    }
+
+    <div class="sp-legend po-muted">
+        <span><i class="sp-key sp-key--start"></i>start</span>
+        <span><i class="sp-key sp-key--band"></i>within @(StartPose.NearDeg.ToString("0", CultureInfo.InvariantCulture))°</span>
+        <span><i class="sp-key sp-dot--near"></i>now, near</span>
+        @if (Mode == "brain")
+        {
+            <span><i class="sp-key sp-dot--off"></i>@($"{StartPose.NearDeg:0}–{StartPose.FarDeg:0}° off")</span>
+        }
+        <span><i class="sp-key sp-dot--far"></i>@(Mode == "brain" ? $"over {StartPose.FarDeg:0}°" : "too far: will not start")</span>
+        <span>bar = the joint's full range</span>
+    </div>
+
+    <div class="sp-grid">
+        @foreach (var grp in RobotJointCatalog.GroupOrder)
+        {
+            var rows = Joints.Where(r => r.Joint.Group == grp.Group).ToList();
+            if (Mode == "head" && rows.All(r => r.Gap == PoseGap.NotUsed))
+            {
+                continue; // a head skill: only the head card
+            }
+            <div class="group-card" style="border-left-color:@grp.ColorHex">
+                <div class="group-hdr">
+                    <span style="color:@grp.ColorHex">@grp.Title</span>
+                    <span>NOW / START / GAP</span>
+                </div>
+                @foreach (var r in rows)
+                {
+                    var j = r.Joint;
+                    var span = Math.Max(1.0, j.MaxDeg - j.MinDeg);
+                    double Pos(double deg) => Math.Clamp((deg - j.MinDeg) / span, 0.0, 1.0) * 100.0;
+                    <div class="sp-row @($"sp-row--{r.Gap.ToString().ToLowerInvariant()}")" data-joint="@j.Name">
+                        <span class="jname" title="@j.Name">@j.DisplayLabel</span>
+                        <div class="sp-bar" title="@RowTitle(r)">
+                            @if (r.StartDeg is double s)
+                            {
+                                var lo = Pos(s - r.TolDeg);
+                                var hi = Pos(s + r.TolDeg);
+                                <div class="sp-band" style="left:@F(lo)%;width:@F(Math.Max(0.8, hi - lo))%"></div>
+                                <div class="sp-start" style="left:@F(Pos(s))%"></div>
+                            }
+                            @if (r.NowDeg is double n)
+                            {
+                                <div class="sp-dot @DotClass(r.Gap)" style="left:@F(Pos(n))%"></div>
+                            }
+                        </div>
+                        <span class="sp-num">@Deg(r.NowDeg)</span>
+                        <span class="sp-num po-muted">@(r.StartDeg is double sd ? Deg(sd) : "—")</span>
+                        <span class="sp-num @GapClass(r.Gap)">@(r.GapDeg is double g ? Deg(g) : r.Gap == PoseGap.NotUsed ? "off" : "--")</span>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</aside>
+}
+
+@code {
+    /// <summary>"brain": every joint against the brain's start pose; "head": head yaw and pitch against straight ahead.</summary>
+    [Parameter] public string Mode { get; set; } = "brain";
+
+    private string? _error;
+    private bool _open;
+    private IDisposable? _pollLease; // only while the drawer is open: a fast poll would keep every page from going idle
+
+    private RobotStatusDto? Status => Ui.Status;
+    private TelemetryReadoutDto? Real => Status?.Telemetry.GetValueOrDefault("real");
+    private bool HasReading => Real?.QDeg is { Length: >= 26 };
+    private bool Live => HasReading && Real!.AgeS < 2.0;
+
+    private IReadOnlyList<JointStart> Joints =>
+        StartPose.Compare(Mode, HasReading ? Real!.QDeg : null, Status?.JointDefaultsDeg);
+
+    private string Blurb => Mode == "head"
+        ? "A head skill powers only the head and starts only with yaw and pitch within 10° of straight ahead. Turn the head by hand (motors off) until both dots are green."
+        : "A brain powers all 26 joints and first moves each one to its start marker over 3 s. The further a dot is from its marker, the bigger that swing: move far joints near their marker by hand first.";
+
+    private bool IsJob(string j) => string.Equals(Status?.Job, j, StringComparison.OrdinalIgnoreCase);
+    private bool CanLive => Ui.Online && (Status?.RealConnected ?? false) && string.IsNullOrEmpty(Status?.Job);
+
+    private string LiveWhy => !(Status?.RealConnected ?? false) ? "Connect the R1 first (step 1)."
+        : !string.IsNullOrEmpty(Status?.Job) ? $"{Status!.Job} is running."
+        : "Follows the robot's measured joints for 30 s. No motor power.";
+
+    private string ReadingText => !(Status?.RealConnected ?? false) && !HasReading ? "R1 NOT CONNECTED"
+        : !HasReading ? "NO READING YET"
+        : Live ? "LIVE"
+        : $"READ {UiFormat.Age(Real!.AgeS).ToUpperInvariant()}";
+
+    private string ReadingClass => Live ? "po-pill--ok" : HasReading ? "po-pill--orange" : string.Empty;
+
+    private string SummaryClass => !HasReading ? string.Empty
+        : Joints.Any(j => j.Gap == PoseGap.Far) ? "po-pill--bad"
+        : Joints.Any(j => j.Gap == PoseGap.Off) ? "po-pill--orange"
+        : "po-pill--ok";
+
+    protected override void OnInitialized() => Ui.Changed += OnChanged;
+
+    private async Task ToggleAsync()
+    {
+        _open = !_open;
+        _pollLease?.Dispose();
+        _pollLease = _open ? Ui.RequestFastPoll(TimeSpan.FromMilliseconds(300)) : null; // live readings arrive at 5 Hz
+        if (_open)
+        {
+            await Ui.RefreshNowAsync();
+        }
+    }
+
+    private async Task LiveAsync()
+    {
+        _error = null;
+        try
+        {
+            var r = await Api.MonitorAsync(practice: false);
+            if (!r.Ok)
+            {
+                _error = r.Error ?? "the live view did not start";
+            }
+        }
+        catch (HttpRequestException e)
+        {
+            _error = $"the live view did not start: {e.Message}";
+        }
+        await Ui.RefreshNowAsync();
+    }
+
+    private static string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string Deg(double? v) => v is double d ? d.ToString("+0.0;-0.0;+0.0", CultureInfo.InvariantCulture) + "°" : "--";
+
+    private static string DotClass(PoseGap g) => g switch
+    {
+        PoseGap.Near => "sp-dot--near",
+        PoseGap.Off => "sp-dot--off",
+        PoseGap.Far => "sp-dot--far",
+        _ => "sp-dot--unused",
+    };
+
+    private static string GapClass(PoseGap g) => g switch
+    {
+        PoseGap.Off => "sp-txt--off",
+        PoseGap.Far => "sp-txt--far",
+        _ => string.Empty,
+    };
+
+    private static string RowTitle(JointStart r) =>
+        $"{r.Joint.Name}: now {Deg(r.NowDeg)}, start {(r.StartDeg is double s ? Deg(s) : "not used by this run")}, range {r.Joint.MinDeg:0}° to {r.Joint.MaxDeg:0}°";
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Ui.Changed -= OnChanged;
+        _pollLease?.Dispose();
+    }
+}

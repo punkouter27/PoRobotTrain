@@ -28,14 +28,14 @@ public sealed class BrowserFixture : IAsyncLifetime
     /// <summary>Where screenshots go (SHOT_DIR), or null to skip them.</summary>
     public static string? ShotDir => Environment.GetEnvironmentVariable("SHOT_DIR") is { Length: > 0 } d ? Directory.CreateDirectory(d).FullName : null;
 
-    /// <summary>A page with the first-run tour marked done (and Advanced on when asked), so it never covers the page.
+    /// <summary>A page with Advanced on when asked.
     /// Page errors, console.error lines, failed requests (network failure or HTTP 4xx/5xx) and any browser dialog
     /// (alert/confirm) are collected; tests assert there are none.</summary>
     public async Task<(IBrowserContext Context, IPage Page, List<string> Errors)> OpenAsync(int width, int height, bool advanced = false)
     {
         var ctx = await Browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = height } });
         var adv = advanced ? "1" : "0";
-        await ctx.AddInitScriptAsync("try { localStorage.setItem('po.tour', 'done'); localStorage.setItem('po.advanced', '" + adv + "'); } catch (e) {}");
+        await ctx.AddInitScriptAsync("try { localStorage.setItem('po.advanced', '" + adv + "'); } catch (e) {}");
         var page = await ctx.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, e) => errors.Add(e);

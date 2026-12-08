@@ -19,11 +19,8 @@
         {
         <div class="twin-toolbar">
             <RadzenButton class="@($"po-plain po-chip {(_ghost ? " active" : string.Empty)}")" title="Show the virtual sim pose as a blue ghost over the physical / practice pose" Click="ToggleGhostAsync">Sim ghost</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_reach ? " active" : string.Empty)}")" title="Reach &amp; manipulability cloud for the selected behaviour" Click="ToggleReachAsync">Reach</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_sound ? " active" : string.Empty)}")" title="Spatial audio cues + AudioWorklet servo synth + bus ducking" Click="ToggleSoundAsync">Sound</RadzenButton>
             <RadzenButton class="@($"po-plain po-chip {(_overlay != "status" ? " active" : string.Empty)}")" title="Cycle TSL heatmap overlay: Status, Thermal, Torque, Error" Click="CycleOverlayAsync">Map: @_overlay</RadzenButton>
             <RadzenButton class="@($"po-plain po-chip {(_cable ? " active" : string.Empty)}")" title="Show visual-only Rapier umbilical cable &amp; snag clearance" Click="ToggleCableAsync">Cable</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_labFx ? " active" : string.Empty)}")" title="WebGPU Lab FX: convective thermal plumes &amp; cloth banner" Click="ToggleLabFxAsync">Lab FX</RadzenButton>
             <RadzenButton class="@($"po-plain po-chip {(_bloom ? " active" : string.Empty)}")" title="WebGPU selective bloom on faults &amp; alerts" Click="ToggleBloomAsync">Bloom</RadzenButton>
         </div>
         }
@@ -77,8 +74,6 @@
     [Parameter] public string? Job { get; set; }
     [Parameter] public IReadOnlyDictionary<string, JobResultDto>? Results { get; set; }
     [Parameter] public string? PrimaryJoint { get; set; }
-    [Parameter] public string Behaviour { get; set; } = "neck_turn";
-    [Parameter] public double Amplitude { get; set; } = 10.0;
     [Parameter] public string FallbackUrl { get; set; } = "/api/robot/view.png";
     [Parameter] public EventCallback<TwinFeedback> OnFeedback { get; set; }
     /// <summary>Just the robot: no toolbar, legend, renderer badge or end-effector coordinates (Advanced shows them).</summary>
@@ -92,11 +87,8 @@
     private bool _ready;
     private string? _error;
     private bool _ghost = true;
-    private bool _reach;
-    private bool _sound;
     private string _overlay = "status";
     private bool _cable;
-    private bool _labFx;
     private bool _bloom;
     private static readonly string[] OverlayModes = ["status", "thermal", "torque", "error"];
     private string? _lastCamera;
@@ -178,8 +170,7 @@
                 Job,
                 Results?.ToDictionary(kv => kv.Key, kv => new TwinJobResult(kv.Value.Ok)),
                 PrimaryJoint,
-                RealConnected,
-                new TwinReach(_reach, Behaviour, Amplitude));
+                RealConnected);
             var json = JsonSerializer.Serialize(state, TwinInteropJsonContext.Default.TwinState);
             if (json == _lastStateJson)
             {
@@ -218,20 +209,6 @@
         }
     }
 
-    private async Task ToggleReachAsync()
-    {
-        _reach = !_reach;
-        await PushAsync();
-    }
-
-    private async Task ToggleSoundAsync()
-    {
-        if (_twin is not null)
-        {
-            _sound = await _twin.InvokeAsync<bool>("setSound", !_sound);
-        }
-    }
-
     private async Task CycleOverlayAsync()
     {
         var idx = (Array.IndexOf(OverlayModes, _overlay) + 1) % OverlayModes.Length;
@@ -248,15 +225,6 @@
         if (_twin is not null)
         {
             await _twin.InvokeVoidAsync("setCableVisible", _cable);
-        }
-    }
-
-    private async Task ToggleLabFxAsync()
-    {
-        _labFx = !_labFx;
-        if (_twin is not null)
-        {
-            await _twin.InvokeVoidAsync("setLabFx", _labFx);
         }
     }
 

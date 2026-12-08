@@ -22,7 +22,7 @@ def svc(monkeypatch):
 
     monkeypatch.setattr(s, "_start", fake_start)
     # the pre-flight checklist gate has its own tests (test_console.py); these tests cover the older gates
-    monkeypatch.setattr(s.console, "preflight_why_not", lambda: None)
+    monkeypatch.setattr(s.console, "preflight_why_not", lambda scope="skill": None)
     s.started = started
     return s
 
@@ -360,3 +360,35 @@ def test_service_http_endpoints(checks):
         check_snapshot_reads_one_real_sample_over_http,
         check_robot_view_png_endpoint,
     )
+
+
+def test_the_real_reading_is_kept_fresh_only_while_connected_and_watched(monkeypatch):
+    """Item: the operator should not have to press Read pose again before every real action."""
+    s = S.Service()
+    calls = []
+
+    def fake_stream(hz, procs, include_telemetry=False, duration=0.0):
+        calls.append(duration)
+        if answer["robot"]:
+            yield {"q": [0.0] * s.jm.num_joints, "max_temp_c": 30, "bus_v": 36.5}
+
+    answer = {"robot": True}
+    monkeypatch.setattr(S, "robot_stream", fake_stream)
+    now = 1_000_000.0
+    assert s.keep_fresh_once(now) is None and not calls  # never connected: no robot contact at all
+    s.real_connected = True
+    assert s.keep_fresh_once(now) is None and not calls  # connected but no page is open
+    s.last_status_at = now
+    assert s.keep_fresh_once(now) is True and calls == [2.0]  # one short read-only reading
+    assert s.telemetry["real"]["source"] == "auto" and s.telemetry["real"]["max_temp_c"] == 30
+    assert s.keep_fresh_once(now + 5) is None  # just read: not due
+    s.job = "preview"
+    s.telemetry["real"]["at"] = 0.0
+    assert s.keep_fresh_once(now + 30) is None  # a job is running: leave the robot to it
+    s.job = None
+    answer["robot"] = False  # the robot was switched off
+    s.last_status_at = now + 60
+    assert s.keep_fresh_once(now + 60) is False and s.real_connected  # one miss is not a verdict
+    s.last_status_at = now + 90
+    assert s.keep_fresh_once(now + 90) is False and not s.real_connected  # two in a row: not connected
+    assert s.keep_fresh_once(now + 120) is None  # and it stops asking

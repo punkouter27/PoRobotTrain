@@ -170,3 +170,24 @@ def test_stand_behaviour_specs(checks):
 def test_stand_behaviours_in_sim(checks):
     """Stand behaviours and the smooth joint ramp complete in simulation."""
     checks(check_sim_stand_behaviours_complete_cleanly, check_move_joint_smooth_ramp_and_sim_execution)
+
+
+def test_the_real_robot_loop_follows_the_clock_instead_of_stretching_the_move():
+    """A loop that cannot hold its rate on the robot skips late ticks; on the twin it never skips (tick time)."""
+    from robotcontrol.behaviours.backends import LoopClock
+
+    class Fake:
+        rate_hz, realtime, wall_clock = 500.0, True, True
+
+        def advance(self, t):
+            pass
+
+    clock = LoopClock(Fake())
+    # every step takes 8 ms of wall time although a tick is 2 ms: behaviour time must still be the wall time
+    t = [clock.tick(now=0.008 * (i + 1)) for i in range(250)][-1]
+    assert abs(t - 2.0) < 0.01 and clock.ticks == 250 and clock.late > 0
+    on_time = LoopClock(Fake())
+    assert [round(on_time.tick(now=0.0), 3) for _ in range(3)] == [0.002, 0.004, 0.006] and on_time.late == 0
+    Fake.wall_clock = False  # the twin: a slow PC must not make the physics skip
+    twin = LoopClock(Fake())
+    assert abs([twin.tick(now=0.008 * (i + 1)) for i in range(250)][-1] - 0.5) < 1e-9 and twin.late == 0

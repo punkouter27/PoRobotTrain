@@ -11,7 +11,8 @@ brain (`r1_walk_v3`, 9/10, push 1.5 falls/min) already passes 9/10 stand corners
 fine-tunes from it, with the full envelope from the first iteration (`--curriculum full`) and pushes in 90% of episodes
 (`--push-on-prob 0.9`); `r1_walk` gets the same push fine-tune. The twin is now 29.000 kg, Unitree's published figure,
 the same as UNITE (`scripts/build_mjcf.py` `MASS_TARGET_KG`; the robot has still not been weighed). From step 2 on
-everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still reads `last_calibrated_at: null`.
+everything needs the robot. `RobotControl/configs/sim_calibration.yaml` was first fitted on 2026-12-03 (parity 1.20 deg RMS,
+2.40 deg max) from a head_yaw-only run; no arm, waist or leg motion has been measured yet.
 
 ## 1. A portable brain (simulation only)
 
@@ -20,7 +21,7 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
   its run with the site. Review it on Steps 4-5.
 - [ ] **Complete brains only** (owner decision 2026-12-03): mark it Complete on PoPunkouterSoftware Step 5, then Step 6
   "Export to repo" puts it in this repo's `unite/brains/<name>/` (UNITE R52) (`brains.py fetch`: hash and sidecar re-checked). The
-  Brains page (`/brains`) lists only `unite/brains` (Step 6 exports and brain store fetches)
+  Library > Whole-body brains (`/skills?type=brains`) lists only `unite/brains` (Step 6 exports and brain store fetches)
   and the store index `../PoPunkouterSoftware/docs/unite/brains.json`. It never reads PoPunkouterSoftware's training
   folders and has no way to add another folder. A brain there whose sidecar has neither `portable: true` nor
   `posture_portable: true` shows as not playable, "not Complete in PoPunkouterSoftware", and the service refuses to
@@ -49,9 +50,12 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
 - [ ] Record the safest motion first (`neck_turn` on the stand) - guide stage 6a.
 - [ ] `python -m robotcontrol.tools.calibrate_sim ...` on the logs until `sim_calibration.yaml` has
   `last_calibrated_at` set and `parity_rms_deg` <= 2, `parity_max_deg` <= 5.
-- [ ] `python -m RobotControl.tools.robot_gate diff <brain_dir> --sim <sim.npz> --real <real.npz>` records
-  `sim_real_diff` for this exact brain: < 5 deg per joint at every 20 ms tick over >= 500 ticks. This is the only
-  sim-to-real evidence that counts.
+- [ ] `sim_real_diff` for this exact brain: < 5 deg per joint at every 20 ms tick over >= 500 ticks. This is the only
+  sim-to-real evidence that counts. It is **measured by the brain's first stage** (step 5): only a real run of this
+  brain gives the log to compare, so the first stage may start with the load check and the calibrated twin alone, and
+  it is recorded as passed only when the diff of that run's own log is inside the limit (`bringup_report`, or
+  `robot_gate diff <brain_dir> --sim <sim.npz> --real <real.npz>` then `robot_gate stage ... --pass --log <real.npz>`).
+  Every later stage needs the diff before it starts.
 
 ## 4. A robot-tier brain
 
@@ -67,7 +71,9 @@ everything needs the robot: `RobotControl/configs/sim_calibration.yaml` still re
 `python -m RobotControl.tools.robot_gate status <brain_dir>` shows every check above and the next stage. Before a
 stage, `robot_gate allow <brain_dir> <stage>` must exit 0; after it, record the outcome with
 `robot_gate stage <brain_dir> <stage> --pass|--fail --log <telemetry> --note "..."`. Stages pass only in order, and a
-failure clears that stage and every later one. Records are keyed by the ONNX sha256 (`logs/robot_gate/`), so a
+failure clears that stage and every later one. The first stage (`gantry`; a posture brain's one stage) is allowed
+without a `sim_real_diff` and refuses `--pass` until that run's diff is inside the limit (changed 2026-12-07: before,
+no stage could start without a diff, and no diff could exist without a stage). Records are keyed by the ONNX sha256 (`logs/robot_gate/`), so a
 retrained brain starts again from `gantry`. The gate moves no motor; the runner does:
 
 ```powershell
@@ -90,7 +96,8 @@ policy sha256 and one stage and expires after 2 h. `push` then copies the onnx, 
 `~/porobot/unite_brains/<sha16>/`. On the Jetson, where there are no UNITE tools, the runner decides from the ticket:
 the wrong file, the wrong stage or an expired ticket means exit 5 and no motor moves. `push` first compares the
 robot's `KIT_MANIFEST.json` `code_sha256` with the laptop's code. If they differ, it refuses and tells you to run
-`scripts\push_to_robot.ps1`, so the robot never runs a brain on older runner or safety code. After a stage on the
+`scripts\push_to_robot.ps1` (in the app: Update robot code, in step 1 of the Run page and on System), so the robot
+never runs a brain on older runner or safety code. After a stage on the
 robot, record the outcome on the laptop with `robot_gate stage`, as the runner prints. Issue a new ticket
 (`push` again) for each stage.
 
@@ -113,11 +120,11 @@ hand). A brain that fails a stage goes back to step 3 or 4, not forward.
 A posture brain (sidecar `"posture": "gantry" | "supine"`, R49-R50) is trained for one posture, not for standing.
 It is never `portable`; its evidence is `posture_portable`. It gets its own short gate:
 
-| Brain posture | Checks before its stage | Its one stage | Where the robot is |
-| --- | --- | --- | --- |
-| standing | portable, calibration, sim_real_diff, robot_ready | gantry, low_gain, supported_floor, free | stand, then floor |
-| gantry | posture_portable, calibration, sim_real_diff | `gantry` | hanging on the stand, feet clear |
-| supine | posture_portable, calibration, sim_real_diff | `supine` | flat on its back on the floor |
+| Brain posture | Checks to start its first stage | To pass it | Stages | Where the robot is |
+| --- | --- | --- | --- | --- |
+| standing | portable, calibration | sim_real_diff of that run | gantry, low_gain, supported_floor, free (later stages: sim_real_diff first; floor stages: robot_ready) | stand, then floor |
+| gantry | posture_portable, calibration | sim_real_diff of that run | `gantry` | hanging on the stand, feet clear |
+| supine | posture_portable, calibration | sim_real_diff of that run | `supine` | flat on its back on the floor |
 
 - `robot_gate status` shows the posture and its stage list; `allow`, `push` and `stage` refuse a stage outside it, and
   `unite_runner` refuses (exit 5) before anything else when the posture and the stage do not match (a gantry brain
@@ -135,7 +142,7 @@ It is never `portable`; its evidence is `posture_portable`. It gets its own shor
 
 ### Lying-flat tests (leg calibration with nothing able to fall)
 
-`RobotControl/tools/supine_tests.py` (UI: Skills > Lying-flat tests, `/lying`). So far the twin was fitted on the
+`RobotControl/tools/supine_tests.py` (UI: Run > Lying flat > Leg sweeps, `/?posture=lying&do=sweeps`). So far the twin was fitted on the
 head only; these give the legs' armature, damping, friction and zero offset. One leg joint at a time, a slow small
 sine around the angle it lies at; every other joint holds its start at low gain.
 
@@ -160,8 +167,8 @@ Steps:
 1. On the twin first (no robot): `python -m robotcontrol.tools.supine_tests run --target sim` (all 12 pass in a few
    seconds).
 2. Lay the R1 flat on its back on a mat, legs straight, area clear, remote in hand (L2 + B is the hardware stop).
-3. Pre-flight complete, then on the Jetson: `./run.sh robotcontrol.tools.supine_tests run --target real` (or Run on
-   R1 on `/lying`); copy `logs/supine/*.npz` + `.json` back to the laptop.
+3. Pre-flight complete, then on the Jetson: `./run.sh robotcontrol.tools.supine_tests run --target real` (or Start
+   on R1 under Leg sweeps); copy `logs/supine/*.npz` + `.json` back to the laptop.
 4. Fit: `python -m robotcontrol.tools.calibrate_sim fit-supine logs/supine/<log>.npz --write` (writes the joint's
    entry and a `supine_fits` record into `sim_calibration.yaml`).
 5. Check: `python -m robotcontrol.tools.supine_tests diff logs/supine/<log>.npz [--brain <supine brain dir>]` replays
@@ -169,10 +176,12 @@ Steps:
 
 ### Bring-up from the app
 
-Skills > Bring-up stages (`/bringup`) runs the same steps: the gate status of one brain, Rehearse on twin
-(`unite_runner --target sim`), Push with ticket (`robot_gate push`), Start on R1 (typed stage name, complete
-pre-flight, gate verdict; the Jetson checks the ticket again), STOP, live telemetry, Fetch log, then Pass / Fail /
-Diff only: `python -m robotcontrol.tools.bringup_report <brain_dir> <stage> --real <log> --pass|--fail` rehearses the
+The Run page with "A brain" chosen (`/?do=brain`) runs the same steps in three columns. 1 Ready: Connect, the robot's code version (Update robot
+code when it is behind), the pre-flight list and STOP. 2 Run: pick a brain (the switch "The R1 is: On the stand /
+Lying flat" filters them), see its gate checks, Rehearse on virtual robot (`unite_runner --target sim`), Send to R1
+(`robot_gate push`, with a ticket), Start on R1 (typed stage name, complete pre-flight, gate verdict; the Jetson
+checks the ticket again). 3 Compare & record: Fetch this run's log (this brain's newest powered run of that stage),
+then Pass / Fail / Compare only: `python -m robotcontrol.tools.bringup_report <brain_dir> <stage> --real <log> --pass|--fail` rehearses the
 same stage, command and duration on the twin, records the `sim_real_diff` and the outcome (a safety trip in the log is
 always a fail) and writes `logs/bringup/<sha16>_<stage>_<time>.json` + `.md` with the R51 command that turns the
 calibration into PoPunkouterSoftware's `creatures/unitree_r1_a5/measured.json`:

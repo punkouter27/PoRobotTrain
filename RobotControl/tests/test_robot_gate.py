@@ -65,20 +65,43 @@ def _logs(tmp_path, offset_deg, ticks=600):
     return tmp_path / "sim.npz", tmp_path / "real.npz"
 
 
-def check_nothing_runs_before_calibration_and_sim_real_diff(brain, tmp_path):
+def check_nothing_runs_before_calibration(brain, tmp_path):
     G.CALIBRATION.write_text(UNCALIBRATED, encoding="utf-8")
     st = G.status(brain)
     assert not st["checks"]["calibration"]["ok"] and not st["checks"]["sim_real_diff"]["ok"]
     assert not any(v["allowed"] for v in st["stages"].values())
     with pytest.raises(SystemExit, match="not allowed"):
         G.record_stage(brain, "gantry", passed=True)
-    G.CALIBRATION.write_text(CALIBRATED, encoding="utf-8")
+    G.CALIBRATION.write_text(CALIBRATED, encoding="utf-8")  # the checks of one test share this brain folder
+
+
+def check_the_first_stage_starts_without_a_diff_and_passes_only_with_one(brain, tmp_path):
+    st = G.status(brain)  # calibrated twin, portable brain, no sim_real_diff yet
+    assert not st["checks"]["sim_real_diff"]["ok"]
+    assert st["stages"]["gantry"]["allowed"]  # the stand run is where the diff is measured
+    assert not any(st["stages"][s]["allowed"] for s in ("low_gain", "supported_floor", "free"))
+    with pytest.raises(SystemExit, match="cannot be recorded as passed"):
+        G.record_stage(brain, "gantry", passed=True)
     sim, real = _logs(tmp_path, offset_deg=7.0)  # a 7 deg twin gap is over the 5 deg limit
     G.record_diff(brain, sim, real)
-    assert not G.status(brain)["stages"]["gantry"]["allowed"]
+    st = G.status(brain)
+    assert st["stages"]["gantry"]["allowed"] and not st["stages"]["low_gain"]["allowed"]  # measure again, no further
+    with pytest.raises(SystemExit, match="cannot be recorded as passed"):
+        G.record_stage(brain, "gantry", passed=True, log=real)
+    assert not G.status(brain)["stages"]["gantry"]["passed"]
     sim, real = _logs(tmp_path, offset_deg=2.0)
     assert G.record_diff(brain, sim, real)["ticks"] >= 500
-    assert G.status(brain)["stages"]["gantry"]["allowed"]
+    with pytest.raises(SystemExit, match="not from this run's log"):  # a diff of another run does not vouch for this
+        G.record_stage(brain, "gantry", passed=True, log=tmp_path / "another_run.npz")
+    st = G.record_stage(brain, "gantry", passed=True, log=real)
+    assert st["stages"]["gantry"]["passed"] and st["stages"]["low_gain"]["allowed"]
+
+
+def check_a_failed_first_stage_is_recorded_without_a_diff(brain):
+    (brain / "policy.onnx").write_bytes(b"another brain: a new file, so a gate record with no diff")
+    st = G.record_stage(brain, "gantry", passed=False, note="safety trip")
+    assert not st["stages"]["gantry"]["passed"] and st["next_stage"] == "gantry"
+    assert G.load_record(brain / "policy.onnx")["failures"][-1]["note"] == "safety trip"
 
 
 def check_stages_pass_only_in_order_and_write_the_robot_card(brain, tmp_path):
@@ -121,8 +144,12 @@ def check_the_runner_refuses_a_blocked_stage_before_touching_the_robot(brain, mo
         raise AssertionError("the runner built a robot interface for a blocked stage")
 
     monkeypatch.setattr(U, "build_runner", must_not_connect)
+    args = U.build_parser().parse_args([str(brain), "--stage", "low_gain", "--target", "real", "--yes"])
+    assert U.run_stage(args) == 5  # no sim_real_diff and gantry not passed: the gate blocks low_gain
+    G.CALIBRATION.write_text(UNCALIBRATED, encoding="utf-8")
     args = U.build_parser().parse_args([str(brain), "--stage", "gantry", "--target", "real", "--yes"])
-    assert U.run_stage(args) == 5  # no sim_real_diff recorded: the gate blocks gantry
+    assert U.run_stage(args) == 5  # no calibrated twin: the gate blocks the first stage too
+    G.CALIBRATION.write_text(CALIBRATED, encoding="utf-8")
 
 
 def check_the_runner_keeps_commands_inside_the_stage_and_the_trained_range():
@@ -162,9 +189,12 @@ def check_a_ticket_allows_one_stage_of_one_brain_until_it_expires(brain, tmp_pat
     from robotcontrol import unite_runner as U
 
     with pytest.raises(SystemExit, match="BLOCKED"):
-        G.issue_ticket(brain, "gantry")  # no sim_real_diff yet: the laptop gate issues nothing
-    G.record_diff(brain, *_logs(tmp_path, offset_deg=1.0))
-    t = G.issue_ticket(brain, "gantry")
+        G.issue_ticket(brain, "low_gain")  # no sim_real_diff, gantry not passed: the laptop gate issues nothing
+    G.CALIBRATION.write_text(UNCALIBRATED, encoding="utf-8")
+    with pytest.raises(SystemExit, match="BLOCKED"):
+        G.issue_ticket(brain, "gantry")  # no calibrated twin: nothing for the first stage either
+    G.CALIBRATION.write_text(CALIBRATED, encoding="utf-8")
+    t = G.issue_ticket(brain, "gantry")  # the first stage needs no diff: it is where the diff is measured
     (brain / G.TICKET).write_text(json.dumps(t), encoding="utf-8")
     assert G.ticket_allows(brain, "gantry")["ok"]
     assert "not 'low_gain'" in G.ticket_allows(brain, "low_gain")["why"][0]
@@ -202,7 +232,9 @@ def check_a_posture_brain_has_its_own_short_stage_list(brain, tmp_path, monkeypa
     st = G.status(brain)
     assert st["posture"] == "supine" and list(st["stages"]) == ["supine"] and "posture_portable" in st["checks"]
     assert seen == ["--require-posture=supine"]  # never --require-portable / --require-robot-ready
-    assert not st["stages"]["supine"]["allowed"]  # calibration + sim_real_diff first, like every brain
+    assert st["stages"]["supine"]["allowed"]  # its one stage is its first stage: it starts without a diff
+    with pytest.raises(SystemExit, match="cannot be recorded as passed"):
+        G.record_stage(brain, "supine", passed=True)  # and passes only with one
     G.record_diff(brain, *_logs(tmp_path, offset_deg=1.0))
     assert G.status(brain)["stages"]["supine"]["allowed"]
     for wrong in ("gantry", "free"):
@@ -244,9 +276,12 @@ def check_the_runner_refuses_a_posture_brain_in_the_wrong_stage_before_anything(
 
 
 def test_robot_gate(checks):
-    """R43 gate: calibration + sim_real_diff first, stages in order, failures send back, keyed by the ONNX hash."""
+    """R43 gate: calibration first, the first stage measures sim_real_diff and passes only with it, stages in order,
+    failures send back, keyed by the ONNX hash."""
     checks(
-        check_nothing_runs_before_calibration_and_sim_real_diff,
+        check_nothing_runs_before_calibration,
+        check_the_first_stage_starts_without_a_diff_and_passes_only_with_one,
+        check_a_failed_first_stage_is_recorded_without_a_diff,
         check_stages_pass_only_in_order_and_write_the_robot_card,
         check_a_failed_stage_clears_it_and_every_later_stage,
         check_a_new_brain_starts_from_nothing,

@@ -1,0 +1,105 @@
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+@* The robot's copy of this app's code (GET robot/kit) and the button that updates it (POST robot/kit/update: builds the
+   robot kit from this PC and installs it on the Jetson; copies files and runs the software-only setup, no motor
+   command). A brain is only sent to a robot on the same code, so this used to need a terminal script. *@
+<div class="kit" role="group" aria-label="Robot code">
+    <div class="bench-row">
+        <span class="po-pill @Pill">@PillText</span> Robot code
+        <span class="po-muted">@Detail</span>
+    </div>
+    @if (ShowUpdate)
+    {
+        <div class="btn-row">
+            <RadzenButton class="po-plain po-btn" Disabled="@(Busy)" title="Copies this PC's robot code to the R1 and sets it up there. No motor is powered." Click="UpdateAsync">@(_kit?.Updating == true ? "Updating…" : "Update robot code")</RadzenButton>
+            @if (_kit?.Updating == true && Ui.Status?.Progress is { } p)
+            {
+                <span class="po-muted">step @p.Done of @p.Total (a few minutes)</span>
+            }
+        </div>
+    }
+    @if (_msg is not null)
+    {
+        <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
+    }
+</div>
+
+@code {
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private RobotKitDto? _kit;
+    private string? _msg;
+    private bool _msgOk = true;
+    private bool _busy;
+    private bool _wasConnected;
+    private bool _wasUpdating;
+    private DateTime _at = DateTime.MinValue;
+
+    private bool Busy => _busy || Ui.Status?.Job is not null;
+
+    private bool ShowUpdate => Ui.RealConnected && _kit is { Connected: true } && (_kit.Current != true || _kit.Updating);
+
+    private string Pill => !Ui.RealConnected || _kit is null ? string.Empty : _kit.Current == true ? "po-pill--ok" : "po-pill--warn";
+
+    private string PillText => !Ui.RealConnected ? "—" : _kit is null ? "…" : _kit.Current == true ? "OK" : "OLD";
+
+    private string Detail => !Ui.RealConnected ? "checked once the R1 is connected"
+        : _kit is null ? "checking…"
+        : _kit.Current == true ? $"same as this PC ({Short(_kit.Laptop)})"
+        : _kit.Error is { Length: > 0 } e ? e
+        : $"the R1 has {Short(_kit.Robot)}, this PC has {Short(_kit.Laptop)}: update it before sending a brain";
+
+    private static string Short(string? sha) => string.IsNullOrEmpty(sha) ? "none" : sha[..Math.Min(8, sha.Length)];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        _wasConnected = Ui.RealConnected;
+        await LoadAsync(false);
+    }
+
+    private void OnChanged()
+    {
+        var updating = Ui.Status?.Job == "kit_update";
+        // ask again when the robot connects, when an update ends, and every 5 s while one runs
+        if (Ui.RealConnected != _wasConnected || updating != _wasUpdating || (updating && DateTime.UtcNow - _at > TimeSpan.FromSeconds(5)))
+        {
+            var ended = _wasUpdating && !updating;
+            _wasConnected = Ui.RealConnected;
+            _wasUpdating = updating;
+            _ = InvokeAsync(() => LoadAsync(ended));
+        }
+    }
+
+    private async Task LoadAsync(bool afterUpdate)
+    {
+        _at = DateTime.UtcNow;
+        var (kit, err) = await Api.GetAsync("robot/kit" + (afterUpdate ? "?refresh=1" : string.Empty), Ctx.RobotKitDto);
+        _kit = kit ?? _kit;
+        if (afterUpdate && kit?.LastUpdate is { } done)
+        {
+            _msgOk = done.Ok;
+            _msg = done.Ok ? "Robot code updated." : $"Update did not finish: {done.Reason}";
+        }
+        else if (err is not null && kit is null)
+        {
+            _msgOk = false;
+            _msg = err;
+        }
+        StateHasChanged();
+    }
+
+    private async Task UpdateAsync()
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("robot/kit/update", new EmptyBody(), Ctx.EmptyBody, Ctx.BenchResultDto);
+        _msgOk = err is null && res is { Ok: true };
+        _msg = _msgOk ? "Updating the robot's code: building the kit, copying it, setting it up. Nothing moves." : err ?? res?.Error;
+        _busy = false;
+        await LoadAsync(false);
+    }
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

@@ -127,7 +127,7 @@ public static class RobotEndpoints
         "runs", "runs/export.mcap",
         // UNITE brains and robot bench work (docs/service_api.md section 9)
         "unite/brains", "unite/accept", "unite/play", "unite/gate", "unite/runs", "bringup/reports", "supine",
-        "camera/status", "camera/real",
+        "camera/status", "camera/real", "robot/kit",
     ];
 
     internal static readonly string[] ConsolePosts =
@@ -142,7 +142,7 @@ public static class RobotEndpoints
         // UNITE brains and robot bench work (docs/service_api.md section 9): real-robot actions are gated by the service
         "unite/accept", "unite/play/start", "unite/play/command", "unite/play/stop",
         "unite/gate/push", "unite/stage/start", "unite/stage/fetch_log", "bringup/report", "supine/run", "supine/fit",
-        "supine/diff", "jog",
+        "supine/diff", "jog", "robot/kit/update",
     ];
 
     private static void MapConsole(RouteGroupBuilder group)

@@ -1,0 +1,214 @@
+@using System.Globalization
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+@* Steps 2 and 3 of the Run page for the lying-flat leg sweeps (tools/supine_tests.py, docs/unite_r1_robot_path.md
+   "Lying-flat tests"): one leg joint at a time, a slow small sine at low gain under SafetyGuard, the robot on its back
+   on the floor. The logs fit the virtual robot's leg joints (calibrate_sim fit-supine) and give a lying-flat
+   R1-vs-virtual comparison. On the virtual robot they run without the R1. *@
+<section class="po-card bench-col" aria-label="Run leg sweeps">
+    <div class="sec-hdr"><span class="sub-title">2 · RUN LEG SWEEPS</span><span class="po-muted">@JobText</span></div>
+    <div class="po-muted">One leg joint at a time, slowly and softly. @(_joints.Count == 0 ? "None picked = all of them." : $"{_joints.Count} picked.")</div>
+    <div class="bench-list">
+        @foreach (var t in _plan?.Tests ?? [])
+        {
+            var on = _joints.Contains(t.Joint);
+            <RadzenButton class="@($"po-plain bench-brain {(on ? "active" : string.Empty)}")" aria-pressed="@(on ? "true" : "false")" Click="() => Toggle(t.Joint)">
+                <span class="bench-brain__name">@Pretty(t.Joint) · ±@F(t.AmplitudeDeg, "0")° · @F(t.DurationS, "0") s</span>
+                <span class="bench-brain__meta">@t.Why</span>
+            </RadzenButton>
+        }
+    </div>
+    @if (_plan?.Limits is { } l)
+    {
+        <details class="ops-details">
+            <summary>Why it is safe</summary>
+            <div class="bench-facts">
+                <span>Strength</span><b>@F(l.GetValueOrDefault("sweep_kp_scale") * 100, "0") % of the stand gains</b>
+                <span>Size</span><b>at most @F(l.GetValueOrDefault("max_amplitude_deg"), "0")°, @F(l.GetValueOrDefault("freq_hz"), "0.0") cycles a second</b>
+                <span>Speed limit</span><b>@F(l.GetValueOrDefault("slew_cap_rad_s"), "0.0") rad/s per joint</b>
+                <span>Force limit</span><b>@F(l.GetValueOrDefault("effort_frac") * 100, "0") % of the motor limit</b>
+                <span>Stops if it rolls</span><b>@F(l.GetValueOrDefault("max_tilt_deg"), "0")° from lying flat</b>
+                <span>Stops if it lags</span><b>@F(l.GetValueOrDefault("track_abort_deg"), "0")° off the sweep</b>
+            </div>
+        </details>
+    }
+    <div class="btn-row">
+        <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@Busy" Click="@(() => RunAsync("sim"))">Run on virtual robot</RadzenButton>
+    </div>
+    <div class="bench-row">R1 on its back on the floor, legs straight, area clear. Type <b>@Word</b> to start:</div>
+    <div class="bench-add">
+        <RadzenTextBox class="assist-input" @bind-Value="_confirm" Immediate="true" aria-label="Type supine to confirm the robot lies flat" />
+        <RadzenButton class="po-plain po-btn po-btn--orange" Disabled="@(Busy || _confirm?.Trim() != Word)" Click="@(() => RunAsync("real"))">Start on R1</RadzenButton>
+    </div>
+    @if (_msg is not null)
+    {
+        <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
+    }
+    @if (Ui.Advanced)
+    {
+        <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
+    }
+</section>
+
+<section class="po-card bench-col" aria-label="Sweep logs, fit and compare">
+    <div class="sec-hdr"><span class="sub-title">3 · USE THE RESULTS</span><RadzenButton class="po-plain po-chip" Click="LoadAsync">Refresh</RadzenButton></div>
+    <div class="po-muted">Pick sweeps to tune the virtual robot's legs with, or one sweep to compare with the virtual robot.</div>
+    <div class="bench-list bench-list--short">
+        @foreach (var g in _plan?.Logs ?? [])
+        {
+            var on = _logs.Contains(g.File);
+            <RadzenButton class="@($"po-plain bench-brain {(on ? "active" : string.Empty)}")" aria-pressed="@(on ? "true" : "false")" Click="() => ToggleLog(g.File)">
+                <span class="bench-brain__name">@Pretty(g.Joint) · @(g.Target == "real" ? "R1" : "virtual")@(g.Aborted is not null ? " · stopped early" : string.Empty)</span>
+                <span class="bench-brain__meta">@g.RecordedAt · furthest off @(g.PeakTrackErrDeg is { } e ? F(e, "0.0") + "°" : "—")</span>
+            </RadzenButton>
+        }
+        @if (_plan is { Logs.Count: 0 })
+        {
+            <div class="po-muted">No sweep has been run yet.</div>
+        }
+    </div>
+    <label class="bench-check">
+        <RadzenCheckBox TValue="bool" @bind-Value="_write" InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Save the tuning into the virtual robot" })" /> Save the tuning into the virtual robot
+    </label>
+    <div class="btn-row">
+        <RadzenButton class="po-plain po-btn" Disabled="@(_logs.Count == 0 || _plan?.Fit?.Running == true)" title="Tune the virtual robot's leg joints to the picked sweeps" Click="FitAsync">Tune virtual legs</RadzenButton>
+        <RadzenButton class="po-plain po-btn" Disabled="@(_logs.Count != 1 || _busy)" title="Replay the one picked sweep on the virtual robot and compare" Click="DiffAsync">Compare with virtual</RadzenButton>
+    </div>
+    @foreach (var f in _plan?.Fit?.Results ?? [])
+    {
+        <div class="bench-row">@Pretty(f.Joint): off by @F(f.RmsBeforeDeg, "0.00")° → <b>@F(f.RmsAfterDeg, "0.00")°</b>@(f.Written ? " · saved" : string.Empty)</div>
+    }
+    @if (_plan?.Fit?.Error is { } fe)
+    {
+        <div class="why">@fe</div>
+    }
+    @if (_diff is { } d)
+    {
+        <div class="bench-facts">
+            <span>Swept joint</span><b>@Pretty(d.Joint): @F(d.SweptRmsDeg, "0.00")° typical, @F(d.SweptMaxDeg, "0.00")° largest gap</b>
+            <span>Worst joint</span><b>@Pretty(d.WorstJoint): @F(d.MaxDeg, "0.00")°</b>
+        </div>
+    }
+</section>
+
+@code {
+    private SupinePlanDto? _plan;
+    private SupineDiffDto? _diff;
+    private readonly HashSet<string> _joints = [];
+    private readonly HashSet<string> _logs = [];
+    private string? _confirm;
+    private string? _msg;
+    private bool _msgOk = true;
+    private bool _busy;
+    private bool _write;
+    private string? _prevJob;
+
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private static string Pretty(string? joint) => (joint ?? "—").Replace("_joint", string.Empty).Replace('_', ' ');
+
+    private string Word => _plan?.Confirm ?? "supine";
+
+    private bool Busy => _busy || Ui.Status?.Job is not null;
+
+    private string JobText => Ui.Status?.Job switch
+    {
+        "supine_sim" => "running on the virtual robot…",
+        "supine_real" => "running on the R1…",
+        null or "" => string.Empty,
+        var j => $"busy: {j}",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        await LoadAsync();
+    }
+
+    private void OnChanged()
+    {
+        // say how the sweeps ended and show their logs, instead of leaving "Running…" and a manual Refresh
+        var job = Ui.Status?.Job;
+        if (_prevJob is "supine_sim" or "supine_real" && string.IsNullOrEmpty(job))
+        {
+            var done = Ui.Status?.Results.GetValueOrDefault(_prevJob);
+            _msgOk = done?.Ok ?? true;
+            _msg = done is { Ok: false } ? $"The sweeps stopped: {done.Reason}" : "The sweeps finished. Their logs are in step 3.";
+            _ = InvokeAsync(LoadAsync);
+        }
+        _prevJob = job;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadAsync()
+    {
+        var (p, err) = await Api.GetAsync("supine", Ctx.SupinePlanDto);
+        _plan = p ?? _plan;
+        if (err is not null)
+        {
+            _msg = err;
+            _msgOk = false;
+        }
+        StateHasChanged();
+    }
+
+    private void Toggle(string joint)
+    {
+        if (!_joints.Remove(joint))
+        {
+            _joints.Add(joint);
+        }
+    }
+
+    private void ToggleLog(string file)
+    {
+        if (!_logs.Remove(file))
+        {
+            _logs.Add(file);
+        }
+    }
+
+    private async Task RunAsync(string target)
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("supine/run", new SupineRunRequest(target, [.. _joints], target == "real" ? _confirm : null), Ctx.SupineRunRequest, Ctx.BenchResultDto);
+        _msgOk = err is null && res is { Ok: true };
+        _msg = _msgOk ? (target == "sim" ? "Running on the virtual robot…" : "Running on the R1. STOP is in step 1.")
+            : (res?.NeedsRobot == true ? "Connect the R1 first (step 1). " : string.Empty) + (err ?? res?.Error);
+        _confirm = null;
+        _busy = false;
+    }
+
+    private async Task FitAsync()
+    {
+        var (_, err) = await Api.PostAsync("supine/fit", new SupineFitRequest([.. _logs], _write), Ctx.SupineFitRequest, Ctx.BenchResultDto);
+        _msgOk = err is null;
+        _msg = err ?? "Tuning (a few seconds per sweep)…";
+        for (var i = 0; i < 60 && err is null; i++)
+        {
+            await Task.Delay(1000);
+            await LoadAsync();
+            if (_plan?.Fit?.Running != true)
+            {
+                _msg = "Tuning done.";
+                break;
+            }
+        }
+    }
+
+    private async Task DiffAsync()
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("supine/diff", new SupineDiffRequest(_logs.First()), Ctx.SupineDiffRequest, Ctx.SupineDiffDto);
+        _diff = res is { Ok: true } ? res : null;
+        _msgOk = err is null;
+        _msg = err;
+        _busy = false;
+    }
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

@@ -60,7 +60,7 @@ from typing import Optional
 from .. import LOGS_DIR, PROJECT_ROOT
 from ..configs.joint_map import JointMap
 from ..configs.sim_calibration import SimCalibration
-from ..utils import SSH_OPTS, load_yaml
+from ..utils import SSH_OPTS, load_yaml, remote_quote
 from . import head_skills, promotion, skill_versions
 from . import mirror as _mirror_mod
 from .console import Console
@@ -75,6 +75,9 @@ from .unite_desk import UniteDesk
 from .voice_intent import interpret as interpret_intent
 
 CHECK_VALID_S = 300.0
+REAL_POSE_FRESH_S = 60.0  # a virtual play copies the real R1's pose only from a reading this fresh
+KEEP_FRESH_S = 20.0  # while connected and watched, re-read the R1 (read-only) when its last reading is this old
+WATCHED_S = 15.0  # "watched": a page polled /status this recently
 # the UNITE brain store (RULES.md R44): read by path, never imported or copied (R26/R27)
 UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 UNITE_BRAINS_TOOL = UNITE_DIR / "tools" / "brains.py"
@@ -293,6 +296,9 @@ class Service:
         self.telemetry: dict = {}
         self.last_real_q_deg: Optional[list] = None
         self.real_connected: bool = False
+        self.last_status_at = 0.0  # when a page last polled /status (keep_fresh reads the robot only while watched)
+        self._auto_read_at = 0.0
+        self._auto_read_misses = 0
         self.mirror_stop = threading.Event()
         self.mirror_procs: list = []
         self.mirror_samples = 0
@@ -368,6 +374,7 @@ class Service:
         ~8 KB block rides on every ~3 Hz poll otherwise)."""
         skills = self._skills_cached()
         same = bool(skills_since) and skills_since == self._skills_version
+        self.last_status_at = time.time()
         with self.lock:
             now = time.time()
             return {
@@ -479,11 +486,15 @@ class Service:
             # (e.g. its code rejected the command), so keep it connected and let the reason explain the failure
             if code == 255 and who == "real":
                 self.real_connected = False
+            why = "" if ok else (reason or f"exit code {code}")
+            if why and job == "preview" and getattr(self, "_preview_from_real", False):
+                why = f"the virtual robot started from the real R1's pose (read in the last minute): {why}"
             self.results[job] = {
                 "ok": ok,
+                "behaviour": p.get("behaviour"),
                 "amplitude": p["amplitude"],
                 "at": time.time(),
-                "reason": "" if ok else (reason or f"exit code {code}"),
+                "reason": why,
             }
             if job == "preview":
                 self.previewed = p if ok else None  # a failed virtual run clears step 1
@@ -517,7 +528,14 @@ class Service:
             if self.job:
                 return {"ok": False, "error": f"{self.job} is running"}
             cmd = [sys.executable, "-u", "-m", "robotcontrol.behaviours.runner"] + runner_args(p) + ["--target", target]
-            if self.last_real_q_deg and len(self.last_real_q_deg) == self.jm.num_joints:
+            # The virtual robot copies the real R1's pose only while that reading is fresh (the pre-flight's 60 s):
+            # an old reading says nothing about where the robot is now, and must not block simulation.
+            real_at = (self.telemetry.get("real") or {}).get("at")
+            fresh = self.real_connected and real_at is not None and time.time() - real_at < REAL_POSE_FRESH_S
+            self._preview_from_real = bool(
+                fresh and self.last_real_q_deg and len(self.last_real_q_deg) == self.jm.num_joints
+            )
+            if self._preview_from_real:
                 cmd += ["--start-q-deg=" + ",".join(f"{v:.2f}" for v in self.last_real_q_deg)]
             self._start("preview", cmd, p)
         return {"ok": True}
@@ -551,7 +569,7 @@ class Service:
                 self._start("check", cmd, meta)
                 return {"ok": True}
             remote = (
-                f"cd {shlex.quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 timeout 60 ./run.sh robotcontrol.behaviours.runner "
+                f"cd {remote_quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 timeout 60 ./run.sh robotcontrol.behaviours.runner "
                 + " ".join(shlex.quote(a) for a in runner_args(p))
                 + " --target real"
             )
@@ -588,7 +606,7 @@ class Service:
                 self._start("run", cmd, meta)
                 return {"ok": True}
             remote = (
-                f"cd {shlex.quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.behaviours.runner "
+                f"cd {remote_quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.behaviours.runner "
                 + " ".join(shlex.quote(a) for a in runner_args(p))
                 + " --target real --go --yes"
             )
@@ -607,7 +625,7 @@ class Service:
         with self.lock:
             if target == "real" and not confirm:
                 return {"ok": False, "error": "confirmation required to move physical joint"}
-            if target == "real" and (why := self.console.preflight_why_not()):
+            if target == "real" and (why := self.console.preflight_why_not("bench")):
                 return {"ok": False, "error": why}
             if self.job:
                 return {"ok": False, "error": f"{self.job} is running"}
@@ -620,7 +638,7 @@ class Service:
                     f'exec(compile(base64.b64decode("{b64}").decode("utf-8"),"move_joint.py","exec"),ns)'
                 )
                 remote = (
-                    f"cd {shlex.quote(ROBOT_DIR)} && ([ -f env.sh ] && source env.sh; "
+                    f"cd {remote_quote(ROBOT_DIR)} && ([ -f env.sh ] && source env.sh; "
                     f'LD_LIBRARY_PATH="${{CYCLONEDDS_HOME:-}}/lib:${{LD_LIBRARY_PATH:-}}" '
                     f"PYTHONUNBUFFERED=1 ./.venv/bin/python -u -c {shlex.quote(py_cmd)})"
                 )
@@ -769,6 +787,63 @@ class Service:
                 self.last_result = "monitor OK"
                 if self.job == "monitor":
                     self.job = None
+
+    # ------------------------------------------------------------------ keep the real reading fresh
+    def keep_fresh_due(self, now: Optional[float] = None) -> bool:
+        """True when the R1's reading should be refreshed now: connected, a page is open, nothing running, and the
+        last reading (and the last automatic read) is older than KEEP_FRESH_S. Never true before the operator
+        connected, so the service still makes no robot contact on its own at start-up (owner 2026-12-03)."""
+        now = time.time() if now is None else now
+        if not self.real_connected or self.job or now - self.last_status_at > WATCHED_S:
+            return False
+        at = (self.telemetry.get("real") or {}).get("at")
+        return (at is None or now - at >= KEEP_FRESH_S) and now - self._auto_read_at >= KEEP_FRESH_S
+
+    def keep_fresh_once(self, now: Optional[float] = None) -> Optional[bool]:
+        """One read-only reading of the R1 outside the job slot (no button greys out). None = not due, True = read,
+        False = the robot did not answer; two misses in a row mark it disconnected."""
+        with self.lock:
+            if not self.keep_fresh_due(now):
+                return None
+            self._auto_read_at = time.time() if now is None else now
+        procs: list = []
+        got = False
+        i_yaw, i_pitch = self.jm.index_of("head_yaw_joint"), self.jm.index_of("head_pitch_joint")
+        try:
+            for pkt in robot_stream(10.0, procs, include_telemetry=True, duration=2.0):
+                if self.job:  # a job started meanwhile: its own telemetry takes over
+                    return None
+                q = pkt["q"]
+                self.update_head("real", {"yaw": math.degrees(q[i_yaw]), "pitch": math.degrees(q[i_pitch])}, "auto")
+                tpkt = {k: v for k, v in pkt.items() if k != "q"}
+                tpkt["q_deg"] = [round(math.degrees(float(v)), 1) for v in q]
+                self.update_telemetry("real", tpkt, source="auto")
+                got = True
+                break
+        except Exception as e:  # noqa: BLE001 - a background read must never take the service down
+            self.log(f"automatic read of the R1 failed: {str(e)[:90]}")
+        finally:
+            for pr in procs:
+                try:
+                    pr.terminate()
+                except Exception:  # noqa: BLE001
+                    pass
+        with self.lock:
+            self._auto_read_misses = 0 if got else self._auto_read_misses + 1
+            if self._auto_read_misses >= 2 and self.real_connected and not self.job:
+                self.real_connected = False
+                self._auto_read_misses = 0
+                self.log("the R1 stopped answering (two automatic reads failed): not connected")
+                self.console.events.record("warn", "fault", "the R1 stopped answering: not connected", "real")
+        return got
+
+    def keep_fresh_forever(self, every_s: float = 5.0) -> None:  # pragma: no cover - a timer around keep_fresh_once
+        while True:
+            time.sleep(every_s)
+            try:
+                self.keep_fresh_once()
+            except Exception as e:  # noqa: BLE001
+                self.log(f"keep_fresh: {e}")
 
     def monitor(self, practice: bool = False) -> dict:
         with self.lock:
@@ -1109,6 +1184,8 @@ def main(argv=None) -> int:
     print(f"behaviour service on http://127.0.0.1:{args.port}  (Ctrl-C to quit)", flush=True)
     # No robot contact at startup (owner 2026-12-03): the first ssh to the R1 happens only when a page asks for it
     # (snapshot, check, run...). It used to read the robot's joints here, so every E2E run tried to reach the robot.
+    # keep_fresh only re-reads a robot the operator already connected to, and only while a page is open.
+    threading.Thread(target=svc.keep_fresh_forever, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

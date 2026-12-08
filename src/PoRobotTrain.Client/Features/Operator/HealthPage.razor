@@ -5,10 +5,8 @@
 @inject UiState Ui
 
 @* Read-only monitoring (docs/service_api.md section 4): health summary (#1), alarm and fault log (#2), power (#3),
-   temperature trends (#4), head camera (#5), versions (#6), IMU check (#16). Nothing on this page moves the robot. *@
-<PageTitle>Health &amp; Telemetry — PoRobotTrain</PageTitle>
-
-<SectionTabs Group="system" />
+   temperature trends (#4), versions (#6), IMU check (#16); with Advanced, session limits (#10). Nothing on this page moves the robot. *@
+<PageTitle>System — PoRobotTrain</PageTitle>
 
 <div class="ops-grid ops-grid--health">
     <section class="po-card hp-health ops-span2">
@@ -34,7 +32,12 @@
                 <RadzenButton class="@($"po-plain po-chip {(_source == s ? " active" : string.Empty)}")" Click="() => SetSource(s)">@SourceLabel(s)</RadzenButton>
             }
             <RadzenButton class="po-plain po-chip" Click="() => _showDetails = !_showDetails" aria-expanded="@(_showDetails ? "true" : "false")">@(_showDetails ? "Hide details" : "Show details")</RadzenButton>
-            <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears after "Read pose" on Operate.</span>
+            <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears once the R1 is connected.</span>
+        </div>
+        @* One System page (no sub-tabs): the robot's code and the app's own check sit here; the expert tools follow with Advanced. *@
+        <div class="hp-code">
+            <RobotCodeRow />
+            <a class="po-chip" href="/diag">App &amp; browser check →</a>
         </div>
         @if (_healthError is not null)
         {
@@ -88,12 +91,6 @@
                 </tbody>
             </table>
         }
-    </section>
-
-    <section class="po-card hp-cam">
-        <div class="sec-hdr"><h2 class="tel-title">HEAD CAMERA (VIRTUAL ROBOT VIEW)</h2><span class="po-pill">~4 FPS</span></div>
-        <img class="cam-img" src="@_camUrl" alt="What the R1 head camera sees on the virtual robot at the current pose" />
-        <p class="po-muted">Rendered from the virtual robot's <code>head_rgbd</code> camera at the virtual pose. The physical robot's camera stream is not available yet: the robot has no video streamer (planned with Level 3).</p>
     </section>
 
     <section class="po-card hp-power">
@@ -255,6 +252,12 @@
             <p class="po-muted">No events match this filter.</p>
         }
     </section>
+
+    @* Session limits: an expert control, with Advanced only (it can only make runs gentler). *@
+    @if (Ui.Advanced)
+    {
+        <SessionLimitsPanel />
+    }
 </div>
 
 @code {
@@ -312,7 +315,6 @@
     private ImuCheckDto? _imu;
     private VersionsDto? _versions;
     private DiagnosticsHistoryDto? _diag;
-    private string _camUrl = "/api/robot/camera.png?source=twin&mode=virtual";
     private readonly ElementReference[] _tempRefs = new ElementReference[4];
     private ElementReference _powerChart;
     private IJSObjectReference? _module;
@@ -336,17 +338,13 @@
 
     private async Task LoopAsync(CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
                 _tick++;
-                _camUrl = $"/api/robot/camera.png?source=twin&mode=virtual&n={_tick}";
-                if (_tick % 8 == 0)
-                {
-                    await RefreshAsync(full: _tick % 40 == 0);
-                }
+                await RefreshAsync(full: _tick % 5 == 0);
                 StateHasChanged();
             }
         }

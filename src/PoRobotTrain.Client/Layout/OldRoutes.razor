@@ -1,19 +1,37 @@
 @page "/library"
+@page "/r1"
 @page "/robot-health"
 @page "/walk"
 @page "/lab"
+@page "/lab/compare"
+@page "/brains"
+@page "/stand"
+@page "/bringup"
+@page "/lying"
+@page "/setup"
+@page "/motions"
 @inject NavigationManager Nav
 
-@* Old addresses from before the 4-tab layout (and /lab, /walk: the removed walk sandbox, 2026-12-03): each page has
-   one route now; bookmarks land on it. *@
+@* Old addresses from before the 2-tab layout (and /lab, /walk: the removed walk sandbox, 2026-12-03; /motions: the
+   removed Sim Lab, 2026-12-07; /r1: merged into the Run page at /, 2026-12-07): each page has one route now; bookmarks
+   land on it. *@
 
 @code {
     private static readonly Dictionary<string, string> Moved = new(StringComparer.OrdinalIgnoreCase)
     {
         ["library"] = "/skills",
         ["robot-health"] = "/system",
-        ["walk"] = "/motions",
-        ["lab"] = "/motions",
+        ["walk"] = "/",
+        ["lab"] = "/",
+        ["motions"] = "/",
+        // 2026-12-07: one library, one Run page (/), one System page
+        ["r1"] = "/", // keeps ?posture= and ?do=; a bare /r1 was the brain view
+        ["lab/compare"] = "/?do=brain",
+        ["brains"] = "/skills?type=brains",
+        ["stand"] = "/?do=jog",
+        ["bringup"] = "/?do=brain",
+        ["lying"] = "/?posture=lying",
+        ["setup"] = "/system",
     };
 
     protected override void OnInitialized()
@@ -21,6 +39,12 @@
         var rel = Nav.ToBaseRelativePath(Nav.Uri);
         var cut = rel.IndexOfAny(['?', '#']);
         var (page, rest) = cut < 0 ? (rel, string.Empty) : (rel[..cut], rel[cut..]);
-        Nav.NavigateTo(Moved.GetValueOrDefault(page.Trim('/'), "/") + rest, replace: true);
+        var to = Moved.GetValueOrDefault(page.Trim('/'), "/");
+        if (page.Trim('/').Equals("r1", StringComparison.OrdinalIgnoreCase) && rest.Length == 0)
+        {
+            to = "/?do=brain";
+        }
+        // keep the old link's own query only where the new address has none
+        Nav.NavigateTo(to.Contains('?') ? to : to + rest, replace: true);
     }
 }

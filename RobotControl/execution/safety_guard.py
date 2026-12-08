@@ -2,9 +2,12 @@
 
 Checks, in order:
 
+0. robot state staleness       (the last robot reading older than ``max_state_age_s`` -> trip; only when the
+                                 caller passes ``state_age_s``, i.e. on the real robot)
 1. command staleness watchdog  (no new target within ``stale_after_s`` -> hold last)
 2. per-joint soft-limit clip    (``soft_limit_fraction`` of the range about its centre)
-3. slew-rate limiter            (max rad/s per joint; default 6 arms/head, 10 legs/waist)
+3. slew-rate limiter            (max rad/s per joint; default 6 arms/head, 10 legs/waist; a state whose timestamp
+                                 did not advance allows no step, so a frozen reading can never lift the limit)
 4. torque estimate clip         (|kp * (q* - q)| <= effort  -> move q* towards q)
 5. joint acceleration estimate  (> ``max_accel`` rad/s^2 -> flag; trip optional)
 6. base tilt from the IMU       (roll or pitch > ``max_tilt_deg`` -> trip; with ``up_axis_body`` set - a UNITE
@@ -42,6 +45,8 @@ class SafetyConfig:
     effort_frac: float = 1.0  # torque cap as a share of the joint-map effort (a posture skill's max_torque_frac)
     stale_after_s: float = 0.1
     trip_on_stale: bool = False
+    # the robot's own reading: older than this and the loop is running blind (the stand behaviours abort at 0.1 s too)
+    max_state_age_s: float = 0.1
     latch_trips: bool = True
     max_slew: Optional[np.ndarray] = None  # explicit per-joint override
     trip_kd: Optional[np.ndarray] = None  # damping used after a trip (default: joint map kd)
@@ -143,10 +148,12 @@ class SafetyGuard:
         kp: Optional[np.ndarray] = None,
         kd: Optional[np.ndarray] = None,
         t: Optional[float] = None,
+        state_age_s: Optional[float] = None,
     ) -> Tuple[np.ndarray, SafetyReport]:
         """Filter ``target_q`` (policy order; ``None`` = no new target this tick).
         Returns ``(safe_target_q, report)``; ``report.kp`` / ``report.kd`` are the gains to
-        send (zeros / trip_kd when tripped)."""
+        send (zeros / trip_kd when tripped). ``state_age_s``: seconds since the robot's last reading arrived (the real
+        interface's ``state_age_s``); None where there is no such clock (the twin)."""
         n = self.n
         t = float(state.timestamp if t is None else t)
         kp_in = self.jm.kp if kp is None else np.asarray(kp, dtype=np.float64)
@@ -160,6 +167,10 @@ class SafetyGuard:
         dt = 0.0 if self._last_t is None else max(0.0, t - self._last_t)
         rep.dt = dt
         q = np.asarray(state.q, dtype=np.float64)
+
+        # 0. robot state staleness: the readings stopped arriving, so q, dq and the IMU are frozen
+        if state_age_s is not None and float(state_age_s) > self.cfg.max_state_age_s and not self.tripped:
+            self.trip(f"stale_state {float(state_age_s) * 1000:.0f} ms (> {self.cfg.max_state_age_s * 1000:.0f} ms)")
 
         # 1. staleness watchdog
         if target_q is None:
@@ -224,7 +235,7 @@ class SafetyGuard:
 
         # 3. slew-rate limit relative to the previous (safe) target
         ref = self._last_target if self._last_target is not None else q
-        if dt > 0.0:
+        if self._last_t is not None:  # dt == 0 (the same reading twice) allows no step at all
             max_step = self.max_slew * dt
             delta = target - ref
             limited = np.clip(delta, -max_step, max_step)

@@ -75,9 +75,11 @@ reorder an observation to make an old brain load, or invent a creature contract:
   checklist and session limits may only add restrictions; zero offsets are stored, never applied to a controller.
 - One client: the Blazor web app (`src/`) works with the R1 on its stand: the brain library (installed brains and
   their stored sessions; no Train button), every real-robot path (preview, read-only check, pre-flight, confirm,
-  mirror), health, setup, logs, assistant, the sim-vs-real gap check, and the WebGPU three.js 3D viewer, the one place
-  to view and play back UNITE ONNX behaviours. The service endpoints in `docs/service_api.md` are implemented by the
-  web app. The public showcase (`web/`) is a static site.
+  mirror), health, logs, and the WebGPU three.js 3D viewer, the one place to view and play back UNITE ONNX
+  behaviours. Two tabs, Run (`/`) and Library (`/skills`); System (`/system`) opens from the robot status chip and
+  Help from the "?" beside it (2026-12-07: Operate and Run on R1 merged into Run; Sim Lab, the assistant, voice, Teach a
+  pose, the gap check, the calibration wizard and network profiles were removed from the UI; their service endpoints
+  in `docs/service_api.md` remain). The public showcase (`web/`) is a static site.
 
 ### Blazor control UI (`src/`, Profile A)
 
@@ -101,7 +103,7 @@ reorder an observation to make an old brain load, or invent a creature contract:
   assembly scan, trimming-safe; the Api endpoints take them from DI) and shown inline with
   `FieldError`. No `alert()` / `confirm()`.
 - One layout (`MainLayout`: title top-left, version stamp in the footer after the content; the red STOP is in the
-  Robots page's real-robot column, not the header), a
+  Run page's Ready panel (step 1), not the header), a
   NotFound page, loading / empty / error states. API endpoints live in `Features/*` modules (`MapXEndpoints`), Serilog,
   `/health` (ASP.NET health checks). `/health` and `/api/diag` share ONE cached probe of the behaviour service
   (`Features/Diagnostics/ServiceHealthReport.cs`: GET /status, kept 60 s while reachable, 5 s while not; the service
@@ -123,7 +125,7 @@ reorder an observation to make an old brain load, or invent a creature contract:
 
 | Deviation | Why | Commit sha / date | How to undo |
 |---|---|---|---|
-| Red STOP moved from the header (every page) to the top of the real-robot column on the Robots page; `/estop` stops only real-robot jobs and reports `robot: confirmed/unconfirmed` | owner decision 2026-11-30 (`docs/prd.md` B1-B3): the STOP means the physical robot; simulation has its own Stop | 2026-11-30 (local, uncommitted) | put `<EstopButton />` back in `MainLayout` and restore the old `Console.estop` |
+| Red STOP moved from the header (every page) to the real-robot area of the home page (since 2026-12-07: the Ready panel, step 1 of the Run page, once, whatever is chosen to run); `/estop` stops only real-robot jobs and reports `robot: confirmed/unconfirmed` | owner decision 2026-11-30 (`docs/prd.md` B1-B3): the STOP means the physical robot; simulation has its own Stop | 2026-11-30 (local, uncommitted) | put `<EstopButton />` back in `MainLayout` and restore the old `Console.estop` |
 | Radzen exceptions: read-only `<table class="diag-table">` / `lib-table` tables; the twin and joint-history `<canvas>` and SVG charts are drawings | allowed kinds (Profile A) | `03ff3b2` 2026-11-22 (local) | — |
 | /diag (control UI and showcase): capabilities off on purpose (WebGPU, speech recognition; the showcase's switched-off row) show a grey **Off**, not counted | not faults | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | — |
 | Control UI: version stamp in the footer after the content; showcase: sticky 20 px footer on desktop, static on phones | a fixed stamp covered content on phones | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | `git revert` the stamp part |
@@ -232,9 +234,13 @@ dotnet test tests\PoRobotTrain.Integration -c Release --no-build
 powershell -ExecutionPolicy Bypass -File scripts\run-e2eui.ps1   # browser tier; add -Headed for hardware WebGPU
 ```
 
-Last full run (2026-12-03, "Complete brains only" + the /motions screenshot fix): pytest 51/51 groups passed; ruff,
-web build and joint catalog clean; Release build 0 warnings; Unit 36/36; Integration 42/42; E2E UI 21/21 and 20/21 (one
-intermittent HTTP 504 on /status, see the 2026-12-03 note in docs/web_twin.md).
+Last full run (2026-12-07, two tabs: Run and Library, System from the status chip, after the UI removals; first-stage gate
+rule; wall-clock robot loop): pytest 52/52 groups passed; ruff, web build and joint catalog clean; `dotnet format`
+clean; Release build 0 warnings; Unit 42/42; Integration 47/47; E2E UI 18/18. Not run on the robot: the wall-clock loop (`LoopClock`) and
+the in-app robot code update. Later the same day (brain loop safety: stale-state trip at 0.1 s, no slew
+step on a repeated reading, the 3 s move to the start pose through `SafetyGuard` (`PolicyRunner.ramp_to`), 0.5 s of
+damping at shutdown, a slow-loop warning, SIGTERM/SIGHUP stop every real runner): pytest 53/53 groups, ruff, web build
+and joint catalog clean; .NET tiers not re-run (no C# change). On 2026-12-08 the R1 got this code and a shadow run of `r1_gantry_hold_q1206` held 50 Hz with no trip. Then the Run page's "Joints vs start" chip and drawer (`StartPosePanel`, `StartPose`) and `user_data/` left out of the robot kit and its code hash (diagnostics records made the robot look "old"): ruff and pytest clean; `dotnet format` clean; Release build 0 warnings; Unit 43/43; Integration 47/47; E2E UI 18/18 (a first full run timed out the two STOP tests on a cold start; alone and on the re-run they pass).
 
 UI changes: the before/after report under `SCREENSHOTS/` is one command. It Release-publishes this tree and the
 `-Before` ref (default `HEAD~1`, a temporary worktree), runs each with the behaviour service in simulation, shoots `/`,
@@ -242,13 +248,12 @@ UI changes: the before/after report under `SCREENSHOTS/` is one command. It Rele
 PNGs named `*_<route>_<W>x<H>.png`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name> [-Before <ref> | -BeforeDir <dir>] [-Routes /motions] [-Notes "..."]
+powershell -ExecutionPolicy Bypass -File scripts\screenshots.ps1 -Feature <name> [-Before <ref> | -BeforeDir <dir>] [-Routes "/?do=brain"] [-Notes "..."]
 # -> SCREENSHOTS/<feature>_report.html, <feature>_sidebyside.png, <feature>_{before,after}_<route>_<W>x<H>.png
 ```
 
-/diag's "Reach kernel (WebGPU vs CPU)" row names the adapter that ran and its tolerance (`js/twin/gpu_tolerance.js`,
-owner decision 2026-11-24): 0.1 mm on a discrete or unclassified GPU, up to 0.5 mm on an integrated one;
-`tests/test_reach_tolerance.py` runs `reach_tolerance.test.mjs` with node.
+The reach cloud and its /diag "Reach kernel" row (with `gpu_tolerance.js` and `tests/test_reach_tolerance.py`) were
+removed on 2026-12-07 with the other 3D-view extras.
 
 ## Reinforcement-learning training lives in PoPunkouterSoftware
 

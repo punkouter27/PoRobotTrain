@@ -10,12 +10,11 @@ that is not validated, and moves no motor itself.
 
 from __future__ import annotations
 
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
-from ..utils import SSH_OPTS, load_yaml, sha256_file
+from ..utils import SSH_OPTS, load_yaml, remote_quote, sha256_file
 from .head_skills import SKILLS, SKILLS_SUBDIR, skill_status
 from .mirror import ROBOT, ROBOT_DIR
 
@@ -25,7 +24,7 @@ def push(skill_id: str) -> None:
     if st["state"] != "ready":
         raise RuntimeError(f"{SKILLS[skill_id].label}: {st['reason']}")
     remote = f"{ROBOT_DIR}/{SKILLS_SUBDIR}/{skill_id}"
-    subprocess.run(["ssh", *SSH_OPTS, ROBOT, f"mkdir -p {shlex.quote(remote)}"], check=True, timeout=20)
+    subprocess.run(["ssh", *SSH_OPTS, ROBOT, f"mkdir -p {remote_quote(remote)}"], check=True, timeout=20)
     files = [f"{st['dir']}/policy.onnx", f"{st['dir']}/deploy.yaml"]
     if (Path(st["dir"]) / "policy.json").exists():  # UNITE sidecar (R10): the onnx never travels without it
         files.append(f"{st['dir']}/policy.json")

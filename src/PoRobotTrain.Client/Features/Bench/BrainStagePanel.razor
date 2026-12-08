@@ -1,0 +1,364 @@
+@using System.Globalization
+@implements IDisposable
+@inject RobotApiClient Api
+@inject UiState Ui
+
+@* Steps 2 and 3 of the Run page for a UNITE brain (docs/unite_r1_robot_path.md, docs/service_api.md section 9):
+   pick the brain, see what the deploy gate says, rehearse the stage on the virtual robot, send the brain with its
+   one-stage ticket, start it on the R1 (typed stage name, pre-flight, gate verdict; the robot checks the ticket again),
+   then fetch that run's log, compare it with the rehearsal and record pass or fail. Nothing here weakens a gate. *@
+<section class="po-card bench-col" aria-label="Run a brain stage">
+    <div class="sec-hdr"><span class="sub-title">2 · RUN @(_stage?.ToUpperInvariant() ?? "A BRAIN")</span><span class="po-muted">@JobText</span></div>
+    <RadzenDropDown TValue="string" class="assist-input" Data="@BrainOptions" TextProperty="Text" ValueProperty="Value" Value="@_path"
+                    Change="@(v => SelectAsync(v as string))" aria-label="Brain" Placeholder="@(BrainOptions.Any() ? "Pick a brain" : _lib is null ? "Loading the library…" : $"No {PostureWords} brain in the library yet")" />
+    @if (_gateError is not null)
+    {
+        <div class="why">@_gateError</div>
+    }
+    @if (_gate is { } g)
+    {
+        <div class="bench-rows">
+            @foreach (var c in g.Checks ?? [])
+            {
+                @if (MeasuredByFirstRun(g, c.Key, c.Value.Ok))
+                {
+                    @* the first stage is where this is measured: not a failure yet, the stage may start without it *@
+                    <div class="bench-row" title="@c.Key"><span class="po-pill po-pill--blue">NEXT</span> @CheckLabel(c.Key)</div>
+                    <div class="po-muted bench-why">Measured by the first run: run @FirstStage(g) on the R1, then Pass (step 3) compares it with the virtual robot. It counts as passed only if they agree within 5°.</div>
+                }
+                else
+                {
+                    <div class="bench-row" title="@c.Key"><span class="po-pill @(c.Value.Ok ? "po-pill--ok" : "po-pill--bad")">@(c.Value.Ok ? "OK" : "NO")</span> @CheckLabel(c.Key)</div>
+                    @if (!c.Value.Ok && c.Value.Why is { Count: > 0 } why)
+                    {
+                        <div class="po-muted bench-why">@string.Join("; ", why)</div>
+                    }
+                }
+            }
+        </div>
+        @if ((g.StageList?.Count ?? 0) > 1)
+        {
+            <div class="size-row" role="group" aria-label="Stage">
+                @foreach (var s in g.StageList ?? [])
+                {
+                    var v = g.Stages?.GetValueOrDefault(s);
+                    <RadzenButton class="@($"po-plain po-chip {(_stage == s ? "active" : string.Empty)}")" aria-pressed="@(_stage == s ? "true" : "false")"
+                                  title="@(v is null ? s : v.Passed ? "passed" : v.Allowed ? "allowed next" : string.Join("; ", v.Why ?? []))" Click="() => _stage = s">
+                        @StageLabel(s)@(v?.Passed == true ? " ✓" : string.Empty)
+                    </RadzenButton>
+                }
+            </div>
+        }
+        @if (_stage is not null && g.Stages?.GetValueOrDefault(_stage) is { Allowed: false, Passed: false } blocked)
+        {
+            <div class="why">Not allowed yet: @string.Join("; ", blocked.Why ?? [])</div>
+        }
+    }
+    <div class="bench-cmd">
+        @if (ShowCommand)
+        {
+            @foreach (var axis in Axes)
+            {
+                var i = Array.IndexOf(Axes, axis);
+                <label>@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
+            }
+        }
+        <label>seconds <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="2" Max="120" @bind-Value="_duration" aria-label="Stage duration in seconds" /></label>
+    </div>
+    <div class="btn-row">
+        <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(!HaveStage || Busy)" title="The same stage and duration on the virtual robot (no robot needed)" Click="RehearseAsync">Rehearse on virtual robot</RadzenButton>
+        <RadzenButton class="po-plain po-btn" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" title="@(Ui.RealConnected ? "Copies the brain to the R1 with a permit for this one stage, valid 2 hours. Nothing moves." : NotConnected)" Click="PushAsync">Send to R1</RadzenButton>
+    </div>
+    <div class="bench-row">Type <b>@(_stage ?? "the stage name")</b> to start it on the R1:</div>
+    <div class="bench-add">
+        <RadzenTextBox class="assist-input" @bind-Value="_confirm" Immediate="true" aria-label="Type the stage name to confirm" />
+        <RadzenButton class="po-plain po-btn po-btn--orange" Disabled="@(!HaveStage || Busy || !Ui.RealConnected || _confirm?.Trim() != _stage)" title="@(Ui.RealConnected ? "Starts this stage on the R1" : NotConnected)" Click="StartRealAsync">Start on R1</RadzenButton>
+    </div>
+    @if (_msg is not null)
+    {
+        <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
+    }
+    @if (HaveStage)
+    {
+        <div class="bench-facts">
+            <span>R1</span><b>@TeleLine(Ui.Status?.Telemetry?.GetValueOrDefault("real"))</b>
+            <span>Virtual</span><b>@TeleLine(Ui.Status?.Telemetry?.GetValueOrDefault("virtual"))</b>
+        </div>
+    }
+    @if (Ui.Advanced)
+    {
+        <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
+    }
+</section>
+
+<section class="po-card bench-col" aria-label="Compare and record">
+    <div class="sec-hdr"><span class="sub-title">3 · COMPARE &amp; RECORD</span></div>
+    <RadzenButton class="po-plain po-btn" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" title="@(!HaveStage ? "Pick a brain first" : Ui.RealConnected ? $"Copies the newest {_stage} run of this brain back from the R1" : NotConnected)" Click="FetchAsync">Fetch this run's log from the R1</RadzenButton>
+    <RadzenDropDown TValue="string" class="assist-input" Data="@LogOptions" TextProperty="Text" ValueProperty="Value" @bind-Value="_log" aria-label="Robot log of the stage" Placeholder="@(LogOptions.Any() ? "Pick the log from the R1" : "No log from the R1 yet: fetch it first")" />
+    <RadzenTextBox class="assist-input" @bind-Value="_note" MaxLength="200" aria-label="Note for the record" Placeholder="Note (optional)" />
+    <div class="btn-row">
+        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!CanReport)" title="Compare with the virtual robot, then record the stage as passed (refused if they differ by 5° or more)" Click="@(() => ReportAsync("pass"))">Pass</RadzenButton>
+        <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!CanReport)" title="Record the stage as failed" Click="@(() => ReportAsync("fail"))">Fail</RadzenButton>
+        <RadzenButton class="po-plain po-btn" Disabled="@(!CanReport)" title="Compare with the virtual robot only; nothing is recorded" Click="@(() => ReportAsync(null))">Compare only</RadzenButton>
+    </div>
+    @if (_reportMsg is not null)
+    {
+        <div class="@(_reportOk ? "po-muted" : "why")" role="status">@_reportMsg</div>
+    }
+    @if (_report is { } r)
+    {
+        <div class="bench-facts">
+            <span>Result</span><b>@(r.Outcome ?? "not recorded")@(r.Tripped ? " (safety stop during the run)" : string.Empty)</b>
+            <span>R1 vs virtual</span><b>@(r.SimRealDiff is { } d ? $"largest gap {F(d.MaxDeg, "0.00")}° ({d.WorstJoint}): {(d.Ok ? "within" : "over")} the 5° limit" : r.SimRealDiffError)</b>
+            <span>Next stage</span><b>@(r.NextStage is { } n ? StageLabel(n) : "none: all passed")</b>
+            @if (Ui.Advanced)
+            {
+                <span>Summary file</span><b>@r.SummaryFile</b>
+            }
+        </div>
+        @if (r.RecordError is not null)
+        {
+            <div class="why">@r.RecordError</div>
+        }
+        @if (Ui.Advanced)
+        {
+            <div class="po-muted">measured.json (R51), from the folder above both repos:</div>
+            <code class="bench-code">@r.MeasuredJsonCommand</code>
+        }
+    }
+    <div class="sub-title">EARLIER RESULTS</div>
+    <div class="bench-list bench-list--short">
+        @foreach (var x in _reports?.Reports ?? [])
+        {
+            <div class="bench-row"><span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span> @x.Stage · @x.Posture · @x.WrittenAt</div>
+        }
+        @if (_reports is { Reports.Count: 0 })
+        {
+            <div class="po-muted">No stage has been run on the R1 yet.</div>
+        }
+    </div>
+</section>
+
+@code {
+    /// <summary>"stand" (hanging on the stand: gantry and standing brains) or "lying" (flat on its back: supine brains).</summary>
+    [Parameter] public string Posture { get; set; } = "stand";
+
+    private static readonly string[] Axes = ["vx", "vy", "wz"];
+
+    private UniteLibraryDto? _lib;
+    private GateStatusDto? _gate;
+    private UniteRunsDto? _runs;
+    private BringupReportsDto? _reports;
+    private BringupReportDto? _report;
+    private string? _path;
+    private string? _stage;
+    private string? _confirm;
+    private string? _log;
+    private string? _note;
+    private string? _gateError;
+    private string? _msg;
+    private bool _msgOk = true;
+    private string? _reportMsg;
+    private bool _reportOk = true;
+    private bool _busy;
+    private string? _prevJob;
+    private string? _posture;
+    private readonly double[] _cmd = [0, 0, 0];
+    private double _duration = 10;
+
+    private static RobotJsonContext Ctx => RobotJsonContext.Default;
+
+    private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private sealed record Option(string Text, string Value);
+
+    private string PostureWords => Posture == "lying" ? "lying-flat" : "stand";
+
+    private bool Fits(UniteBrainDto b) => (b.Posture == "supine") == (Posture == "lying");
+
+    private IEnumerable<Option> BrainOptions => (_lib?.Brains ?? []).Where(Fits).Select(b => new Option($"{b.Skill ?? b.Name} · {b.Name}", b.Path));
+
+    // only logs that came from a powered run on the robot: a rehearsal compared with itself proves nothing
+    private IEnumerable<Option> LogOptions => (_runs?.Logs ?? []).Where(l => l.Real).Select(l => new Option(l.Name, l.File));
+
+    private UniteBrainDto? Brain => _lib?.Brains?.FirstOrDefault(x => x.Path == _path);
+
+    /// <summary>The walk command only matters for a brain trained on one; posture brains were trained on zero.</summary>
+    private bool ShowCommand => Ui.Advanced || (Brain?.CommandRanges?.Values.Any(r => r.Any(v => Math.Abs(v) > 1e-9)) ?? false);
+
+    private const string NotConnected = "Connect the R1 first (step 1)";
+
+    private bool Busy => _busy || Ui.Status?.Job is not null;
+
+    private bool HaveStage => _path is not null && _stage is not null;
+
+    private bool CanReport => HaveStage && _log is not null && !Busy;
+
+    private string JobText => Ui.Status?.Job switch
+    {
+        "stage_sim" => "rehearsing…",
+        "stage_real" => "running on the R1…",
+        null or "" => string.Empty,
+        var j => $"busy: {j}",
+    };
+
+    private static string? FirstStage(GateStatusDto g) => g.StageList?.FirstOrDefault();
+
+    // The first stage may start before any R1-vs-virtual comparison exists, because that run is what produces it.
+    private static bool MeasuredByFirstRun(GateStatusDto g, string key, bool ok) =>
+        key == "sim_real_diff" && !ok && FirstStage(g) is { } first
+        && g.Stages?.GetValueOrDefault(first) is { Allowed: true, Passed: false };
+
+    private static string CheckLabel(string key) => key switch
+    {
+        "portable" or "posture_portable" => "Passed its simulation tests",
+        "calibration" => "Virtual robot calibrated against the R1",
+        "sim_real_diff" => "R1 run matches the rehearsal (within 5°)",
+        "robot_ready" => "Robot-ready",
+        _ => key,
+    };
+
+    private static string StageLabel(string stage) => stage switch
+    {
+        "gantry" => "gantry (on the stand)",
+        "low_gain" => "low_gain (stand, soft)",
+        "supported_floor" => "supported_floor (held)",
+        "free" => "free (on the floor)",
+        "supine" => "supine (lying flat)",
+        _ => stage,
+    };
+
+    private static string TeleLine(TelemetryReadoutDto? t) =>
+        t is null ? "—" : $"{F(t.T ?? 0, "0.0")} s · {t.Phase ?? "—"} · read {UiFormat.Age(t.AgeS)}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        _posture = Posture;
+        _lib = (await Api.GetAsync("unite/brains", Ctx.UniteLibraryDto)).Value;
+        _runs = (await Api.GetAsync("unite/runs", Ctx.UniteRunsDto)).Value;
+        _reports = (await Api.GetAsync("bringup/reports", Ctx.BringupReportsDto)).Value;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_posture is not null && _posture != Posture)
+        {
+            _posture = Posture; // the other posture has other brains: start clean
+            _msg = null;
+            await SelectAsync(null);
+        }
+    }
+
+    private void OnChanged()
+    {
+        // say how a rehearsal or a stage ended instead of leaving "Rehearsing…" on the page
+        var job = Ui.Status?.Job;
+        if (_prevJob is "stage_sim" or "stage_real" && string.IsNullOrEmpty(job) && Ui.Status?.Results.GetValueOrDefault(_prevJob) is { } done)
+        {
+            var what = _prevJob == "stage_sim" ? "Rehearsal on the virtual robot" : "The stage on the R1";
+            _msgOk = done.Ok;
+            _msg = done.Ok
+                ? what + (_prevJob == "stage_sim" ? " finished with no safety stop." : " finished. Now fetch its log (step 3) and record Pass or Fail.")
+                : $"{what} stopped: {done.Reason}";
+        }
+        _prevJob = job;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SelectAsync(string? path)
+    {
+        _path = path;
+        _gate = null;
+        _gateError = null;
+        _stage = null;
+        _report = null;
+        _reportMsg = null;
+        _log = null;
+        _confirm = null;
+        if (path is null)
+        {
+            return;
+        }
+        var (g, err) = await Api.GetAsync("unite/gate?path=" + Uri.EscapeDataString(path), Ctx.GateStatusDto);
+        _gate = g;
+        _gateError = err;
+        _stage = g?.NextStage ?? g?.StageList?.FirstOrDefault();
+        var b = Brain;
+        for (var i = 0; i < Axes.Length; i++)
+        {
+            _cmd[i] = b?.CommandRanges?.GetValueOrDefault(Axes[i]) is { Count: 2 } r ? Math.Round((r[0] + r[1]) / 2, 2) : 0;
+        }
+    }
+
+    private void Show(BenchResultDto? res, string? err, string okText)
+    {
+        _msgOk = err is null && res is { Ok: true };
+        _msg = _msgOk ? okText : (res?.NeedsRobot == true ? "Connect the R1 first (step 1). " : string.Empty) + (err ?? res?.Error);
+    }
+
+    private async Task RehearseAsync()
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("unite/stage/start", new StageStartRequest(_path!, _stage!, "sim", [.. _cmd], null, _duration), Ctx.StageStartRequest, Ctx.BenchResultDto);
+        Show(res, err, $"Rehearsing {_stage} on the virtual robot…");
+        _busy = false;
+    }
+
+    private async Task PushAsync()
+    {
+        _busy = true;
+        _msgOk = true;
+        _msg = "Sending the brain to the R1…";
+        StateHasChanged();
+        var (res, err) = await Api.PostAsync("unite/gate/push", new BrainStageRequest(_path!, _stage!), Ctx.BrainStageRequest, Ctx.BenchResultDto);
+        Show(res, err, $"Sent. The R1 may run {_stage} of this brain for the next {res?.TicketHours:0.#} hours.");
+        _busy = false;
+    }
+
+    private async Task StartRealAsync()
+    {
+        _busy = true;
+        var (res, err) = await Api.PostAsync("unite/stage/start", new StageStartRequest(_path!, _stage!, "real", [.. _cmd], _confirm, _duration), Ctx.StageStartRequest, Ctx.BenchResultDto);
+        Show(res, err, $"{_stage} is running on the R1. STOP is in step 1.");
+        _confirm = null;
+        _busy = false;
+    }
+
+    private async Task FetchAsync()
+    {
+        _busy = true;
+        _reportOk = true;
+        _reportMsg = "Copying the log from the R1…";
+        StateHasChanged();
+        var (res, err) = await Api.PostAsync("unite/stage/fetch_log", new BrainStageRequest(_path!, _stage!), Ctx.BrainStageRequest, Ctx.BenchResultDto);
+        _reportOk = err is null && res is { Ok: true };
+        _reportMsg = _reportOk ? $"Copied {Path.GetFileName(res!.RealLog)}." : (res?.NeedsRobot == true ? "Connect the R1 first (step 1). " : string.Empty) + (err ?? res?.Error);
+        _runs = (await Api.GetAsync("unite/runs", Ctx.UniteRunsDto)).Value ?? _runs;
+        if (res?.RealLog is { } l)
+        {
+            _log = _runs?.Logs?.FirstOrDefault(x => x.File.EndsWith(Path.GetFileName(l), StringComparison.Ordinal))?.File ?? _log;
+        }
+        _busy = false;
+    }
+
+    private async Task ReportAsync(string? outcome)
+    {
+        _busy = true;
+        _reportMsg = "Rehearsing the same run on the virtual robot and comparing (up to a minute)…";
+        _reportOk = true;
+        StateHasChanged();
+        var (res, err) = await Api.PostAsync("bringup/report", new BringupReportRequest(_path!, _stage!, _log!, outcome, _note ?? string.Empty), Ctx.BringupReportRequest, Ctx.BringupReportDto);
+        _report = res is { Ok: true } ? res : null;
+        _reportOk = err is null;
+        _reportMsg = err ?? (outcome is null ? "Compared; nothing recorded." : res?.Outcome is null ? "Compared, but not recorded:" : $"Recorded: {res.Outcome}.");
+        _reports = (await Api.GetAsync("bringup/reports", Ctx.BringupReportsDto)).Value ?? _reports;
+        if (_path is not null && outcome is not null)
+        {
+            _gate = (await Api.GetAsync("unite/gate?path=" + Uri.EscapeDataString(_path), Ctx.GateStatusDto)).Value ?? _gate;
+        }
+        _busy = false;
+    }
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

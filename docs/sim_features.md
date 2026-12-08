@@ -10,8 +10,8 @@ extras (#2, #3, #5, #9, #12, #15, #18, #19), the synthetic camera (#7), the poli
 
 | # | Feature | Computed in | Shown in |
 |---|---|---|---|
-| 4 | Sim-to-real gap check + ghost | `tools/gap_check.py` | web Sim Lab > Gap check (ghost in the 3D view) |
-| 14 | Teach a pose by demonstration (head only) | `behaviours/taught_poses.py` -> skill `pose_<id>` | web app (pose sliders -> save) |
+| 4 | Sim-to-real gap check + ghost | `tools/gap_check.py` | service and CLI only (web screen removed 2026-12-07) |
+| 14 | Teach a pose by demonstration (head only) | `behaviours/taught_poses.py` -> skill `pose_<id>` | service only (web screen removed 2026-12-07) |
 
 ## Service endpoints
 

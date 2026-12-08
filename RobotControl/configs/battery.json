@@ -1,4 +1,4 @@
 {
-  "_comment": "Pack used for the state-of-charge ESTIMATE on the Power panel (bus voltage / series cells against a generic Li-ion curve). Assumed value: set series_cells from your R1 battery label.",
-  "series_cells": 13
+  "_comment": "Pack used for the state-of-charge ESTIMATE on the Power panel (bus voltage / series cells against a generic Li-ion curve). The R1 pack is 9 cells in series: resellers list it as 6000 mAh, 32.4 V nominal, 37.8 V charge limit (9 x 3.6 V / 9 x 4.2 V), and this robot reads 36.5-37.0 V while running. Check the battery label if yours differs.",
+  "series_cells": 9
 }
