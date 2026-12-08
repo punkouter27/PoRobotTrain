@@ -1,0 +1,45 @@
+@* The Run page's one behaviour list (owner 2026-12-07): a dropdown at the top of step 2, grouped 1 on the stand,
+   2 lying down, 3 open field (BehaviourCatalog). Group titles and behaviours that still need training are listed but
+   cannot be picked. *@
+<div class="bp">
+    <RadzenDropDown TValue="string" class="assist-input bp-drop" Data="@Items" TextProperty="Text" ValueProperty="Key" DisabledProperty="Disabled"
+                    Value="@Value" Change="@(v => OnPick(v as string))" aria-label="Behaviour"
+                    Placeholder="@(Items.Count == 0 ? "Loading the behaviours…" : "Choose a behaviour")" PopupStyle="max-height:60vh;overflow:auto">
+        <Template>
+            @{ var it = (BehaviourCatalog.Item)context; }
+            @if (it.Header)
+            {
+                <span class="bp-head">@it.Text</span>
+            }
+            else
+            {
+                <span class="bp-item @(it.Disabled ? "bp-item--off" : string.Empty)" title="@it.Why">@it.Text</span>
+            }
+        </Template>
+        <ValueTemplate>
+            @{ var it = (BehaviourCatalog.Item)context; }
+            <span>@BehaviourCatalog.ShortOf(it.Group) › @it.Text</span>
+        </ValueTemplate>
+    </RadzenDropDown>
+</div>
+
+@code {
+    /// <summary>The picked behaviour: "skill:&lt;id&gt;" or "brain:&lt;path&gt;".</summary>
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter] public IReadOnlyList<BehaviourInfoDto> Behaviours { get; set; } = [];
+
+    [Parameter] public IReadOnlyList<UniteBrainDto> Brains { get; set; } = [];
+
+    private List<BehaviourCatalog.Item> Items => Behaviours.Count == 0 && Brains.Count == 0 ? [] : BehaviourCatalog.Build(Behaviours, Brains);
+
+    private async Task OnPick(string? key)
+    {
+        if (key is not null && key != Value && (BehaviourCatalog.IsSkill(key) || BehaviourCatalog.IsBrain(key)))
+        {
+            await ValueChanged.InvokeAsync(key);
+        }
+    }
+}

@@ -1,41 +1,36 @@
 @page "/"
 @implements IDisposable
 @inject UiState Ui
-@inject NavigationManager Nav
+@inject RobotApiClient Api
 
 <PageTitle>Run — PoRobotTrain</PageTitle>
 
-@* RUN: the one page for everything the robot does (2026-12-07; it holds the former Operate page and "Run on the R1",
-   which repeated the same connect / check / play steps). Always three steps, left to right: 1 READY (connection, robot
-   code, pre-flight, diagnostics, the red STOP: the same panel whatever runs), 2 and 3 depend on two switches: where the
-   robot is (on the stand / lying flat) and what to run there (a head skill, a brain stage, a single joint, the leg
-   sweeps). Every gate is the service's. Old addresses (/r1, /stand, /bringup, /lying) open this page. *@
+@* RUN: the one page for everything the robot does. Always three steps, left to right: 1 READY (connection, robot
+   code, pre-flight, diagnostics, the red STOP: the same panel whatever runs), 2 choose a behaviour from one dropdown
+   grouped 1 on the stand / 2 lying down / 3 open field (owner 2026-12-07) and play it on the virtual robot in 3D,
+   3 copy it to the real R1 and play it there. A head skill or a brain decides which panel draws steps 2 and 3; every
+   gate is the service's. One joint and Leg sweeps are tools, not behaviours. Old addresses (/r1, /stand, /bringup,
+   /lying) and their ?do= / ?posture= still open the matching view. *@
 <div class="bench-page">
     <section class="po-card bench-head r1-head">
         <div>
             <div class="sp-title">
                 <h1 class="dash-h1">RUN</h1>
                 @* the real R1's joints against where this run starts them (owner 2026-12-08): a chip that opens a drawer *@
-                @if (_do is "skill" or "brain")
+                @if (_tool is null && _pick is not null)
                 {
-                    <StartPosePanel Mode="@(_do == "skill" ? "head" : "brain")" />
+                    <StartPosePanel Mode="@(BehaviourCatalog.IsSkill(_pick) ? "head" : "brain")" />
                 }
             </div>
             <span class="po-muted">@Blurb</span>
         </div>
         <div class="r1-switches">
-            <div class="size-row" role="group" aria-label="Where the robot is">
-                <span class="ctrl-label">The R1 is</span>
-                @foreach (var (id, label) in Postures)
+            <div class="size-row" role="group" aria-label="Tools">
+                <span class="ctrl-label">Tools</span>
+                @foreach (var (id, label, title) in Tools)
                 {
-                    <RadzenButton class="@($"po-plain po-chip {(_posture == id ? "active" : string.Empty)}")" aria-pressed="@(_posture == id ? "true" : "false")" Click="() => SetPosture(id)">@label</RadzenButton>
-                }
-            </div>
-            <div class="size-row" role="group" aria-label="What to run">
-                <span class="ctrl-label">Run</span>
-                @foreach (var (id, label) in Activities)
-                {
-                    <RadzenButton class="@($"po-plain po-chip {(_do == id ? "active" : string.Empty)}")" aria-pressed="@(_do == id ? "true" : "false")" Click="() => _do = id">@label</RadzenButton>
+                    <RadzenButton class="@($"po-plain po-chip {(_tool == id ? "active" : string.Empty)}")" aria-pressed="@(_tool == id ? "true" : "false")" title="@title"
+                                  Click="() => _tool = _tool == id ? null : id">@label</RadzenButton>
                 }
             </div>
         </div>
@@ -43,35 +38,44 @@
 
     <div class="bench-grid bench-grid--stand">
         @* head skills are judged by the "skill" pre-flight (played on the virtual robot first); everything else by "bench" *@
-        <ReadyPanel Scope="@(_do == "skill" ? "skill" : "bench")" />
-        @switch (_do)
+        <ReadyPanel Scope="@(_tool is null && BehaviourCatalog.IsSkill(_pick) ? "skill" : "bench")" />
+        @if (_tool == "jog")
         {
-            case "skill":
-                <HeadSkillPanel Behaviour="@BehaviourQuery" Amp="@AmpQuery" Joint="@JointQuery" Version="@VersionQuery" AutoPlay="@(PlayQuery == "1")" />
-                break;
-            case "jog":
-                <JogPanel />
-                break;
-            case "sweeps":
-                <SweepPanel />
-                break;
-            default:
-                <BrainStagePanel Posture="@_posture" />
-                break;
+            <JogPanel />
+        }
+        else if (_tool == "sweeps")
+        {
+            <SweepPanel />
+        }
+        else if (BehaviourCatalog.IsBrain(_pick))
+        {
+            <BrainStagePanel BrainPath="@BehaviourCatalog.IdOf(_pick)" Picker="@Picker" />
+        }
+        else
+        {
+            <HeadSkillPanel Behaviour="@BehaviourCatalog.IdOf(_pick)" FromLink="@(BehaviourQuery is { Length: > 0 } q && _pick == BehaviourCatalog.SkillKey(q))"
+                            BehaviourChanged="OnSkillFallback" Amp="@AmpQuery" Joint="@JointQuery" Version="@VersionQuery" AutoPlay="@(PlayQuery == "1")" Picker="@Picker" />
         }
     </div>
 </div>
 
 @code {
-    private static readonly (string Id, string Label)[] Postures = [("stand", "On the stand"), ("lying", "Lying flat")];
+    private static readonly (string Id, string Label, string Title)[] Tools =
+    [
+        ("jog", "One joint", "On the stand: move one joint a few degrees, virtual or real"),
+        ("sweeps", "Leg sweeps", "Lying flat: sweep one leg joint at a time to tune the virtual robot's legs"),
+    ];
 
-    /// <summary>Old links: /stand → ?do=jog, /lying → ?posture=lying.</summary>
+    /// <summary>Old links: /stand → ?do=jog, /lying → ?posture=lying, /bringup → ?do=brain.</summary>
     [SupplyParameterFromQuery(Name = "posture")] public string? PostureQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "do")] public string? DoQuery { get; set; }
 
     // the Library's "Use" and "Play" links for a head skill: /?behaviour=..&amp=..&version=..&play=1
     [SupplyParameterFromQuery(Name = "behaviour")] public string? BehaviourQuery { get; set; }
+
+    // a whole-body brain by its path: /?brain=..
+    [SupplyParameterFromQuery(Name = "brain")] public string? BrainQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "amp")] public double? AmpQuery { get; set; }
 
@@ -81,51 +85,66 @@
 
     [SupplyParameterFromQuery(Name = "play")] public string? PlayQuery { get; set; }
 
-    private string _posture = "stand";
-    private string _do = "skill";
-    private bool _fromQuery;
+    private string? _pick;
+    private string? _tool;
+    private string? _wantGroup; // ?do=brain / ?posture=lying: the first brain of that group once the library loads
+    private UniteLibraryDto? _lib;
 
-    private (string Id, string Label)[] Activities => _posture == "lying"
-        ? [("brain", "A brain"), ("sweeps", "Leg sweeps")]
-        : [("skill", "A head skill"), ("brain", "A brain"), ("jog", "One joint")];
+    private IReadOnlyList<UniteBrainDto> Brains => _lib?.Brains ?? [];
 
-    private string Blurb => (_posture, _do) switch
+    private RenderFragment Picker => __builder =>
     {
-        ("stand", "skill") => "The R1 hangs on its stand. Choose a head skill, play it on the virtual robot, then check and play it on the real R1.",
-        ("stand", "jog") => "The R1 hangs on its stand. Move one joint by a few degrees, on the virtual robot or the real one, and see its readings and camera.",
-        ("lying", "sweeps") => "The R1 lies on its back on the floor. Sweep one leg joint at a time, slowly, to tune the virtual robot's legs.",
-        ("lying", _) => "The R1 lies on its back on the floor. Take a lying-flat brain to it: rehearse, send, run, then compare the run with the rehearsal.",
-        _ => "The R1 hangs on its stand. Take a brain to it one stage at a time: rehearse, send, run, then compare the run with the rehearsal.",
+        <BehaviourPicker Value="@_pick" ValueChanged="Pick" Behaviours="@(Ui.Status?.Behaviours ?? [])" Brains="@Brains" />
     };
 
-    protected override void OnInitialized() => Ui.Changed += OnChanged;
+    private string Group => BehaviourCatalog.GroupOf(_pick, Brains);
 
-    protected override void OnParametersSet()
+    private string Blurb => _tool switch
     {
-        if (_fromQuery)
+        "jog" => "The R1 hangs on its stand. Move one joint by a few degrees, on the virtual robot or the real one, and see its readings and camera.",
+        "sweeps" => "The R1 lies on its back on the floor. Sweep one leg joint at a time, slowly, to tune the virtual robot's legs.",
+        _ => $"{BehaviourCatalog.ShortOf(Group)}: {BehaviourCatalog.HintOf(Group).ToLowerInvariant()}. Choose a behaviour in step 2 and play it on the virtual robot, then copy it to the real R1 and play it there in step 3.",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnChanged;
+        ReadAddress();
+        await Ui.InitAsync();
+        _pick ??= BehaviourCatalog.SkillKey(Ui.LastSkill);
+        _lib = (await Api.GetAsync("unite/brains", RobotJsonContext.Default.UniteLibraryDto)).Value;
+        if (_wantGroup is not null && Brains.FirstOrDefault(b => b.Playable && BehaviourCatalog.GroupOf(b) == _wantGroup) is { } first)
         {
-            return; // the address only chooses the starting view; after that the chips do
-        }
-        _fromQuery = true;
-        _posture = PostureQuery == "lying" ? "lying" : "stand";
-        // a head skill is the home view; a link that names a skill always opens it
-        _do = BehaviourQuery is { Length: > 0 } ? "skill"
-            : Activities.Any(a => a.Id == DoQuery) ? DoQuery!
-            : Activities[0].Id;
-        if (_do == "skill")
-        {
-            _posture = "stand";
+            _pick = BehaviourCatalog.BrainKey(first.Path);
         }
     }
 
-    private void SetPosture(string id)
+    /// <summary>The address only chooses the starting view; after that the dropdown and the tools do.</summary>
+    private void ReadAddress()
     {
-        _posture = id;
-        if (Activities.All(a => a.Id != _do))
+        _tool = DoQuery is "jog" or "sweeps" && BehaviourQuery is not { Length: > 0 } ? DoQuery : null;
+        if (BehaviourQuery is { Length: > 0 } b)
         {
-            _do = id == "lying" ? "brain" : "skill"; // head skills and "One joint" are stand tools, "Leg sweeps" a lying-flat one
+            _pick = BehaviourCatalog.SkillKey(b);
+        }
+        else if (BrainQuery is { Length: > 0 } path)
+        {
+            _pick = BehaviourCatalog.BrainKey(path);
+        }
+        else if (PostureQuery == "lying" || DoQuery == "brain")
+        {
+            _wantGroup = PostureQuery == "lying" ? BehaviourCatalog.Lying : BehaviourCatalog.Stand;
         }
     }
+
+    private void Pick(string key)
+    {
+        _pick = key;
+        _tool = null;
+    }
+
+    /// <summary>The head-skill panel moved off a skill that cannot play: show what it chose.</summary>
+    private void OnSkillFallback(string id) => _pick = BehaviourCatalog.SkillKey(id);
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 

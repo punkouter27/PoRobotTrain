@@ -808,3 +808,12 @@ h1[tabindex="-1"]:focus { outline: none; }
 .sp-row--notused { opacity: .45; }
 .sp-txt--off { color: var(--po-warn); font-weight: 700; }
 .sp-txt--far { color: var(--po-bad); font-weight: 700; }
+
+/* ---- 2026-12-07: one behaviour dropdown at the top of step 2, grouped 1 on the stand / 2 lying down / 3 open field
+   (Features/Bench/BehaviourPicker.razor); group titles are disabled rows ---- */
+.bp { flex: 0 0 auto; }
+.bp-drop { width: 100%; }
+.bp-head { font-size: 11px; letter-spacing: .06em; font-weight: 700; color: var(--po-muted); }
+.bp-item { padding-left: 12px; }
+.bp-item--off { opacity: .55; }
+.rz-dropdown-item.rz-state-disabled:has(.bp-head) { opacity: 1; cursor: default; margin-top: 4px; }
