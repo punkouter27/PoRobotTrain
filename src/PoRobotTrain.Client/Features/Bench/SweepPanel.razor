@@ -46,10 +46,7 @@
     {
         <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
     }
-    @if (Ui.Advanced)
-    {
-        <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
-    }
+    <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
 </section>
 
 <section class="po-card bench-col" aria-label="Sweep logs, fit and compare">

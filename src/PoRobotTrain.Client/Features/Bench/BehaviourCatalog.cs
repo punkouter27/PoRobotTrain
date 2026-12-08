@@ -65,7 +65,7 @@ public static class BehaviourCatalog
                     var locked = b.Kind == "trained" && !b.Ready;
                     var kind = b.Kind == "trained" ? "head skill" : "coded head move";
                     return new Item(SkillKey(b.Id), $"{b.Label} · {kind}{(locked ? " (needs training)" : string.Empty)}", id, locked, false,
-                        locked ? "Needs training: see the Library" : null);
+                        locked ? "Needs training: open Library to inspect" : null);
                 }));
             }
             items.AddRange(brains.Where(b => GroupOf(b) == id).OrderBy(b => b.Skill ?? b.Name, StringComparer.OrdinalIgnoreCase).Select(b =>

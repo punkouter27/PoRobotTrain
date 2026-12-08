@@ -21,7 +21,7 @@ param(
     [string]$Before = "HEAD~1",
     [string]$BeforeDir = "",
     [string]$AfterDir = "",
-    [string[]]$Routes = @("/", "/diag", "/skills"),
+    [string[]]$Routes = @("/", "/?do=library", "/diag"),
     [string]$Notes = "",
     [int]$Port = 5090,
     [int]$WaitSeconds = 3,

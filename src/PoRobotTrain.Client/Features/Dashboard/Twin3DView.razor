@@ -70,6 +70,8 @@
     [Parameter] public bool WantReal { get; set; }
     [Parameter] public bool RealConnected { get; set; }
     [Parameter] public string Camera { get; set; } = "iso";
+    /// <summary>3D environment: "stand" (on the stand), "supine" (lying on back), or "field" (open field).</summary>
+    [Parameter] public string Environment { get; set; } = "stand";
     [Parameter] public TwinPreview? Preview { get; set; }
     [Parameter] public string? Job { get; set; }
     [Parameter] public IReadOnlyDictionary<string, JobResultDto>? Results { get; set; }
@@ -92,6 +94,7 @@
     private bool _bloom;
     private static readonly string[] OverlayModes = ["status", "thermal", "torque", "error"];
     private string? _lastCamera;
+    private string? _lastEnv;
     private string? _lastStateJson;
     private TwinFeedback _feedback = TwinFeedback.Empty;
     private TwinKinematics? _fk;
@@ -111,7 +114,8 @@
             try
             {
                 _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/twin/twin.js");
-                _twin = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, new Dictionary<string, string> { ["base"] = "twin/" });
+                _twin = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, new Dictionary<string, string> { ["base"] = "twin/", ["environment"] = Environment });
+                _lastEnv = Environment;
                 _ready = true;
                 await RefreshInfoAsync("infoJson");
                 await PushAsync();
@@ -155,10 +159,18 @@
         }
         try
         {
+            if (_lastEnv != Environment)
+            {
+                _lastEnv = Environment;
+                await _twin.InvokeVoidAsync("setEnvironment", Environment);
+            }
             if (_lastCamera != Camera)
             {
                 _lastCamera = Camera;
-                await _twin.InvokeVoidAsync("setCamera", Camera);
+                if (Environment == "stand")
+                {
+                    await _twin.InvokeVoidAsync("setCamera", Camera);
+                }
             }
 
             var state = new TwinState(

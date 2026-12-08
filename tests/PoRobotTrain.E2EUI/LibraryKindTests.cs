@@ -24,6 +24,19 @@ public sealed class LibraryKindTests(BrowserFixture fx)
             {
                 Assert.True(await card.Locator(".kind-pill--stand").CountAsync() > 0, "the stand filter lists stand behaviours only");
             }
+
+            // Consolidated Run page checks: no Advanced checkbox, 3 virtual environments, Section 2 COPY TO ROBOT button, and updated Help guide
+            await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            await page.Locator(".env-bar .po-chip").First.WaitForAsync(new() { Timeout = 15_000 });
+            Assert.Equal(0, await page.Locator(".adv-toggle").CountAsync());
+            Assert.Equal(3, await page.Locator(".env-bar .po-chip").CountAsync());
+            Assert.Equal(1, await page.Locator(".hs-col--virtual [data-test='copy-to-robot']").CountAsync());
+
+            await page.Locator(".help-btn").ClickAsync();
+            await page.Locator("#help-drawer .help-md h2").First.WaitForAsync(new() { Timeout = 10_000 });
+            var helpTitle = await page.Locator("#help-drawer .help-md h2").First.TextContentAsync();
+            Assert.Contains("UI Guide", helpTitle ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
             Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally

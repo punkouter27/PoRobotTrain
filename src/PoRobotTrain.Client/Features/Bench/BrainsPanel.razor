@@ -10,7 +10,7 @@
    and the in-app twin player: any brain on the stand / ground / gantry / supine scene with its skill command. Display
    and simulation only: nothing on this page reaches the robot. *@
 <div class="bench-page">
-    <div class="po-muted bench-note">Whole-body brains from PoPunkouterSoftware. Play one on the virtual robot here (nothing on this tab moves the real R1); to run one on the robot, open <a href="/?do=brain">Run</a> and choose it in step 2's behaviour list.</div>
+    <div class="po-muted bench-note">Whole-body brains from PoPunkouterSoftware. Play one on the virtual robot here (nothing here moves the real R1), or press <b>Use on Run</b> to rehearse and copy it to the real R1.</div>
 
     <div class="bench-grid bench-grid--brains">
         <section class="po-card bench-col" aria-label="Brain library">
@@ -137,6 +137,10 @@
                 <div class="btn-row">
                     <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(!_sel.Playable || _busy)" Click="PlayAsync">▶ Play on virtual robot</RadzenButton>
                     <RadzenButton class="po-plain po-btn" Disabled="@(_play is not { Running: true } || _busy)" Click="StopAsync">Stop</RadzenButton>
+                    @if (OnUse.HasDelegate)
+                    {
+                        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!_sel.Playable || _busy)" title="Open Run with this brain selected" Click="() => OnUse.InvokeAsync(_sel.Path)">Use on Run</RadzenButton>
+                    }
                 </div>
                 <div class="sub-title">ACCEPTANCE <span class="po-muted">(accept_brain.ps1 on the twin)</span></div>
                 <div class="btn-row">
@@ -157,6 +161,9 @@
 </div>
 
 @code {
+    /// <summary>Opens the Run view with the selected brain loaded in step 2.</summary>
+    [Parameter] public EventCallback<string> OnUse { get; set; }
+
     private static readonly string[] Scenes = ["auto", "stand", "ground", "gantry", "supine"];
     private static readonly string[] Axes = ["vx", "vy", "wz"];
 

@@ -3,12 +3,12 @@
 @inject RobotApiClient Api
 @inject UiState Ui
 
-@* "Is the R1 ready?" in one place (step 1 of every real-robot flow): the connection (one Connect button; the service
-   then keeps the reading fresh by itself), the robot's code version with its update button, the one pre-flight list,
-   the read-only diagnostics run, and the red STOP. All read-only: nothing here powers a motor. *@
-<section class="po-card bench-col ready" aria-label="Is the R1 ready">
+@* Card 1 — Physical robot diagnostics & read-only hardware verification (nothing here powers a motor).
+   Connect / Read again, Run diagnostics (all checks), Joints vs start drawer, current physical angles for all 26
+   joints, robot code version/update, pre-flight list, and the red STOP anchored at the bottom. *@
+<section class="po-card bench-col hs-col hs-col--diag ready" aria-label="Physical robot diagnostics">
     <div class="sec-hdr">
-        <span class="sub-title">1 · READY</span>
+        <span class="sub-title sub-title--diag">1 · PHYSICAL ROBOT · DIAGNOSTICS</span>
         <span class="po-pill @(Ui.RealConnected ? "po-pill--ok" : "po-pill--bad")">@(Ui.RealConnected ? "R1 CONNECTED" : "R1 NOT CONNECTED")</span>
     </div>
 
@@ -18,36 +18,71 @@
         {
             <span>Battery</span><b>@(t.BusV is { } bv ? F(bv, "0.0") + " V" : "—")</b>
             <span>Hottest motor</span><b>@(t.MaxTempC is { } mt ? $"{mt} °C ({t.HotJoint})" : "—")</b>
+            <span>Body tilt (IMU)</span><b>@ImuText(t)</b>
+            <span>Motors</span><b>@(t.QDeg is { Length: >= 26 } ? $"{t.ActiveMotors ?? 0}/26" : "—")</b>
         }
     </div>
     <div class="btn-row">
-        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@Busy" title="Reads the robot's joints, temperatures and battery over the cable. No motor power." Click="ConnectAsync">@(Ui.RealConnected ? "Read again" : _connecting ? "Looking for the R1…" : "Connect")</RadzenButton>
+        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@Busy" title="Reads the robot's 26 joints, temperatures, IMU and battery over the cable. No motor power." Click="ConnectAsync">@(Ui.RealConnected ? "Read again" : _connecting ? "Looking for the R1…" : "Connect")</RadzenButton>
         <RadzenButton class="po-plain po-btn" Disabled="@(Busy || !Ui.RealConnected)" title="@(Ui.RealConnected ? "Checks connection, temperatures, battery, joint ranges and IMU. No motor power." : "Connect first")" Click="DiagnosticsAsync">@(_diagBusy ? "Checking…" : "Run diagnostics")</RadzenButton>
+        <StartPosePanel Mode="@StartPoseMode" />
     </div>
     @if (_msg is not null)
     {
         <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
     }
-    @if (_diag is { } rep && (!rep.Passed || Ui.Advanced))
+    @if (_diag is { } rep)
     {
         <div class="bench-rows">
-            @foreach (var r in rep.Rows.Where(r => Ui.Advanced || r.Status != "pass"))
+            @foreach (var r in rep.Rows)
             {
                 <div class="bench-row"><span class="po-pill @(r.Status == "pass" ? "po-pill--ok" : r.Status == "fail" ? "po-pill--bad" : "po-pill--warn")">@r.Status</span> @r.Label@(r.Detail is { Length: > 0 } d ? $": {d}" : string.Empty)</div>
             }
         </div>
     }
 
+    <details class="ops-details ready-joints" open="@(Real?.QDeg is { Length: >= 26 })">
+        <summary>Physical joint positions (@(Real?.QDeg is { Length: >= 26 } ? $"26 joints · {UiFormat.Age(Real.AgeS)}" : "no reading yet"))</summary>
+        @if (Real?.QDeg is { Length: >= 26 } q)
+        {
+            <div class="ready-joints__grid">
+                @foreach (var grp in RobotJointCatalog.GroupOrder)
+                {
+                    var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
+                    <div class="ready-joints__grp">
+                        <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
+                        @foreach (var j in items)
+                        {
+                            <div class="ready-joints__row">
+                                <span>@j.DisplayLabel</span>
+                                <b>@($"{q[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="po-muted">Press <b>Connect</b> above to read all 26 physical joint angles from the R1 (no motor power).</div>
+        }
+    </details>
+
     <RobotCodeRow />
     <PreflightList @ref="_pre" Scope="@Scope" OnChecked="@(ok => OnPreflight.InvokeAsync(ok))" />
-    @* the red STOP: one per page, here in step 1 whatever runs; on phones it docks to the bottom of the screen while the
-       R1 is connected *@
-    <EstopButton Pinned="@Ui.RealConnected" />
+
+    @* the red STOP: one per page, anchored at the bottom of Card 1 whatever runs; on phones it docks to the bottom while connected *@
+    <div class="col-foot">
+        <EstopButton Pinned="@Ui.RealConnected" />
+    </div>
 </section>
 
 @code {
     /// <summary>Which pre-flight applies: "skill" (a head skill) or "bench" (brains, lying-flat tests, jog).</summary>
     [Parameter] public string Scope { get; set; } = "bench";
+
+    /// <summary>Start-pose drawer mode: "head" (head skills) or "brain" (whole-body brains).</summary>
+    [Parameter] public string StartPoseMode { get; set; } = "brain";
 
     /// <summary>Raised when the pre-flight list reloads, with whether it passes.</summary>
     [Parameter] public EventCallback<bool> OnPreflight { get; set; }
@@ -60,6 +95,10 @@
     private bool _diagBusy;
 
     private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private static string ImuText(TelemetryReadoutDto t) => t.ImuRpyDeg is { Length: >= 3 } r
+        ? $"{F(r[0], "+0.0;-0.0;0.0")} / {F(r[1], "+0.0;-0.0;0.0")} / {F(r[2], "+0.0;-0.0;0.0")}°"
+        : "—";
 
     private TelemetryReadoutDto? Real => Ui.RealConnected ? Ui.Status?.Telemetry?.GetValueOrDefault("real") : null;
 

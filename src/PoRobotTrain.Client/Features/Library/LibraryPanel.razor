@@ -1,33 +1,25 @@
-@page "/skills"
 @using System.Globalization
 @using PoRobotTrain.Client.Features.Skills
 @implements IDisposable
 @inject RobotApiClient Api
 @inject UiState Ui
-@inject NavigationManager Nav
 @inject IValidator<VerifySkillRequest> VerifyValidator
 @inject IValidator<RejectSkillRequest> RejectValidator
 
-<PageTitle>Library — PoRobotTrain</PageTitle>
-
-@* SKILLS: the one page for everything the robot can play (/skills and /library both open it). No training here: brains
-   are trained and evaluated in PoPunkouterSoftware (owner decision 2026-12-03); this page lists the installed ones.
-   Per skill: status, accuracy, Use (opens Robots with it selected), Copy to robot, Share (portable world behaviours
-   only, docs/prd.md rule 4b), and its stored sessions folded underneath: when, accuracy, check, the three promotion
-   gates (docs/prd.md E2), Play / Results / Make active / Mark stand-proven / Reject. Then the taught poses. Advanced
-   adds the raw numbers. Running on the real robot stays on the Robots page. *@
+@* LIBRARY PANEL (consolidated into the Run page, 2026-12-07; /skills, /library and /brains redirect to /?do=library).
+   No training here: brains are trained and evaluated in PoPunkouterSoftware (owner decision 2026-12-03); this panel
+   lists the installed head skills and whole-body UNITE brains. Per head skill: status, accuracy, Use (opens Run with
+   it selected), Copy to robot, Share (portable world behaviours only, docs/prd.md rule 4b), and stored sessions folded
+   underneath: when, data, time, ONNX size, accuracy, check, the three promotion gates (docs/prd.md E2), Play / Results
+   / Make active / Mark stand-proven / Reject. Running on the real robot stays in the Run page's 3-step view. *@
 <div class="lib-page lib-page--stack">
     <section class="po-card">
         <div class="ctrl-top">
-            <div>
-                <h1 class="dash-h1">LIBRARY</h1>
-                <span class="po-muted">Everything the R1 can play, trained in PoPunkouterSoftware. <b>Head skills</b> open on <a href="/">Run</a> with Use; <b>whole-body brains</b> go to the robot on <a href="/?do=brain">Run</a>: choose one in step 2's behaviour list (on the stand, lying down or open field).</span>
+            <div class="lib-tabs" role="tablist" aria-label="What to show">
+                <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Head skills (@Skills.Count)</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_view == "brains" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "brains") ? "true" : "false")" Click='() => _view = "brains"'>Whole-body brains</RadzenButton>
             </div>
             <span class="po-pill @(Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Ui.Online ? "READY" : "OFFLINE")</span>
-        </div>
-        <div class="lib-tabs" role="tablist" aria-label="What to show">
-            <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Head skills (@Skills.Count)</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_view == "brains" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "brains") ? "true" : "false")" Click='() => _view = "brains"'>Whole-body brains</RadzenButton>
         </div>
         <div class="btn-row">
             @if (!Ui.Online)
@@ -38,7 +30,7 @@
             {
                 <span class="po-muted">Busy: @Ui.Status?.Job is running.</span>
             }
-            else if (Ui.Advanced)
+            else
             {
                 <span class="po-muted">New brains are UNITE brains (131 → 28, with a <code>policy.json</code> sidecar), trained and evaluated in PoPunkouterSoftware; the same <code>policy.onnx</code> runs on the virtual robot and on the R1.</span>
             }
@@ -66,7 +58,7 @@
 
     @if (_view == "brains")
     {
-        <BrainsPanel />
+        <BrainsPanel OnUse="OnUseBrain" />
     }
     @if (_view == "trained")
     {
@@ -112,7 +104,7 @@
                 }
                 <span>Moves: @string.Join(" + ", s.Powered.Select(j => j.Replace('_', ' ')))</span>
                 <span>On the robot: <b>@RobotText(s)</b></span>
-                @if (Ui.Advanced && s.State == "ready")
+                @if (s.State == "ready")
                 {
                     <span>Nominal @UiFormat.Deg(s.NominalErrDeg) · randomised @UiFormat.Deg(s.RandomisedErrDeg)</span>
                     <span>Trained @Short(s.TrainedAt) · validated @Short(s.ValidatedAt)</span>
@@ -120,10 +112,10 @@
             </div>
             @if (s.State != "ready")
             {
-                <div class="why">@(Ui.Advanced ? s.Reason : WhyPlain(s.State))</div>
+                <div class="why">@(string.IsNullOrWhiteSpace(s.Reason) ? WhyPlain(s.State) : s.Reason)</div>
             }
             <div class="lib-actions">
-                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open the Robots page with this skill selected" : "No validated brain installed")" Click="() => Use(s.Id)">Use</RadzenButton>
+                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Open Run with this skill selected" : "No validated brain installed")" Click="() => UseAsync(s.Id)">Use</RadzenButton>
                 <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle)" title="Copies the active version to the robot; nothing moves" Click="() => PushAsync(s.Id)">
                     @(IsJob("push") && _busySkill == s.Id ? "Copying…" : "Copy to robot")
                 </RadzenButton>
@@ -144,22 +136,21 @@
 
             @if (open)
             {
-                var cols = Ui.Advanced ? 10 : 6;
+                const int cols = 10;
                 <div class="lib-table-wrap">
                     <table class="lib-table">
                         <thead>
                             <tr>
                                 <th>Session</th>
-                                @if (Ui.Advanced)
-                                {
-                                    <th>Kind</th>
-                                }
+                                <th>Kind</th>
                                 <th>Trained</th>
-                                @if (Ui.Advanced)
-                                {
-                                    <th>Data trained on</th><th>Time</th><th>ONNX</th>
-                                }
-                                <th>Accuracy</th><th>Check</th><th title="Virtual check, then a run on the real R1 on its stand, then your verification">Gates</th><th></th>
+                                <th>Data trained on</th>
+                                <th>Time</th>
+                                <th>ONNX</th>
+                                <th>Accuracy</th>
+                                <th>Check</th>
+                                <th title="Virtual check, then a run on the real R1 on its stand, then your verification">Gates</th>
+                                <th></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -168,24 +159,18 @@
                                 var resultsOpen = _openSkill == s.Id && _openVersion == v.Version;
                                 <tr class="@(v.Active ? "active" : string.Empty)">
                                     <td><b>v@(v.Version)</b>@(v.Active ? " · active" : string.Empty)</td>
-                                    @if (Ui.Advanced)
-                                    {
-                                        <td><KindPill Kind="@v.Kind" Portable="v.Portable" /></td>
-                                    }
+                                    <td><KindPill Kind="@v.Kind" Portable="v.Portable" /></td>
                                     <td>@Short(v.TrainedAt)</td>
-                                    @if (Ui.Advanced)
-                                    {
-                                        <td title="@(v.Iters) iterations × @(v.NumEnvs) virtual robots in parallel">@Data(v)</td>
-                                        <td title="@v.Device">@(v.TrainTimeS is double t ? $"{t / 60:0.0} min" : "—")@(v.Device is { Length: > 0 } dv ? $" · {UiFormat.ShortDevice(dv)}" : string.Empty)</td>
-                                        <td>@Size(v.OnnxBytes)</td>
-                                    }
+                                    <td title="@(v.Iters) iterations × @(v.NumEnvs) virtual robots in parallel">@Data(v)</td>
+                                    <td title="@v.Device">@(v.TrainTimeS is double t ? $"{t / 60:0.0} min" : "—")@(v.Device is { Length: > 0 } dv ? $" · {UiFormat.ShortDevice(dv)}" : string.Empty)</td>
+                                    <td>@Size(v.OnnxBytes)</td>
                                     <td>@Accuracy(v.TrackErrDeg)</td>
                                     <td class="@(v.Passed ? "pass" : "fail")">@(v.Passed ? "✓ passed" : "✕ did not pass")</td>
                                     <td>@Gates(v)</td>
                                     <td class="lib-row-actions">
                                         @if (v.Passed)
                                         {
-                                            <a class="po-btn po-btn--blue lib-play" href="@PlayHref(s.Id, v.Version)" title="Plays exactly this session on the virtual robot">▶ Play</a>
+                                            <RadzenButton class="po-plain po-btn po-btn--blue lib-play" title="Plays exactly this session on the virtual robot" Click="() => PlaySessionAsync(s.Id, v.Version)">▶ Play</RadzenButton>
                                         }
                                         <RadzenButton class="po-plain lib-link" Click="() => ToggleAsync(s.Id, v.Version)">@(resultsOpen ? "Hide results" : "Results")</RadzenButton>
                                         @if (v.Stage == "physical_passed")
@@ -226,6 +211,14 @@
 </div>
 
 @code {
+    public sealed record SkillPick(string SkillId, int? Version = null, bool AutoPlay = false);
+
+    [Parameter] public string? InitialView { get; set; }
+
+    [Parameter] public EventCallback<SkillPick> OnUseSkill { get; set; }
+
+    [Parameter] public EventCallback<string> OnUseBrain { get; set; }
+
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private string? _toast;
@@ -242,6 +235,7 @@
     private int _openVersion;
     private SkillDetailDto? _detail;
     private string _view = "trained";
+    private string? _lastInitialView;
 
     /// <summary>Skills whose training sessions are unfolded.</summary>
     private readonly HashSet<string> _sessions = [];
@@ -256,7 +250,9 @@
 
     private IDisposable? _pollLease;
 
-    private void Use(string id) => Nav.NavigateTo($"/?behaviour={Uri.EscapeDataString(id)}");
+    private Task UseAsync(string id) => OnUseSkill.InvokeAsync(new SkillPick(id));
+
+    private Task PlaySessionAsync(string id, int version) => OnUseSkill.InvokeAsync(new SkillPick(id, version, AutoPlay: true));
 
     private static string WhyPlain(string state) => state switch
     {
@@ -281,8 +277,6 @@
     private int KindCount(string kind) => Skills.Count(s => HasKind(s, kind));
     private bool IsIdle => Ui.Online && string.IsNullOrEmpty(Ui.Status?.Job);
     private bool IsJob(string j) => string.Equals(Ui.Status?.Job, j, StringComparison.OrdinalIgnoreCase);
-
-    private string PlayHref(string id, int version) => $"/?behaviour={Uri.EscapeDataString(id)}&version={version}&play=1";
 
     private static string RobotText(SkillInfoDto s) => s.Robot is null ? "not copied"
         : s.Robot.Current ? $"v{s.Robot.Version} (up to date)" : $"v{s.Robot.Version} (older than active)";
@@ -355,13 +349,27 @@
     {
         Ui.Changed += OnChanged;
         _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(700));
-        var query = new Uri(Nav.Uri).Query.TrimStart('?').Split('&');
-        if (query.Contains("type=brains"))
-        {
-            _view = "brains"; // the old /brains address and links from the Run page land on the brains tab
-        }
+        ApplyInitialView();
         await Ui.InitAsync();
         await Ui.RefreshNowAsync();
+    }
+
+    protected override void OnParametersSet() => ApplyInitialView();
+
+    private void ApplyInitialView()
+    {
+        if (InitialView != _lastInitialView)
+        {
+            _lastInitialView = InitialView;
+            if (string.Equals(InitialView, "brains", StringComparison.OrdinalIgnoreCase))
+            {
+                _view = "brains";
+            }
+            else if (string.Equals(InitialView, "trained", StringComparison.OrdinalIgnoreCase))
+            {
+                _view = "trained";
+            }
+        }
     }
 
     private string? _prevJob;

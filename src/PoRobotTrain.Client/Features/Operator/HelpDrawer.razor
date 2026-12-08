@@ -32,17 +32,17 @@
 }
 
 @code {
-    // which document answers "how do I use this page?"
+    // which document answers "how do I use this page?" — default to the concise UI guide everywhere;
+    // all deeper engineering docs remain selectable in the dropdown above.
     private static readonly Dictionary<string, string> PageDocs = new(StringComparer.OrdinalIgnoreCase)
     {
-        [""] = "head_skills",
-        ["skills"] = "head_skills",
-        ["system"] = "robot_connection_guide",
-        ["diag"] = "web_twin",
+        [""] = "ui_guide",
+        ["system"] = "ui_guide",
+        ["diag"] = "ui_guide",
     };
 
     private bool _open;
-    private string _name = "behaviours";
+    private string _name = "ui_guide";
     private string? _error;
     private List<DocInfoDto> _docs = [];
     private ElementReference _body;
@@ -65,10 +65,7 @@
         }
         var rel = Nav.ToBaseRelativePath(Nav.Uri);
         var page = rel.Split('?', '#')[0].Trim('/');
-        // the Run page opened on a brain, a joint or the lying-flat tests: the robot path, not the head skills
-        var bench = page.Length == 0 && (rel.Contains("do=brain", StringComparison.Ordinal) || rel.Contains("brain=", StringComparison.Ordinal) || rel.Contains("do=jog", StringComparison.Ordinal)
-            || rel.Contains("do=sweeps", StringComparison.Ordinal) || rel.Contains("posture=lying", StringComparison.Ordinal));
-        var want = bench ? "unite_r1_robot_path" : PageDocs.GetValueOrDefault(page, "head_skills");
+        var want = PageDocs.GetValueOrDefault(page, "ui_guide");
         _name = _docs.Any(d => d.Name == want) ? want : _docs.FirstOrDefault()?.Name ?? want;
         await LoadAsync();
     }

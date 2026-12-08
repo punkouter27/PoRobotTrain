@@ -1,7 +1,7 @@
 @using System.Globalization
 @using PoRobotTrain.Client.Features.Dashboard.Twin
 
-<div class="po-card">
+<div class="@(Compact ? "jt-compact" : "po-card")">
     <div class="tel-header" style="flex-wrap:wrap">
         <div>
             <h2 class="tel-title">
@@ -92,7 +92,7 @@
     {
         <RadzenButton class="po-plain po-chip joints-toggle" Click="() => _showJoints = false">Hide the joint list</RadzenButton>
     }
-    <div class="groups-grid">
+    <div class="@(Compact ? "groups-grid groups-grid--compact" : "groups-grid")">
         @foreach (var grp in RobotJointCatalog.GroupOrder)
         {
             var joints = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
@@ -161,6 +161,8 @@
 
     }
 
+    @if (!Compact)
+    {
     <div class="stand-card">
         <div class="sec-hdr">
             <div>
@@ -196,6 +198,7 @@
                     OnFeedback="fb => _twinFeedback = fb" />
         }
     </div>
+    }
 
 </div>
 
@@ -233,6 +236,9 @@
 
     /// <summary>Simple view (Advanced off): the 3D virtual robot first, the 26-joint list folded away.</summary>
     [Parameter] public bool Simple { get; set; }
+
+    /// <summary>Compact mode inside Card 3: omits outer card chrome and the duplicate 3D block.</summary>
+    [Parameter] public bool Compact { get; set; }
 
     private bool _showJoints;
     private bool _showTwin;

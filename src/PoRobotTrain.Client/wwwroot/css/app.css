@@ -103,6 +103,7 @@ body {
 .action-group__lbl { font-size: 11px; font-weight: 700; color: var(--po-muted); letter-spacing: .02em; }
 .action-group__lbl--warn { color: #ffb36b; }
 .sub-title { font-size: 12px; font-weight: 700; letter-spacing: .05em; }
+.sub-title--diag { color: #5fd0df; }
 .sub-title--virtual { color: #67a3ff; }
 .sub-title--real { color: #ff9c47; }
 .status-msg { font-size: 13px; }
@@ -323,8 +324,6 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #242a3a; border:
 
 /* ---------------------------------------------------------------- simplified layout (task chooser, stepper, badge, ask bar) */
 .po-header__right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.adv-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--po-muted); cursor: pointer; }
-.adv-toggle input { accent-color: var(--po-blue); }
 .robot-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: .04em; border: 1px solid; }
 .robot-badge__dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 /* the chip is the link to the System page */
@@ -737,14 +736,21 @@ h1[tabindex="-1"]:focus { outline: none; }
 .hp-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 8px; }
 .kit .po-muted { margin-left: 4px; }
 .po-chip--step { min-width: 56px; font-variant-numeric: tabular-nums; }
-/* three steps side by side fill the window */
-.bench-grid--stand { height: calc(100vh - 214px); }
-/* ---- 2026-12-07: Operate merged into the Run page. A head skill = step 2 on the virtual robot (blue), step 3 on the
-   real R1 (orange); the 3D view takes the room the column has left ---- */
-.hs-col { border-width: 2px; }
+/* three symmetrical cards side by side fill the window cleanly */
+.bench-grid--stand { height: calc(100vh - 196px); min-height: 520px; align-items: stretch; }
+/* ---- 2026-12-07: Symmetrical 3-card Run workbench: 1 Physical diagnostics (teal), 2 Virtual 3D environment (blue),
+   3 Physical robot activation & control (orange); all cards share equal height and bottom-anchored primary actions ---- */
+.hs-col { border-width: 2px; display: flex; flex-direction: column; }
+.hs-col--diag { border-color: #2c7a86; background: #101b22; }
 .hs-col--virtual { border-color: #2770e0; background: #121a2a; }
 .hs-col--real { border-color: #a5591a; background: #1e160f; }
 .hs-col > * { flex-shrink: 0; }
+.col-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.07); }
+.jt-compact { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.jt-compact .tel-header { padding-bottom: 6px; }
+.jt-compact .tel-title { font-size: 13px; }
+.groups-grid--compact { grid-template-columns: 1fr; gap: 8px; }
+.groups-grid--compact .jrow { grid-template-columns: 90px 1fr 54px 28px; gap: 6px; font-size: 11.5px; }
 .hs-pick { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .hs-pick .chip-grid { display: flex; flex-wrap: wrap; }
 .hs-desc { font-size: 13px; }
@@ -817,3 +823,15 @@ h1[tabindex="-1"]:focus { outline: none; }
 .bp-item { padding-left: 12px; }
 .bp-item--off { opacity: .55; }
 .rz-dropdown-item.rz-state-disabled:has(.bp-head) { opacity: 1; cursor: default; margin-top: 4px; }
+
+/* ---- 2026-12-07: Section 2 3-environment bar + Section 1 physical 26-joint readout ---- */
+.env-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.env-bar .ctrl-label { margin-right: 2px; }
+.ready-joints { font-size: 12px; }
+.ready-joints > summary { cursor: pointer; font-weight: 600; color: var(--po-text); padding: 4px 0; }
+.ready-joints__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-top: 6px; }
+.ready-joints__grp { background: rgba(255,255,255,.03); border: 1px solid var(--po-border); border-radius: 6px; padding: 6px 8px; }
+.ready-joints__title { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; margin-bottom: 3px; }
+.ready-joints__row { display: flex; justify-content: space-between; gap: 6px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ready-joints__row > span { color: var(--po-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .ready-joints__grid { grid-template-columns: 1fr; } }

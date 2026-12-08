@@ -12,7 +12,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
     public event Action? Changed;
 
     public bool Loaded { get; private set; }
-    public bool Advanced { get; private set; }
 
     /// <summary>Last skill used, and its size (deg).</summary>
     public string LastSkill { get; private set; } = "neck_turn";
@@ -32,7 +31,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         {
             return;
         }
-        Advanced = await GetAsync("po.advanced") == "1";
         LastSkill = await GetAsync("po.skill") is { Length: > 0 } sk ? sk : LastSkill;
         LastSize = double.TryParse(await GetAsync("po.size"), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var sz) && sz is >= 1 and <= 30 ? sz : LastSize;
@@ -67,13 +65,6 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         Changed?.Invoke();
     }
 
-    public async Task SetAdvancedAsync(bool on)
-    {
-        Advanced = on;
-        await SetAsync("po.advanced", on ? "1" : "0");
-        Changed?.Invoke();
-    }
-
     public async Task SetSkillAsync(string skill, double size)
     {
         LastSkill = skill;
@@ -83,8 +74,21 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
         Changed?.Invoke();
     }
 
-    private TimeSpan CurrentPollInterval =>
-        _pollLeases.Count > 0 ? _pollLeases.Min() : TimeSpan.FromSeconds(2);
+    private TimeSpan CurrentPollInterval
+    {
+        get
+        {
+            if (_pollLeases.Count == 0)
+            {
+                return TimeSpan.FromSeconds(2);
+            }
+            var lease = _pollLeases.Min();
+            // Full fast cadence while a job is active; ease to 700 ms while idle so polling stays quiet between runs
+            return string.IsNullOrEmpty(Status?.Job) && lease < TimeSpan.FromMilliseconds(700)
+                ? TimeSpan.FromMilliseconds(700)
+                : lease;
+        }
+    }
 
     private async Task PollLoopAsync(CancellationToken ct)
     {

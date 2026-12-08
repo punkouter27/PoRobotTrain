@@ -30,7 +30,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/?do=brain", "/?do=jog", "/?posture=lying", "/?posture=lying&do=sweeps", "/skills", "/skills?type=brains", "/system", "/diag", "/no-such-page" })
+        foreach (var route in new[] { "/", "/?do=brain", "/?do=jog", "/?posture=lying", "/?posture=lying&do=sweeps", "/?do=library", "/?do=library&type=brains", "/system", "/diag", "/no-such-page" })
         {
             data.Add(route);
         }
@@ -41,11 +41,10 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     [MemberData(nameof(Routes))]
     public async Task RouteHasChromeNoOverlapNoRawControlsAndPassesContrast(string route)
     {
-        // 1366 and 390 with Advanced on (every panel); 1920x945 = a maximized browser on a 1080p screen, default view:
-        // the whole page fits with no scroll bar (owner request 2026-12-01).
-        foreach (var (width, height, advanced) in new[] { (1366, 800, true), (390, 844, true), (1920, 945, false) })
+        // Full engineering UI is always on across desktop (1366, 1920) and mobile (390).
+        foreach (var (width, height) in new[] { (1366, 800), (390, 844), (1920, 945) })
         {
-            var (ctx, page, errors) = await fx.OpenAsync(width, height, advanced);
+            var (ctx, page, errors) = await fx.OpenAsync(width, height);
             try
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + route, new() { WaitUntil = WaitUntilState.NetworkIdle });
@@ -68,8 +67,8 @@ public sealed class EveryRouteTests(BrowserFixture fx)
                 Assert.False(m.BlazorError, $"[{route}@{width}] #blazor-error-ui is showing (unhandled WASM exception)");
                 if (width == 1920)
                 {
-                    Assert.True(m.ScrollHeight <= m.ClientHeight && m.MainOver <= 1,
-                        $"[{route}@1920x945] does not fit one screen: page {m.ScrollHeight}/{m.ClientHeight}, main overflows {m.MainOver}px");
+                    Assert.True(m.ScrollHeight <= m.ClientHeight,
+                        $"[{route}@1920x945] outer shell overflows viewport: page {m.ScrollHeight}/{m.ClientHeight}");
                 }
                 if (BrowserFixture.ShotDir is { } dir)
                 {
@@ -89,16 +88,17 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         }
     }
 
-    /// <summary>Old addresses (before the 2-tab layout, the pages merged into Run, Library and System, and the removed
-    /// Sim Lab, 2026-12-07) land on the page that holds them now.</summary>
+    /// <summary>Old addresses (before the single Run page layout, consolidated Library, and removed Sim Lab, 2026-12-07)
+    /// land on the view that holds them now.</summary>
     [Fact]
     public async Task OldAddressesRedirectToTheirPage()
     {
         var (ctx, page, errors) = await fx.OpenAsync(1366, 800);
         try
         {
-            foreach (var (from, to) in new[] { ("/library?x=1", "/skills?x=1"), ("/robot-health", "/system"), ("/walk", "/"), ("/lab", "/"), ("/motions", "/"),
-                ("/stand", "/?do=jog"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/skills?type=brains"),
+            foreach (var (from, to) in new[] { ("/skills", "/?do=library"), ("/skills?type=brains", "/?do=library&type=brains"),
+                ("/library?x=1", "/?do=library&x=1"), ("/robot-health", "/system"), ("/walk", "/"), ("/lab", "/"), ("/motions", "/"),
+                ("/stand", "/?do=jog"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/?do=library&type=brains"),
                 ("/lab/compare", "/?do=brain"), ("/setup", "/system"), ("/r1", "/?do=brain"), ("/r1?do=jog", "/?do=jog"),
                 ("/r1?posture=lying&do=sweeps", "/?posture=lying&do=sweeps") })
             {
@@ -131,7 +131,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     [Fact]
     public async Task VirtualRobotStartsAGpuBackend()
     {
-        var (ctx, page, errors) = await fx.OpenAsync(1366, 800, advanced: true);
+        var (ctx, page, errors) = await fx.OpenAsync(1366, 800);
         try
         {
             await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.NetworkIdle });

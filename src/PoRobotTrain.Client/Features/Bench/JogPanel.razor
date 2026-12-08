@@ -69,7 +69,7 @@
     <div class="btn-row">
         <RadzenButton class="po-plain po-btn" Click="RefreshCams">Refresh pictures</RadzenButton>
     </div>
-    @if (Ui.Advanced && _cam is { } cs)
+    @if (_cam is { } cs)
     {
         <div class="po-muted">Start the camera server on the robot:</div>
         <code class="bench-code">@cs.StartCommand</code>

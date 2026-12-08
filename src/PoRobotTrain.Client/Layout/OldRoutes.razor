@@ -1,3 +1,4 @@
+@page "/skills"
 @page "/library"
 @page "/r1"
 @page "/robot-health"
@@ -12,22 +13,23 @@
 @page "/motions"
 @inject NavigationManager Nav
 
-@* Old addresses from before the 2-tab layout (and /lab, /walk: the removed walk sandbox, 2026-12-03; /motions: the
-   removed Sim Lab, 2026-12-07; /r1: merged into the Run page at /, 2026-12-07): each page has one route now; bookmarks
-   land on it. *@
+@* Old addresses from before the single Run page layout (and /lab, /walk: the removed walk sandbox, 2026-12-03;
+   /motions: the removed Sim Lab, 2026-12-07; /r1, /skills, /library, /brains: consolidated into the Run page at /,
+   2026-12-07): each page has one route now; bookmarks land on it. *@
 
 @code {
     private static readonly Dictionary<string, string> Moved = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["library"] = "/skills",
+        ["skills"] = "/?do=library",
+        ["library"] = "/?do=library",
         ["robot-health"] = "/system",
         ["walk"] = "/",
         ["lab"] = "/",
         ["motions"] = "/",
-        // 2026-12-07: one library, one Run page (/), one System page
+        // 2026-12-07: one Run page (/, including Library and Tools) and one System page
         ["r1"] = "/", // keeps ?posture= and ?do=; a bare /r1 was the brain view
         ["lab/compare"] = "/?do=brain",
-        ["brains"] = "/skills?type=brains",
+        ["brains"] = "/?do=library&type=brains",
         ["stand"] = "/?do=jog",
         ["bringup"] = "/?do=brain",
         ["lying"] = "/?posture=lying",
@@ -39,12 +41,22 @@
         var rel = Nav.ToBaseRelativePath(Nav.Uri);
         var cut = rel.IndexOfAny(['?', '#']);
         var (page, rest) = cut < 0 ? (rel, string.Empty) : (rel[..cut], rel[cut..]);
-        var to = Moved.GetValueOrDefault(page.Trim('/'), "/");
-        if (page.Trim('/').Equals("r1", StringComparison.OrdinalIgnoreCase) && rest.Length == 0)
+        var key = page.Trim('/');
+        var to = Moved.GetValueOrDefault(key, "/");
+        if (key.Equals("r1", StringComparison.OrdinalIgnoreCase) && rest.Length == 0)
         {
             to = "/?do=brain";
         }
-        // keep the old link's own query only where the new address has none
-        Nav.NavigateTo(to.Contains('?') ? to : to + rest, replace: true);
+        // preserve extra query parameters on /skills and /library (e.g. /skills?type=brains -> /?do=library&type=brains)
+        if ((key.Equals("skills", StringComparison.OrdinalIgnoreCase) || key.Equals("library", StringComparison.OrdinalIgnoreCase))
+            && rest.StartsWith('?') && rest.Length > 1)
+        {
+            to = to + "&" + rest[1..];
+        }
+        else if (!to.Contains('?'))
+        {
+            to += rest;
+        }
+        Nav.NavigateTo(to, replace: true);
     }
 }

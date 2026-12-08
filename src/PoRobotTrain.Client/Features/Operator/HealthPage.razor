@@ -34,7 +34,7 @@
             <RadzenButton class="po-plain po-chip" Click="() => _showDetails = !_showDetails" aria-expanded="@(_showDetails ? "true" : "false")">@(_showDetails ? "Hide details" : "Show details")</RadzenButton>
             <span class="po-muted">Read-only: nothing here moves the robot. Live robot data appears once the R1 is connected.</span>
         </div>
-        @* One System page (no sub-tabs): the robot's code and the app's own check sit here; the expert tools follow with Advanced. *@
+        @* One System page (no sub-tabs): robot health, power, temps, IMU, versions, alarm log, robot code and session limits. Nothing on this page moves the robot. *@
         <div class="hp-code">
             <RobotCodeRow />
             <a class="po-chip" href="/diag">App &amp; browser check →</a>
@@ -180,8 +180,6 @@
         }
     </section>
 
-    @if (Ui.Advanced)
-    {
     <section class="po-card hp-versions">
         <div class="sec-hdr"><h2 class="tel-title">VERSIONS</h2>
             @if (_versions is not null)
@@ -214,7 +212,6 @@
             </table>
         }
     </section>
-    }
 
     <section class="po-card hp-log ops-span2">
         <div class="sec-hdr"><h2 class="tel-title">ALARM & FAULT LOG</h2>
@@ -253,11 +250,8 @@
         }
     </section>
 
-    @* Session limits: an expert control, with Advanced only (it can only make runs gentler). *@
-    @if (Ui.Advanced)
-    {
-        <SessionLimitsPanel />
-    }
+    @* Session limits (can only make runs gentler than the built-in limits). *@
+    <SessionLimitsPanel />
 </div>
 
 @code {
@@ -290,7 +284,7 @@
             parts.Add(crit is { Ok: false } ? $"Recent critical alarm ({crit.Detail}): see the log below." : "No critical alarms.");
             if (_versions is { Warnings.Count: > 0 } v)
             {
-                parts.Add($"{v.Warnings.Count} version warning(s): tick Advanced to see them.");
+                parts.Add($"{v.Warnings.Count} version warning(s): see Versions below.");
             }
             if (_health.Failing > 0)
             {

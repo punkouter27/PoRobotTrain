@@ -18,20 +18,21 @@ other motor stays off (real robot) or is held still (twins), and the runner abor
 
 1. **Install** a brain trained and certified in PoPunkouterSoftware under `RobotControl/models/head_skills/<skill>/`
    (check it first with `scripts/accept_brain.ps1`). Nothing is trained in this app.
-2. **Play on the twin**: in the web app, once the skill is validated (its chip on the Run page, or *Play* in the
-   Library at `/skills`). It runs through the same runner as the scripted behaviours.
-3. **Run on the robot**: the usual four steps (twin preview with these exact settings → read-only check → pre-flight
-   checklist → confirm). The read-only check first copies the validated `policy.onnx` + `deploy.yaml` to
+2. **Play on the twin**: in the web app, once the skill is validated (Section 2 of the Run page, or *Play* in the
+   Library view on Run at `/?do=library`). It runs through the same runner as the scripted behaviours.
+3. **Run on the robot**: the usual four steps (twin preview with these exact settings → **COPY TO ROBOT →** in Section 2 → read-only check → pre-flight
+   checklist → confirm in Section 3). Pushing copies the validated `policy.onnx` + `deploy.yaml` to
    `~/porobot/head_skills/<skill>/` on the Jetson (`behaviours/skill_push.py`). The robot kit also ships every
    validated skill.
 
-The **Run** page (`/`, "A head skill"; *Use* in the Library opens it on a skill) shows the three steps side by
-side. 1 Ready: Connect, the robot's code version, the pre-flight list, diagnostics and the red STOP. 2 (blue): choose
-a skill and a size and play it on the virtual robot. 3 (orange): *Check (no motor power)*, then *Play on the R1*;
-once the R1 is connected it is drawn there only from its **measured** joint angles: all 26, streamed read-only during
-the check, *Live view* and the powered run. The page shows what the physical robot actually did, and the gates
-between steps 2 and 3 are the same ones the service enforces. When the robot is not connected, step 3 says so and its
-buttons stay off.
+The **Run** page (`/`; *Library* button in the header opens the consolidated Library view) shows the three steps side by
+side. 1 Physical robot · Hardware & Joints: Connect, diagnostics, live view, Joints vs start, all 26 physical joint
+angles, robot code version, pre-flight list, and the red STOP. 2 Virtual robot · 3D Environment (blue): switch between
+the 3 virtual environments (On the stand / Lying on back / Open field), choose a behaviour and size, play it on the
+virtual robot, and press **COPY TO ROBOT →** to push it to the R1. 3 Activate on Physical R1 (orange): *Check (no motor
+power)*, then *Activate on R1*; once the R1 is connected it is drawn there only from its **measured** joint angles.
+The gates between steps 2 and 3 are the same ones the service enforces. When the robot is not connected, step 3 says so
+and its buttons stay off.
 
 The robot must run the current `robotcontrol` package. After updating the PC, push it once with
 `scripts\push_to_robot.ps1` (or **Update robot code** in the app once the R1 is connected), which builds the kit,
@@ -86,7 +87,7 @@ and the head is released facing forward.
 | `RobotControl/behaviours/head_skills.py` | skill definitions, reference motions, ONNX runtime behaviour, validation-gate loader |
 | `RobotControl/behaviours/skill_push.py` | copies a validated skill to the robot before the read-only check |
 | `RobotControl/models/head_skills/<skill>/` | `policy.onnx`, `deploy.yaml`, `deploy.json`, `validation.json`, `model.pt`, `train_log.csv` |
-| `src/PoRobotTrain.Client/Features/Skills/SkillsPage.razor` | Blazor *Trained skills* page |
+| `src/PoRobotTrain.Client/Features/Library/LibraryPanel.razor` | Blazor Library panel (consolidated into the Run page) |
 
 ## Next steps (not built yet)
 

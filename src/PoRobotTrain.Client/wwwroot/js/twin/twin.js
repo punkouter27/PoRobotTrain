@@ -22,8 +22,23 @@ const SOFTWARE_MS = 33;
 const DRACO_PATH = new URL("../../lib/three@0.187.0/examples/jsm/libs/draco/gltf/", import.meta.url).href;
 const LOOKAT_MJ = [-0.08, 0.0, 0.78];
 // same presets as the server PNG renderer (RobotControl/behaviours/robot_view.py): azimuth, elevation, distance
-const CAMERA_PRESETS = { iso: [136, -14, 2.35], front: [180, -10, 2.25], side: [90, -10, 2.3], back: [25, -14, 2.35], chase: [-30, -24, 5.2] };
+const CAMERA_PRESETS = {
+  iso: [136, -14, 2.35],
+  front: [180, -10, 2.25],
+  side: [90, -10, 2.3],
+  back: [25, -14, 2.35],
+  chase: [-30, -24, 5.2],
+  supine: [125, -36, 2.25],
+  field: [138, -16, 3.0],
+};
+const ENV_LOOKAT = {
+  stand: LOOKAT_MJ,
+  supine: [0.0, 0.0, 0.16],
+  field: [0.0, 0.0, 0.68],
+};
 const WALK_IDLE_PELVIS = [0, 0, 0.73]; // standing pelvis height on the ground scene, shown until the sandbox reports a pose
+const SUPINE_PELVIS = [0, 0, 0.14]; // lying flat on back on the padded mat
+const SUPINE_QUAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
 // Status palette, shared with the joint panel (JointTelemetryPanel.razor)
 const C = {
   amber: new THREE.Color("#ffbd42"),
@@ -66,6 +81,7 @@ class Twin {
     this.canvas = canvas;
     this.base = opts.base ?? "twin/";
     this.mode = opts.mode === "walk" ? "walk" : "stand";
+    this.environment = this._normEnv(opts.environment ?? (this.mode === "walk" ? "field" : "stand"));
     this.walk = null; // walk mode: { rootPos, rootQuat, angles target, geometry key, ... }
     this.state = {};
     this.angles = null; // displayed (smoothed) angles
@@ -136,9 +152,11 @@ class Twin {
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
+    this.workshopFloor = floor;
     const grid = this.mode === "walk" ? new THREE.GridHelper(40, 80, "#2c3954", "#1d2638") : new THREE.GridHelper(12, 48, "#2c3954", "#1d2638");
     grid.position.y = 0.001;
     scene.add(grid);
+    this.workshopGrid = grid;
 
     // #9 WebGPU selective post-processing bloom (emissive > 0.9 only; enabled on demand via setBloom)
     if (this.backend === "webgpu") {
@@ -174,14 +192,21 @@ class Twin {
     this.zUp.add(this.robot.root);
     this.ghost = this._makeGhost(gltf.scene);
     this.zUp.add(this.ghost.root);
+    const pelvisNode = this.robot.bodies.get("pelvis")?.node;
+    this._standPelvisPos = pelvisNode ? pelvisNode.position.clone() : new THREE.Vector3(0, 0, 1.0);
+    this._standPelvisQuat = pelvisNode ? pelvisNode.quaternion.clone() : new THREE.Quaternion();
     this._buildStand(manifest.stand);
+    this._buildSupineEnv();
+    this._buildFieldEnv();
 
     this.angles = this.joints.map((j) => j.defaultDeg);
     this._applyPose(this.robot, this.angles);
     if (this.mode === "walk") {
-      this.robot.bodies.get("pelvis")?.node.position.set(...WALK_IDLE_PELVIS);
+      this.setEnvironment("field", false);
       this.setCamera("chase");
-    } else this.setCamera("iso");
+    } else {
+      this.setEnvironment(this.environment, true);
+    }
 
     this._resize = new ResizeObserver(() => this._fit());
     this._resize.observe(this.canvas.parentElement ?? this.canvas);
@@ -233,6 +258,134 @@ class Twin {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(this.mode === "walk" ? 32 : 12, this.mode === "walk" ? 32 : 12);
     return tex;
+  }
+
+  _makeFieldFloorTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const ctx = c.getContext("2d");
+    // Open-field outdoor arena turf/grid (lightweight procedural texture)
+    ctx.fillStyle = "#182b24";
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = "#1d342b";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillRect(128, 128, 128, 128);
+    ctx.strokeStyle = "rgba(116, 176, 148, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 254, 254);
+    ctx.strokeStyle = "rgba(116, 176, 148, 0.1)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+    ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+    ctx.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(40, 40);
+    return tex;
+  }
+
+  _normEnv(env) {
+    if (env === "lying" || env === "supine") return "supine";
+    if (env === "field" || env === "ground" || env === "open") return "field";
+    return "stand";
+  }
+
+  _buildSupineEnv() {
+    const g = (this.supineGroup = new THREE.Group());
+    g.visible = false;
+    // Padded recovery / sweep mat on the workshop floor (in MuJoCo z-up coords)
+    const mat = new THREE.Mesh(
+      new THREE.BoxGeometry(2.3, 1.3, 0.028),
+      new THREE.MeshStandardNodeMaterial({ color: "#213047", roughness: 0.92, metalness: 0.04 })
+    );
+    mat.position.set(0, 0, 0.014);
+    mat.receiveShadow = true;
+    g.add(mat);
+    const border = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-1.12, -0.62, 0.03),
+        new THREE.Vector3(1.12, -0.62, 0.03),
+        new THREE.Vector3(1.12, 0.62, 0.03),
+        new THREE.Vector3(-1.12, 0.62, 0.03),
+        new THREE.Vector3(-1.12, -0.62, 0.03),
+      ]),
+      new THREE.LineBasicNodeMaterial({ color: "#4f7ec9" })
+    );
+    g.add(border);
+    this.zUp.add(g);
+  }
+
+  _buildFieldEnv() {
+    const g = (this.fieldGroup = new THREE.Group());
+    g.visible = false;
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshStandardNodeMaterial({ color: "#c4dfd2", map: this._makeFieldFloorTexture(), roughness: 0.95, metalness: 0.02 })
+    );
+    ground.receiveShadow = true;
+    g.add(ground);
+    // Concentric arena distance rings (2 m, 5 m, 10 m) for depth & stride reference
+    for (const [r, op] of [[2, 0.34], [5, 0.24], [10, 0.16]]) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(r - 0.025, r + 0.025, 64),
+        new THREE.MeshBasicNodeMaterial({ color: "#7cc9a8", transparent: true, opacity: op, side: THREE.DoubleSide })
+      );
+      ring.position.z = 0.004;
+      g.add(ring);
+    }
+    // Subtle perimeter marker posts around the 10 m open field
+    const postGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.45, 10).rotateX(Math.PI / 2);
+    const postMat = new THREE.MeshStandardNodeMaterial({ color: "#3b566e", roughness: 0.65, metalness: 0.25 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(Math.cos(a) * 10, Math.sin(a) * 10, 0.225);
+      g.add(post);
+    }
+    this.zUp.add(g);
+  }
+
+  /** Switch between the 3 virtual environments: "stand" (on the stand), "supine" (lying on back), "field" (open field). */
+  setEnvironment(env, moveCamera = true) {
+    const next = this._normEnv(env);
+    this.environment = next;
+    if (this.standGroup) this.standGroup.visible = next === "stand" && this.mode !== "walk";
+    if (this.supineGroup) this.supineGroup.visible = next === "supine";
+    if (this.fieldGroup) this.fieldGroup.visible = next === "field";
+    if (this.workshopFloor) this.workshopFloor.visible = next !== "field";
+    if (this.workshopGrid) this.workshopGrid.visible = next !== "field";
+    if (this._cableLine) this._cableLine.visible = this.cableOn && next === "stand" && this.mode !== "walk";
+
+    if (next === "field") {
+      this.scene.background = new THREE.Color("#112033");
+      this.scene.fog = new THREE.Fog("#112033", 14, 44);
+    } else {
+      this.scene.background = new THREE.Color("#0b0f17");
+      this.scene.fog = new THREE.Fog("#0b0f17", 6, 15);
+    }
+
+    if (!this.walk) {
+      for (const rig of [this.robot, this.ghost]) {
+        const pelvis = rig?.bodies?.get("pelvis")?.node;
+        if (!pelvis) continue;
+        if (next === "supine") {
+          pelvis.position.set(...SUPINE_PELVIS);
+          pelvis.quaternion.copy(SUPINE_QUAT);
+        } else if (next === "field") {
+          pelvis.position.set(...WALK_IDLE_PELVIS);
+          pelvis.quaternion.copy(this._standPelvisQuat ?? new THREE.Quaternion());
+        } else {
+          pelvis.position.copy(this._standPelvisPos ?? new THREE.Vector3(0, 0, 1.0));
+          pelvis.quaternion.copy(this._standPelvisQuat ?? new THREE.Quaternion());
+        }
+      }
+    }
+
+    if (moveCamera && this.mode !== "walk") {
+      this.setCamera(next === "supine" ? "supine" : next === "field" ? "field" : "iso");
+    }
+    this._dirty = true;
   }
 
   _makePropTexture(kind) {
@@ -640,13 +793,15 @@ class Twin {
   // ------------------------------------------------------------------ API used from Blazor
   setCamera(name) {
     const p = CAMERA_PRESETS[name] ?? CAMERA_PRESETS.iso;
+    const look = ENV_LOOKAT[name] ?? ENV_LOOKAT[this.environment] ?? LOOKAT_MJ;
     const az = p[0] * fk.DEG;
     const el = p[1] * fk.DEG;
     const fwd = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
-    const pos = LOOKAT_MJ.map((v, i) => v - p[2] * fwd[i]);
+    const pos = look.map((v, i) => v - p[2] * fwd[i]);
     this.camera.position.copy(mjToThree(pos));
-    this.controls.target.copy(mjToThree(LOOKAT_MJ));
+    this.controls.target.copy(mjToThree(look));
     this.controls.update();
+    this._dirty = true;
   }
 
   setGhost(on) {
@@ -669,7 +824,7 @@ class Twin {
   /** #18: Toggle visual-only Rapier umbilical cable in stand mode. */
   setCableVisible(on) {
     this.cableOn = !!on;
-    if (this._cableLine) this._cableLine.visible = this.cableOn && this.mode !== "walk";
+    if (this._cableLine) this._cableLine.visible = this.cableOn && this.environment === "stand" && this.mode !== "walk";
   }
 
   /** #9: Toggle WebGPU selective bloom post-processing. */
@@ -705,7 +860,7 @@ class Twin {
     for (const p of res.points) flat.push(p[0], p[1], p[2]);
     this._cableLine.geometry.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
     this._cableLine.material.color.set(res.snag ? "#ffbd42" : "#7c88a1");
-    this._cableLine.visible = this.cableOn && this.mode !== "walk";
+    this._cableLine.visible = this.cableOn && this.environment === "stand" && this.mode !== "walk";
   }
 
   info() {
