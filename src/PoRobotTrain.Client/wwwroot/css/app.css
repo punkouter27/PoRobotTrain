@@ -670,6 +670,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .bench-brain__name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .bench-brain__meta { font-size: 11px; color: var(--po-muted); overflow-wrap: anywhere; }
 .bench-row { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
+.bench-row > * { min-width: 0; overflow-wrap: anywhere; }
 .bench-code { display: block; font-size: 11px; background: #0f131b; border: 1px solid var(--po-border); border-radius: 6px; padding: 4px 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bench-add, .bench-slider { display: flex; gap: 8px; align-items: center; }
 .bench-slider > span:first-child { width: 28px; font-size: 12px; }

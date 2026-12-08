@@ -114,8 +114,8 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         }
     }
 
-    /// <summary>A reason block (<c>.why</c>) can carry an absolute path: the gate's fail-closed message on a clone
-    /// without PoPunkouterSoftware beside it (CI). It must wrap, never widen the page.</summary>
+    /// <summary>A reason block (<c>.why</c>) or a status row can carry an absolute path: the gate's fail-closed
+    /// message on a clone without PoPunkouterSoftware beside it (CI). It must wrap, never widen the page.</summary>
     [Fact]
     public async Task ReasonBlockWrapsAnUnbreakablePathInsteadOfWideningThePage()
     {
@@ -126,14 +126,26 @@ public sealed class EveryRouteTests(BrowserFixture fx)
             await page.Locator(".po-main h1").First.WaitForAsync(new() { Timeout = 30000 });
             await page.EvaluateAsync("""
                 () => {
-                  const box = document.createElement('div');
-                  box.className = 'why';
-                  box.textContent = '/home/runner/work/PoRobotTrain/PoPunkouterSoftware/docs/unite/training-envelope.json is absent (no PoPunkouterSoftware/docs/unite next to this repo)';
-                  document.querySelector('.po-main').appendChild(box);
+                  const main = document.querySelector('.po-main');
+                  const path = '/home/runner/work/PoRobotTrain/PoPunkouterSoftware/docs/unite/training-envelope.json is absent (no PoPunkouterSoftware/docs/unite next to this repo)';
+                  const why = document.createElement('div');
+                  why.className = 'why';
+                  why.textContent = path;
+                  main.appendChild(why);
+                  const row = document.createElement('div');
+                  row.className = 'bench-row';
+                  const pill = document.createElement('span');
+                  pill.className = 'po-pill';
+                  pill.textContent = 'OLD';
+                  const detail = document.createElement('span');
+                  detail.className = 'po-muted';
+                  detail.textContent = path;
+                  row.append(pill, detail);
+                  main.appendChild(row);
                 }
                 """);
             var width = await page.EvaluateAsync<int[]>("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]");
-            Assert.True(width[0] <= width[1], $"a .why block with an unbreakable path widened the page: {width[0]} > {width[1]}");
+            Assert.True(width[0] <= width[1], $"an unbreakable path widened the page: {width[0]} > {width[1]}");
             Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
