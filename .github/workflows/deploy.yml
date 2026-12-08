@@ -109,6 +109,8 @@ jobs:
 
   changes:
     # Deploy only when the showcase's inputs changed: web/ and what web/build.py copies from the client's wwwroot.
+    # Compared against the commit the live site serves (X-Commit), not the previous push: a showcase change pushed
+    # during a red streak never deployed, and diffing push-to-push hid it once CI went green (live stuck on 87f2a4e).
     runs-on: ubuntu-latest
     outputs:
       site: ${{ steps.diff.outputs.site }}
@@ -119,12 +121,17 @@ jobs:
 
       - id: diff
         env:
-          BEFORE: ${{ github.event.before }}
+          LIVE_URL: https://blue-sand-08c93620f.5.azurestaticapps.net/
         run: |
-          if [ "$GITHUB_EVENT_NAME" != push ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
             echo "site=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -qE '^(web/|src/PoRobotTrain\.Client/wwwroot/(twin|lib|brand)/|src/PoRobotTrain\.Client/wwwroot/favicon\.svg|\.github/workflows/)'; then
+          LIVE=$(curl -fsSI --max-time 30 "$LIVE_URL" | awk -F': ' 'tolower($1)=="x-commit" {print $2}' | tr -d '\r[:space:]') || true
+          if [ -z "$LIVE" ] || ! git cat-file -e "$LIVE^{commit}" 2>/dev/null; then
+            echo "site=true" >> "$GITHUB_OUTPUT"; echo "Live X-Commit '${LIVE}' unknown: deploying."; exit 0
+          fi
+          echo "Live site is on $LIVE"
+          if git diff --name-only "$LIVE" "$GITHUB_SHA" | grep -qE '^(web/|src/PoRobotTrain\.Client/wwwroot/(twin|lib|brand)/|src/PoRobotTrain\.Client/wwwroot/favicon\.svg|\.github/workflows/)'; then
             echo "site=true" >> "$GITHUB_OUTPUT"
           else
             echo "site=false" >> "$GITHUB_OUTPUT"; echo "No showcase input changed: deploy skipped, live X-Commit stays on the last site change."
