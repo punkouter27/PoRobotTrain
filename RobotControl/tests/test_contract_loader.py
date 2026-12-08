@@ -64,7 +64,7 @@ def check_full_contract_exposes_roles_and_motor_slots():
 
 def check_lock_only_mode_still_answers_shapes(monkeypatch):
     """CI has no PoPunkouterSoftware/docs/unite, so the lock alone must be enough for the guards."""
-    monkeypatch.setattr(C, "_global_contract_path", lambda pinned: Path("Z:/definitely/absent.json"))
+    monkeypatch.setattr(C, "_model_contract_path", lambda pinned: Path("Z:/definitely/absent.json"))
     c = C.load()
     assert c.has_full is False
     assert (c.n_obs, c.n_action) == (131, 28)
@@ -79,7 +79,7 @@ def check_a_stale_lock_is_refused(tmp_path, monkeypatch):
     bad = tmp_path / "contracts.lock.json"
     bad.write_text(json.dumps(pinned), encoding="utf-8")
     monkeypatch.setattr(C, "LOCK_PATH", bad)
-    real = C.ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite" / "creatures" / C.CREATURE / "contract.json"
+    real = C.ROOT / "unite" / "models" / C.CREATURE / "contract.json"
     if not real.exists():
         pytest.skip("needs the full contract to prove the hash comparison")
     with pytest.raises(C.ContractMismatch) as e:

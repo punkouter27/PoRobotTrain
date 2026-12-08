@@ -134,10 +134,10 @@ def contract_files() -> dict:
     if problems:
         raise RuntimeError(f"contract lock is not valid here, kit not built: {problems[0]}")
     pinned = C.read_lock()
-    full = C._global_contract_path(pinned)
+    full = C._model_contract_path(pinned)
     if not full.is_file():
         raise FileNotFoundError(
-            f"{full} missing: the kit ships the pinned contract, so build it beside PoPunkouterSoftware"
+            f"{full} missing: the kit ships the deployed model's contract; deploy the model first (brains.py deploy-model)"
         )
     return {
         "contracts.lock.json": C.LOCK_PATH.read_text(encoding="utf-8"),

@@ -175,7 +175,7 @@ def check_the_robot_kit_ships_the_contract_and_the_robot_loads_only_a_matching_c
     # on the robot: no UNITE checkout beside the kit, only the shipped copy
     copy = tmp_path / "unite_contract.json"
     copy.write_text(files["unite_contract.json"], encoding="utf-8")
-    monkeypatch.setattr(C, "_global_contract_path", lambda pinned: tmp_path / "absent" / "contract.json")
+    monkeypatch.setattr(C, "_model_contract_path", lambda pinned: tmp_path / "absent" / "contract.json")
     monkeypatch.setattr(C, "KIT_CONTRACT", copy)
     assert C.load().has_full
     edited = json.loads(files["unite_contract.json"])

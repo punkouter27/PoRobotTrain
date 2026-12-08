@@ -57,7 +57,7 @@ CALIBRATION = PROJECT_ROOT / "RobotControl" / "configs" / "sim_calibration.yaml"
 GATE_DIR = PROJECT_ROOT / "logs" / "robot_gate"
 UNITE = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
 VERIFY = UNITE / "tools" / "verify_policy.py"
-ENVELOPE = UNITE / "training-envelope.json"
+ENVELOPE = PROJECT_ROOT / "unite" / "data" / "training-envelope.json"  # deployed copy (UNITE R26)
 CREATURE = "unitree_r1_a5"
 TICKET = "gate_ticket.json"  # one stage for one exact brain, issued here, checked by unite_runner on the robot
 TICKET_HOURS = 2.0
@@ -69,7 +69,7 @@ def _now() -> str:
 
 
 def _limits() -> dict:
-    """The R43 numbers from the UNITE envelope (never a local copy)."""
+    """The R43 numbers from the deployed UNITE envelope (unite/data/, written by brains.py deploy-model)."""
     return json.loads(ENVELOPE.read_text(encoding="utf-8"))["robot"]
 
 
@@ -164,7 +164,7 @@ def status(brain_dir: Path) -> dict:
     stage_list = stages_for(posture)
     if not ENVELOPE.is_file():
         # Fail closed when PoPunkouterSoftware/docs/unite is absent (e.g. CI fresh clone): never hard-code limits
-        absent = f"{ENVELOPE} is absent (no PoPunkouterSoftware/docs/unite next to this repo)"
+        absent = f"{ENVELOPE} is absent (deploy the model: brains.py deploy-model)"
         load_name = "portable" if posture == P.STANDING else "posture_portable"
         return {
             "brain": str(brain_dir),

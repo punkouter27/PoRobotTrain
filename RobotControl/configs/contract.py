@@ -7,7 +7,8 @@ Two modes, on purpose:
 * **Lock-only (always available, including CI from a fresh clone).** `contracts.lock.json` carries
   `n_obs`, `n_action`, the three hashes, the timing and the legacy interface list. Everything that only
   needs shapes and rates works without `PoPunkouterSoftware/docs/unite` on disk.
-* **Full contract (local only).** When `../PoPunkouterSoftware/docs/unite/creatures/<id>/contract.json` exists, the roles,
+* **Full contract.** From this repo's deployed copy `unite/models/<id>/contract.json` (UNITE R26/R27: written by
+  PoPunkouterSoftware's `brains.py deploy-model`, never read from `../PoPunkouterSoftware` at run time), the roles,
   joint table, motor slots and per-slot rules are loaded too, and its hashes are checked against the lock.
   A mismatch raises: the lock is stale, and pinning is a deliberate act (R27).
 
@@ -32,8 +33,9 @@ class ContractMismatch(RuntimeError):
     """The thing being checked does not match the pinned contract."""
 
 
-def _global_contract_path(pinned: Dict[str, Any]) -> Path:
-    return ROOT.parent / pinned["contract_path"]
+def _model_contract_path(pinned: Dict[str, Any]) -> Path:
+    """The deployed model's contract in this repo (unite/models/<id>/contract.json), never the UNITE checkout."""
+    return ROOT / "unite" / "models" / pinned["creature"] / "contract.json"
 
 
 def read_lock() -> Dict[str, Any]:
@@ -45,10 +47,10 @@ def read_lock() -> Dict[str, Any]:
 
 
 def _full_contract(pinned: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The creature contract from the UNITE checkout beside this repo; on the robot, where there is none, the copy the
-    robot kit ships (KIT_CONTRACT). Either way load() checks its hashes against the lock, so a stale or edited copy
+    """The creature contract from this repo's deployed model copy; on the robot, the copy the robot kit ships
+    (KIT_CONTRACT). Either way load() checks its hashes against the lock, so a stale or edited copy
     is refused, never used."""
-    p = _global_contract_path(pinned)
+    p = _model_contract_path(pinned)
     if not p.exists():
         p = KIT_CONTRACT
         if not p.exists():

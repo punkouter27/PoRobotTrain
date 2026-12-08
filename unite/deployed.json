@@ -1,0 +1,35 @@
+{
+  "_comment": "Written by PoPunkouterSoftware docs/unite/tools/brains.py deploy-model (UNITE R26/R27). This repo runs its UNITE models and brains from these committed copies only; changes in PoPunkouterSoftware reach it only when deployed again. Do not hand-edit.",
+  "models": {
+    "unitree_r1_a5": {
+      "model_sha256": "1fcb72cbe06a0cd6e4b4fcdac923a7171902dee75e42fbdecef18ecd6416ea29",
+      "interface_sha256_16": "baa53c0e2ab34bc8",
+      "morphology_sha256_16": "b49bb36630232e25",
+      "physics_sha256_16": "04910ad7bdb703e5",
+      "files": 40,
+      "brains": [
+        "r1_air_kick_q1206c",
+        "r1_air_march_q1206c",
+        "r1_air_squat_q1206c",
+        "r1_air_step_q1206",
+        "r1_ankle_flex_q1206b",
+        "r1_arm_wave_v1",
+        "r1_elbow_curl_q1206b",
+        "r1_gantry_hold_q1206",
+        "r1_head_look_q1206b",
+        "r1_leg_swing_v1",
+        "r1_supine_leg_cycle_v1",
+        "r1_waist_twist_q1206b",
+        "r1_wrist_turn_q1206c"
+      ],
+      "deployed_at": "2026-12-08T20:29:58Z",
+      "source_commit": "14f7f6d827d919b3335bcf33bdd68f9a399385b0",
+      "source_dirty": true
+    }
+  },
+  "data": {
+    "training-envelope.json": "8a52e032a4be17cafbd57377d26b0130b79f86a2b1dc291c418fe71bc8fb4dd5",
+    "postures.json": "d9d0228820df7f28aff7a8a959510fd014a2440ac6ba25a195a816cf6dfd78b0",
+    "postures.history.json": "aa3b9de0f1ad19167117512bed4c4aa21133fe8e616d63b5100aad3e9401c3a7"
+  }
+}

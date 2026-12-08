@@ -264,8 +264,11 @@ and for this repo all training and the certified evaluation run there, not here.
   duel evaluators to this repo. Ask for a brain to be trained in PoPunkouterSoftware.
 - **Brains follow the creature's contract.** `docs/unite/creatures/<creature>/contract.json` fixes the 131-observation /
   28-action role-ordered interface. If the body has no contract there, stop and report. Do not invent one.
-- **Read UNITE by path.** Never copy UNITE files into this repo. Loaders and observation builders here are this repo's
-  own code; repos share no code.
+- **Run UNITE from the deployed copy (owner, 2026-12-08).** A Complete model and brain are physically deployed into
+  this repo by PoPunkouterSoftware Step 6: the model in `unite/models/<id>/`, the brain in `unite/brains/<brain>/`,
+  hashes in `contracts.lock.json`. Run them from those copies; never read `../PoPunkouterSoftware` at run time, so
+  later UNITE changes cannot affect this repo until it is deployed again. Never hand-edit the copies. Loaders and
+  observation builders here are this repo's own code; repos share no code.
 - **Load portable brains unchanged.** A brain trained elsewhere is not retrained or re-exported here; accept it with
   `scripts/accept_brain.ps1` (sidecar portability + twin playback, JSON verdict) and watch it with
   `python -m RobotControl.execution.unite_play`.

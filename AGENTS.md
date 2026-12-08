@@ -4,7 +4,7 @@ PoRobotTrain is the Unitree R1 digital twin and hardware runner console. Full ru
 
 ## Owner Rules
 - **No training or evaluation here (2026-12-03):** All RL training and certified evaluation start and end in `../PoPunkouterSoftware` (`unite_train.py`, `unite_eval.py`). PoRobotTrain only plays finished brains on the virtual R1, diagnoses/calibrates the physical R1, runs coded stand moves, and deploys verified ONNX via `robot_gate`. Never add trainers, PPO code, reward configs, or evaluators here.
-- **Contracts & UNITE:** `RobotControl/configs/r1_joint_map.yaml` is the joint truth. UNITE brains use the 131-obs / 28-act role-ordered contract (`RobotControl/configs/contract.py`, `contracts.lock.json`, `policy.json` sidecar, plain-MLP ONNX, no in-graph normalisation). Read UNITE by path; never copy code across repos. Grandfathered legacy policies in `agents/registry.json` stay untouched.
+- **Contracts & UNITE:** `RobotControl/configs/r1_joint_map.yaml` is the joint truth. UNITE brains use the 131-obs / 28-act role-ordered contract (`RobotControl/configs/contract.py`, `contracts.lock.json`, `policy.json` sidecar, plain-MLP ONNX, no in-graph normalisation). Deployed UNITE models and brains are physically copied into this repo (`unite/models/<id>/`, `unite/brains/<brain>/`, by Step 6 only) and run from those copies, never from `../PoPunkouterSoftware` (UNITE R26/R27, owner 2026-12-08); repos still share no code. Grandfathered legacy policies in `agents/registry.json` stay untouched.
 - **Physics & safety:** Headless MuJoCo (5 ms step, 50 Hz policy) is the only simulator. Never start a real-robot session or weaken safety checks unless explicitly requested.
 
 ## Control UI (`src/`) & Showcase (`web/`)

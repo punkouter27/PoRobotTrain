@@ -26,8 +26,9 @@ Detailed agent guidance moved from root `AGENTS.md` (which stays under 300 words
 - **Joint truth:** `RobotControl/configs/r1_joint_map.yaml`. Never reorder observations, actions, or motor slots.
 - **UNITE brains:** Every brain this repo runs or deploys follows `../PoPunkouterSoftware/docs/unite/RULES.md`
   (131-obs / 28-act role-ordered interface from `RobotControl/configs/contract.py`, plain-MLP ONNX with no in-graph
-  normalisation and a `policy.json` sidecar, pinned in `contracts.lock.json`). Read UNITE by path; never copy files
-  across repos.
+  normalisation and a `policy.json` sidecar, pinned in `contracts.lock.json`). Deployed models and brains are
+  copied into this repo (`unite/models/<id>/`, `unite/brains/<brain>/`) by Step 6 and run from there, never from
+  `../PoPunkouterSoftware` (UNITE R26/R27, 2026-12-08).
 - **Legacy policies:** Interfaces in `agents/registry.json` (23/7, 9/2, 6/1, 83/24) are grandfathered—do not migrate or
   promote them.
 - **Physics & safety:** Headless MuJoCo (Python) is the only physics (5 ms step, 50 Hz policy). Console poses/modes are

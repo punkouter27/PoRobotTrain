@@ -1,8 +1,8 @@
 {
-  "_comment": "Pinned reference to the UNITE contract this repo's trainers and runtimes must match. Required fields let CI check shapes and hashes without PoPunkouterSoftware/docs/unite present. Regenerate with scripts/pin_contract.py after a contract change (that is a breaking change).",
+  "_comment": "Pinned reference to the UNITE contract this repo's trainers and runtimes must match. The full contract is this repo's deployed copy at contract_path (brains.py deploy-model). Regenerate with scripts/pin_contract.py after a contract change (that is a breaking change).",
   "contract_version": 3,
   "creature": "unitree_r1_a5",
-  "contract_path": "PoPunkouterSoftware/docs/unite/creatures/unitree_r1_a5/contract.json",
+  "contract_path": "unite/models/unitree_r1_a5/contract.json",
   "n_obs": 131,
   "n_action": 28,
   "control_dt": 0.02,
@@ -50,5 +50,5 @@
     "policy_rate_hz": 50.0,
     "num_slots": 31
   },
-  "pinned_at": "2026-12-02T18:12:47Z"
+  "pinned_at": "2026-12-08T20:30:33Z"
 }

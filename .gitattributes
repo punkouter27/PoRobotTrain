@@ -1,5 +1,6 @@
 * text=auto eol=lf
 
-# UNITE brain packages travel byte for byte: the sidecar pins the sha256 of the .onnx and of the training card
-# (UNITE R10/R14), so no line-ending conversion may touch them.
-unite/brains/** -text
+# Deployed UNITE packages travel byte for byte: the sidecar pins the sha256 of the .onnx and of the training card
+# (UNITE R10/R14) and unite/models/<id>/model.json pins every model file (R26/R27), so no line-ending conversion
+# may touch them.
+unite/** -text

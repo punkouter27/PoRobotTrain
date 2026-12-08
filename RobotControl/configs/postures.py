@@ -1,5 +1,6 @@
 """UNITE postures (UNITE v3.2, RULES.md R49-R51) as PoRobotTrain sees them: this repo's own code, reading the numbers
-from ``../PoPunkouterSoftware/docs/unite/postures.json`` (data only; repos share no code, nothing is imported).
+from this repo's deployed copy ``unite/data/postures.json`` (UNITE R26: written by ``brains.py deploy-model``; data
+only, nothing is imported).
 
 A posture is the situation a skill was trained and certified in:
 
@@ -30,14 +31,14 @@ import numpy as np
 
 from .. import PROJECT_ROOT
 
-POSTURES_JSON = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite" / "postures.json"
+POSTURES_JSON = PROJECT_ROOT / "unite" / "data" / "postures.json"
 STANDING = "standing"
 POSTURES = (STANDING, "gantry", "supine")
 SAFE_POSTURES = ("gantry", "supine")
 ACTIVE_CMD_NORM = 0.1  # role_obs: the gait clock reads 0 below this command norm ("still")
 PLATEAU_RAMP = 0.25  # postures.json profiles.plateau
 GANTRY_ANCHOR = "unite_gantry"
-# what the twin falls back to when postures.json is not next to this repo (the values of posture_version 1)
+# what the twin falls back to when postures.json is not deployed (the robot's Jetson; the values of posture_version 1)
 FALLBACK = {
     "gantry": {"hang_clearance_m": 0.18, "weld_solref": [0.03, 1.0], "termination": {"anchor_drift_max_m": 0.05}},
     "supine": {"drop_clearance_m": 0.02, "settle_s": 1.5, "termination": {"up_min": 0.5}},
@@ -45,7 +46,7 @@ FALLBACK = {
 
 
 def load(path: Optional[Path] = None) -> Optional[dict]:
-    """postures.json, or None when PoPunkouterSoftware is not beside this repo (the robot's Jetson)."""
+    """The deployed postures.json, or None when it is not here (the robot's Jetson)."""
     p = Path(path) if path is not None else POSTURES_JSON
     try:
         return json.loads(p.read_text(encoding="utf-8"))
