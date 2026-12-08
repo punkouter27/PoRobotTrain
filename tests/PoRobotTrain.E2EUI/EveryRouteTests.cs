@@ -114,6 +114,34 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         }
     }
 
+    /// <summary>A reason block (<c>.why</c>) can carry an absolute path: the gate's fail-closed message on a clone
+    /// without PoPunkouterSoftware beside it (CI). It must wrap, never widen the page.</summary>
+    [Fact]
+    public async Task ReasonBlockWrapsAnUnbreakablePathInsteadOfWideningThePage()
+    {
+        var (ctx, page, errors) = await fx.OpenAsync(390, 844);
+        try
+        {
+            await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            await page.Locator(".po-main h1").First.WaitForAsync(new() { Timeout = 30000 });
+            await page.EvaluateAsync("""
+                () => {
+                  const box = document.createElement('div');
+                  box.className = 'why';
+                  box.textContent = '/home/runner/work/PoRobotTrain/PoPunkouterSoftware/docs/unite/training-envelope.json is absent (no PoPunkouterSoftware/docs/unite next to this repo)';
+                  document.querySelector('.po-main').appendChild(box);
+                }
+                """);
+            var width = await page.EvaluateAsync<int[]>("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]");
+            Assert.True(width[0] <= width[1], $"a .why block with an unbreakable path widened the page: {width[0]} > {width[1]}");
+            Assert.True(errors.Count == 0, string.Join(" | ", errors));
+        }
+        finally
+        {
+            await ctx.CloseAsync();
+        }
+    }
+
     private const string GpuScript = """
         async () => {
           const gl = document.createElement('canvas').getContext('webgl2');

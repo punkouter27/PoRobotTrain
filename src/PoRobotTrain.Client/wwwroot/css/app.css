@@ -67,7 +67,7 @@ body {
 }
 .po-card--danger { border-color: var(--po-bad); }
 .dash-h1 { margin: 0; font-size: 17px; letter-spacing: .04em; }
-.po-muted { font-size: 12px; color: var(--po-muted); }
+.po-muted { font-size: 12px; color: var(--po-muted); overflow-wrap: anywhere; }
 .ctrl-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .ctrl-row { display: flex; flex-direction: column; gap: 6px; }
 .ctrl-label { font-size: 12px; font-weight: 700; color: var(--po-muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -336,7 +336,7 @@ a.robot-badge.active { box-shadow: 0 0 0 2px rgba(255,255,255,.22); }
 .robot-badge.off { color: var(--po-muted); background: #1a1f2b; border-color: var(--po-border); }
 
 a.po-chip, a.po-btn { text-decoration: none; display: inline-flex; align-items: center; }
-.why { font-size: 12px; color: var(--po-warn); background: rgba(255,189,66,.07); border-left: 3px solid rgba(255,189,66,.6); padding: 4px 8px; border-radius: 4px; }
+.why { font-size: 12px; color: var(--po-warn); background: rgba(255,189,66,.07); border-left: 3px solid rgba(255,189,66,.6); padding: 4px 8px; border-radius: 4px; overflow-wrap: anywhere; }
 .chooser { max-width: 1100px; margin: 0 auto; }
 .chooser__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .chooser__card {
@@ -525,7 +525,7 @@ a.chooser__card { text-decoration: none; }
 .rc-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; }
 .rc-act__btn { min-width: 220px; justify-content: center; }
 .rc-act__btn--big { min-height: 52px; font-size: 16px; }
-.rc-act__why { flex: 1 1 200px; font-size: 13px; color: var(--po-muted); }
+.rc-act__why { flex: 1 1 200px; font-size: 13px; color: var(--po-muted); overflow-wrap: anywhere; min-width: 0; }
 .rc-act__why.ok { color: var(--po-ok); }
 .rc-act__why.warn { color: #ffb170; }
 .rc-toast { border-left: 4px solid; }
@@ -661,7 +661,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .bench-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; flex: 1 1 auto; }
 .bench-list--short { flex: 0 1 auto; max-height: 180px; }
 .bench-rows { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
-.bench-why { font-size: 11px; padding-left: 38px; overflow-wrap: anywhere; }
+.bench-why { font-size: 11px; padding-left: 38px; overflow-wrap: anywhere; min-width: 0; }
 .bench-store { flex: 0 0 auto; max-height: 45%; overflow: auto; font-size: 12px; }
 .bench-store > summary { cursor: pointer; color: var(--po-muted); padding: 4px 0; }
 .bench-grid--brains .bench-list { min-height: 160px; }
@@ -669,7 +669,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .po-plain.bench-brain.active { border-color: #8ab8ff; }
 .bench-brain__name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .bench-brain__meta { font-size: 11px; color: var(--po-muted); overflow-wrap: anywhere; }
-.bench-row { font-size: 12px; overflow-wrap: anywhere; }
+.bench-row { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
 .bench-code { display: block; font-size: 11px; background: #0f131b; border: 1px solid var(--po-border); border-radius: 6px; padding: 4px 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bench-add, .bench-slider { display: flex; gap: 8px; align-items: center; }
 .bench-slider > span:first-child { width: 28px; font-size: 12px; }
@@ -731,10 +731,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 .pf__sum { cursor: pointer; color: #ffb170; }
 .pf__sum.ok { color: var(--po-ok); }
 .pf--compact .pf__rows { margin-top: 6px; }
-.kit { display: flex; flex-direction: column; gap: 6px; }
+.kit { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .hp-versions .diag-table td.ok, .hp-versions .diag-table td.bad { width: auto; }  /* the gate verdict is a sentence here, not a tick */
 .hp-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 8px; }
-.kit .po-muted { margin-left: 4px; }
+.kit .po-muted { margin-left: 4px; overflow-wrap: anywhere; }
+.kit span { overflow-wrap: anywhere; min-width: 0; }
 .po-chip--step { min-width: 56px; font-variant-numeric: tabular-nums; }
 /* three symmetrical cards side by side fill the window cleanly */
 .bench-grid--stand { height: calc(100vh - 196px); min-height: 520px; align-items: stretch; }
