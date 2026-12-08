@@ -68,8 +68,11 @@ def _add_tree(tar: tarfile.TarFile, src: Path, arc: str, exclude=frozenset()) ->
 
 def code_sha256() -> str:
     """One hash over the runtime code and contract the kit ships (the robotcontrol files _add_tree packs, plus
-    contract_files()), so the laptop can tell whether the robot runs the code it has now."""
+    contract_files() when the UNITE checkout is present, else contracts.lock.json in lock-only mode), so the laptop
+    and CI can compute it whether or not PoPunkouterSoftware sits beside this repo."""
     import hashlib
+
+    from ..configs import contract as C
 
     h = hashlib.sha256()
     for p in sorted(PACKAGE_DIR.rglob("*")):
@@ -77,7 +80,11 @@ def code_sha256() -> str:
         if any(part in EXCLUDE_DIRS for part in rel.parts) or p.suffix == ".pyc" or not p.is_file():
             continue
         h.update(rel.as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
-    for arc, text in sorted(contract_files().items()):
+    try:
+        cfiles = contract_files()
+    except FileNotFoundError:
+        cfiles = {"contracts.lock.json": C.LOCK_PATH.read_text(encoding="utf-8")}
+    for arc, text in sorted(cfiles.items()):
         h.update(arc.encode() + b"\0" + text.encode("utf-8") + b"\0")
     return h.hexdigest()
 

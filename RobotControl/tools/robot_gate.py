@@ -160,9 +160,26 @@ def sim_real_check(rec: dict, limits: Optional[dict] = None) -> dict:
 def status(brain_dir: Path) -> dict:
     f = _files(brain_dir)
     rec = load_record(f["onnx"])
-    limits = _limits()
     posture = P.brain_posture(brain_dir)
     stage_list = stages_for(posture)
+    if not ENVELOPE.is_file():
+        # Fail closed when PoPunkouterSoftware/docs/unite is absent (e.g. CI fresh clone): never hard-code limits
+        absent = f"{ENVELOPE} is absent (no PoPunkouterSoftware/docs/unite next to this repo)"
+        load_name = "portable" if posture == P.STANDING else "posture_portable"
+        return {
+            "brain": str(brain_dir),
+            "policy_sha256": rec["policy_sha256"],
+            "posture": posture,
+            "checks": {
+                load_name: {"ok": False, "why": [absent]},
+                "calibration": {"ok": False, "why": [absent]},
+                "sim_real_diff": {"ok": False, "why": [absent]},
+            },
+            "robot_ready": {"ok": False, "why": [absent]},
+            "stages": {s: {"passed": False, "allowed": False, "why": [absent]} for s in stage_list},
+            "next_stage": stage_list[0] if stage_list else None,
+        }
+    limits = _limits()
     checks = {
         "portable" if posture == P.STANDING else "posture_portable": _verify(f["onnx"], load_check_flag(posture)),
         "calibration": calibration_check(limits=limits),

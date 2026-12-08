@@ -88,8 +88,8 @@
     private bool _busy;
     private string? _msg;
     private bool _msgOk = true;
-    private int _tick;
-    private string _twinCam = "/api/robot/camera.png?source=twin&mode=virtual";
+    private int _tick = 1;
+    private string _twinCam = "/api/robot/camera.png?source=twin&mode=virtual&n=1";
     private string? _realCam;
 
     private static RobotJsonContext Ctx => RobotJsonContext.Default;
@@ -120,8 +120,8 @@
     protected override async Task OnInitializedAsync()
     {
         Ui.Changed += OnChanged;
+        _realCam = Ui.RealConnected ? $"/api/robot/camera/real?n={_tick}" : null;
         _cam = (await Api.GetAsync("camera/status", Ctx.CameraStatusDto)).Value;
-        RefreshCams();
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
