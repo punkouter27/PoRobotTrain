@@ -177,7 +177,6 @@ body {
 /* ---- live 3D twin (Twin3DView), joint history (canvas), assistant (Transformers.js) ---- */
 .twin-stage { position: relative; height: 440px; background: #0a0c10; border: 1px solid var(--po-border); border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .twin-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.twin-toolbar { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
 .twin-badge { position: absolute; right: 10px; top: 10px; font-size: 11px; color: var(--po-muted); background: rgba(10,12,16,.72); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
 .twin-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--po-muted); font-size: 13px; pointer-events: none; }
 .twin-note { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 12px; color: var(--po-warn); background: rgba(10,12,16,.8); padding: 6px 8px; border-radius: 6px; }

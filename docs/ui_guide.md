@@ -46,10 +46,7 @@ Run any behaviour safely in MuJoCo simulation and copy it onto the physical robo
 - **Size / Command / Seconds** — Amplitude chips (`10° / 15° / 20° / 30°`) for head skills; velocity commands (`vx`, `vy`, `wz`) and stage duration (seconds) for whole-body brains.
 - **Stage chips** (open-field brains) — Bring-up progression (`gantry` → `low_gain` → `supported_floor` → `free`). Each stage unlocks after the previous one passes.
 - **3D Viewer controls**
-  - **Sim ghost** — Shows the simulated pose as a translucent blue ghost when comparing against the real robot.
-  - **Map: status / thermal / torque / error** — Cycles color overlays on the 3D robot (joint limit status, motor heat, torque load, or sim-vs-real error).
-  - **Cable** — Draws the visual umbilical cable and snag clearance in stand mode.
-  - **Bloom** — Toggles selective WebGPU glow on faults and alerts.
+  - **Auto-focus** — While a behaviour plays, the camera eases in on the body parts that move and zooms to fit them; once the robot is still for about 2.5 s it eases back to the normal view. Orbiting or zooming by hand pauses it for 10 s. (The Sim ghost, Map, Cable and Bloom toggles were removed on 2026-12-08; the sim ghost stays on where it is used.)
   - **Legend & Silk.NET FK** — Color key and live 3D coordinates of the right hand, left hand, and face.
 - **▶ Play … on the virtual robot** & **■ Stop** — Runs or stops the selected behaviour in headless MuJoCo simulation and animates the 3D twin. Nothing physical moves.
 - **COPY TO ROBOT →** — Copies the validated policy file (and one-stage ticket for whole-body brains) onto the physical R1 hardware and prepares Section 3 for activation. Nothing moves.

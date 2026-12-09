@@ -15,15 +15,6 @@
     else
     {
         <canvas @ref="_canvas" class="twin-canvas" aria-label="Live 3D Unitree R1 virtual robot on its test stand"></canvas>
-        @if (!Simple)
-        {
-        <div class="twin-toolbar">
-            <RadzenButton class="@($"po-plain po-chip {(_ghost ? " active" : string.Empty)}")" title="Show the virtual sim pose as a blue ghost over the physical / practice pose" Click="ToggleGhostAsync">Sim ghost</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_overlay != "status" ? " active" : string.Empty)}")" title="Cycle TSL heatmap overlay: Status, Thermal, Torque, Error" Click="CycleOverlayAsync">Map: @_overlay</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_cable ? " active" : string.Empty)}")" title="Show visual-only Rapier umbilical cable &amp; snag clearance" Click="ToggleCableAsync">Cable</RadzenButton>
-            <RadzenButton class="@($"po-plain po-chip {(_bloom ? " active" : string.Empty)}")" title="WebGPU selective bloom on faults &amp; alerts" Click="ToggleBloomAsync">Bloom</RadzenButton>
-        </div>
-        }
         @if (_info is not null && !Simple)
         {
             <div class="twin-badge">
@@ -88,11 +79,6 @@
     private bool _failed;
     private bool _ready;
     private string? _error;
-    private bool _ghost = true;
-    private string _overlay = "status";
-    private bool _cable;
-    private bool _bloom;
-    private static readonly string[] OverlayModes = ["status", "thermal", "torque", "error"];
     private string? _lastCamera;
     private string? _lastEnv;
     private string? _lastStateJson;
@@ -211,43 +197,6 @@
         && Math.Abs(a.Limit - b.Limit) < 0.05
         && a.Self.Select(h => h.A + h.B).SequenceEqual(b.Self.Select(h => h.A + h.B))
         && a.Stand.Select(h => h.A).SequenceEqual(b.Stand.Select(h => h.A));
-
-    private async Task ToggleGhostAsync()
-    {
-        _ghost = !_ghost;
-        if (_twin is not null)
-        {
-            await _twin.InvokeVoidAsync("setGhost", _ghost);
-        }
-    }
-
-    private async Task CycleOverlayAsync()
-    {
-        var idx = (Array.IndexOf(OverlayModes, _overlay) + 1) % OverlayModes.Length;
-        _overlay = OverlayModes[idx];
-        if (_twin is not null)
-        {
-            await _twin.InvokeVoidAsync("setOverlayMode", _overlay);
-        }
-    }
-
-    private async Task ToggleCableAsync()
-    {
-        _cable = !_cable;
-        if (_twin is not null)
-        {
-            await _twin.InvokeVoidAsync("setCableVisible", _cable);
-        }
-    }
-
-    private async Task ToggleBloomAsync()
-    {
-        _bloom = !_bloom;
-        if (_twin is not null)
-        {
-            await _twin.InvokeVoidAsync("setBloom", _bloom);
-        }
-    }
 
     public async ValueTask DisposeAsync()
     {

@@ -52,6 +52,15 @@ const C = {
 
 const mjToThree = (p) => new THREE.Vector3(p[0], p[2], -p[1]);
 
+// Auto-focus (owner, 2026-12-08: "zoom in on the area where the behaviour is being performed"): the camera eases onto the
+// bodies that move, keeping the user's viewing direction, and eases back to the preset view once the robot is still.
+const FOCUS_MOVING_MPS = 0.02; // a body counts as moving above this speed (m/s); live-reading noise stays far below it
+const FOCUS_DECAY_S = 1.5; // how long a body stays "active" after it stops
+const FOCUS_RETURN_S = 2.5; // still this long -> back to the preset view
+const FOCUS_EASE_S = 0.6; // camera easing time constant
+const FOCUS_MIN_DIST = 0.75; // closest zoom (m)
+const FOCUS_USER_HOLD_MS = 10000; // after the user orbits or zooms, leave the camera alone this long
+
 function limitStatus(j, q) {
   const span = Math.max(1, j.maxDeg - j.minDeg);
   const nv = Math.min(1, Math.max(0, (q - j.minDeg) / span));
@@ -120,6 +129,16 @@ class Twin {
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
     this.controls.target.copy(mjToThree(LOOKAT_MJ));
+    this._userCamAt = -Infinity;
+    this._userCamActive = false;
+    this.controls.addEventListener("start", () => {
+      this._userCamActive = true;
+      this._userCamAt = performance.now();
+    });
+    this.controls.addEventListener("end", () => {
+      this._userCamActive = false;
+      this._userCamAt = performance.now();
+    });
 
     scene.add(new THREE.HemisphereLight("#cfe3ff", "#1a2030", 1.1));
     const sun = new THREE.DirectionalLight("#ffffff", 2.2);
@@ -550,6 +569,7 @@ class Twin {
       });
       this._applyPose(this.robot, this.angles);
     }
+    if (!this.walk) this._autoFocus(dt);
     const camMoved = this.controls.update();
     // #18 Umbilical cable async step in Rapier worker (stand mode)
     if (this.cableOn && this.mode !== "walk" && this.checker?.stepCable && !this._cableBusy) {
@@ -574,6 +594,58 @@ class Twin {
     this._drawnAt = now;
     if (this.bloomOn && this._postProcessing) this._postProcessing.render();
     else this.renderer.render(this.scene, this.camera);
+  }
+
+  // ------------------------------------------------------------------ auto-focus on the moving bodies
+  _autoFocus(dt) {
+    if (!this.robot || !this._home || dt <= 0) return;
+    const now = performance.now();
+    this._bodyPrev ??= new Map();
+    this._bodyAct ??= new Map();
+    const decay = Math.exp(-dt / FOCUS_DECAY_S);
+    const box = new THREE.Box3();
+    const wp = new THREE.Vector3();
+    let any = false;
+    for (const [name, b] of this.robot.bodies) {
+      b.node.getWorldPosition(wp);
+      const prev = this._bodyPrev.get(name);
+      const speed = prev ? wp.distanceTo(prev) / dt : 0;
+      if (prev) prev.copy(wp);
+      else this._bodyPrev.set(name, wp.clone());
+      const act = Math.max((this._bodyAct.get(name) ?? 0) * decay, speed);
+      this._bodyAct.set(name, act);
+      if (act > FOCUS_MOVING_MPS) {
+        any = true;
+        box.expandByPoint(wp);
+        // the joint that drives this body sits at its parent: include it so a swinging forearm keeps its elbow in view
+        const parent = b.node.parent;
+        if (parent && parent !== this.robot.root && parent.isObject3D) box.expandByPoint(parent.getWorldPosition(new THREE.Vector3()));
+      }
+    }
+    if (any) this._focusSeenAt = now;
+    if (this._userCamActive || now - this._userCamAt < FOCUS_USER_HOLD_MS) return;
+
+    let look, dist;
+    if (any) {
+      look = box.getCenter(new THREE.Vector3());
+      const radius = Math.max(0.18, box.getSize(new THREE.Vector3()).length() / 2 + 0.15);
+      const half = (this.camera.fov * Math.PI) / 360;
+      dist = Math.min(this._home.dist, Math.max(FOCUS_MIN_DIST, (radius / Math.sin(half)) * 1.05));
+    } else if (now - (this._focusSeenAt ?? -Infinity) > FOCUS_RETURN_S * 1000) {
+      look = this._home.look;
+      dist = this._home.dist;
+    } else {
+      return; // a short pause in the motion: hold the current framing
+    }
+    const target = this.controls.target;
+    const dir = this.camera.position.clone().sub(target);
+    const curDist = dir.length();
+    if (target.distanceTo(look) < 0.002 && Math.abs(curDist - dist) < 0.002) return;
+    const k = 1 - Math.exp(-dt / FOCUS_EASE_S);
+    target.lerp(look, k);
+    const nextDist = curDist + (dist - curDist) * k;
+    this.camera.position.copy(target).add(dir.normalize().multiplyScalar(nextDist));
+    this._dirty = true;
   }
 
   // ------------------------------------------------------------------ walk mode (Level 2 sandbox)
@@ -800,6 +872,8 @@ class Twin {
     const pos = look.map((v, i) => v - p[2] * fwd[i]);
     this.camera.position.copy(mjToThree(pos));
     this.controls.target.copy(mjToThree(look));
+    this._home = { look: mjToThree(look), dist: p[2] }; // where auto-focus returns when the robot is still
+    this._userCamAt = -Infinity;
     this.controls.update();
     this._dirty = true;
   }
