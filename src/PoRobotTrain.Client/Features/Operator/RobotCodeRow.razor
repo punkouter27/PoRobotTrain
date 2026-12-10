@@ -1,22 +1,47 @@
+@using System.Globalization
 @implements IDisposable
 @inject RobotApiClient Api
 @inject UiState Ui
 
 @* The robot's copy of this app's code (GET robot/kit) and the button that updates it (POST robot/kit/update: builds the
    robot kit from this PC and installs it on the Jetson; copies files and runs the software-only setup, no motor
-   command). A brain is only sent to a robot on the same code, so this used to need a terminal script. *@
+   command). Automatically retries after update/timeout so the badge never gets stuck on OLD. *@
 <div class="kit" role="group" aria-label="Robot code">
     <div class="bench-row">
         <span class="po-pill @Pill">@PillText</span> Robot code
         <span class="po-muted">@Detail</span>
     </div>
-    @if (ShowUpdate)
+    @if (IsUpdating)
+    {
+        var done = Ui.Status?.Progress?.Done ?? 0;
+        var total = Math.Max(1, Ui.Status?.Progress?.Total ?? 4);
+        var pct = Math.Clamp(done * 100.0 / total, 8, 100);
+        <div class="kit-prog" role="status" aria-live="polite">
+            <div class="kit-prog__bar"><div class="kit-prog__fill" style="width:@pct.ToString("0", CultureInfo.InvariantCulture)%"></div></div>
+            <div class="kit-prog__meta">
+                <span>Step @done of @total</span>
+                @if (LastLogLine is { Length: > 0 } line)
+                {
+                    <span class="po-muted kit-prog__line">@line</span>
+                }
+            </div>
+        </div>
+    }
+    @if (ShowUpdate || _loadFailed)
     {
         <div class="btn-row">
-            <RadzenButton class="po-plain po-btn" Disabled="@(Busy)" title="Copies this PC's robot code to the R1 and sets it up there. No motor is powered." Click="UpdateAsync">@(_kit?.Updating == true ? "Updating…" : "Update robot code")</RadzenButton>
-            @if (_kit?.Updating == true && Ui.Status?.Progress is { } p)
+            @if (ShowUpdate)
             {
-                <span class="po-muted">step @p.Done of @p.Total (a few minutes)</span>
+                <RadzenButton class="@($"po-plain po-btn {(Ui.RobotCodeOutdated && !IsUpdating ? "po-btn--orange-soft" : string.Empty)}")" Disabled="@(Busy)"
+                              title="Copies this PC's robot code to the R1 and sets it up there. No motor is powered." Click="UpdateAsync">
+                    @(IsUpdating ? "Updating robot code…" : "Update robot code")
+                </RadzenButton>
+            }
+            @if (_loadFailed && !IsUpdating)
+            {
+                <RadzenButton class="po-plain po-chip" Disabled="@_retrying" title="Re-check the R1's code version now" Click="() => LoadWithRetryAsync(true)">
+                    @(_retrying ? "Checking…" : "Retry check")
+                </RadzenButton>
             }
         </div>
     }
@@ -33,23 +58,38 @@
     private string? _msg;
     private bool _msgOk = true;
     private bool _busy;
+    private bool _retrying;
+    private bool _loadFailed;
     private bool _wasConnected;
     private bool _wasUpdating;
     private DateTime _at = DateTime.MinValue;
+    private CancellationTokenSource? _retryCts;
+
+    private bool IsUpdating => _kit?.Updating == true || string.Equals(Ui.Status?.Job, "kit_update", StringComparison.OrdinalIgnoreCase);
 
     private bool Busy => _busy || Ui.Status?.Job is not null;
 
-    private bool ShowUpdate => Ui.RealConnected && _kit is { Connected: true } && (_kit.Current != true || _kit.Updating);
+    private bool ShowUpdate => Ui.RealConnected && _kit is { Connected: true } && (_kit.Current != true || IsUpdating);
 
-    private string Pill => !Ui.RealConnected || _kit is null ? string.Empty : _kit.Current == true ? "po-pill--ok" : "po-pill--warn";
+    private string Pill => !Ui.RealConnected || _kit is null ? string.Empty
+        : IsUpdating ? "po-pill--blue"
+        : _kit.Current == true ? "po-pill--ok"
+        : "po-pill--warn";
 
-    private string PillText => !Ui.RealConnected ? "—" : _kit is null ? "…" : _kit.Current == true ? "OK" : "OLD";
+    private string PillText => !Ui.RealConnected ? "—"
+        : IsUpdating ? "SYNC"
+        : _kit is null ? "…"
+        : _kit.Current == true ? "OK"
+        : "OLD";
 
     private string Detail => !Ui.RealConnected ? "checked once the R1 is connected"
+        : IsUpdating ? "updating robot code (no motors powered)…"
         : _kit is null ? "checking…"
         : _kit.Current == true ? $"same as this PC ({Short(_kit.Laptop)})"
         : _kit.Error is { Length: > 0 } e ? e
         : $"the R1 has {Short(_kit.Robot)}, this PC has {Short(_kit.Laptop)}: update it before sending a brain";
+
+    private string? LastLogLine => Ui.Status?.Lines?.LastOrDefault(l => !string.IsNullOrWhiteSpace(l));
 
     private static string Short(string? sha) => string.IsNullOrEmpty(sha) ? "none" : sha[..Math.Min(8, sha.Length)];
 
@@ -57,38 +97,95 @@
     {
         Ui.Changed += OnChanged;
         _wasConnected = Ui.RealConnected;
-        await LoadAsync(false);
+        _wasUpdating = string.Equals(Ui.Status?.Job, "kit_update", StringComparison.OrdinalIgnoreCase);
+        await LoadWithRetryAsync(false);
     }
 
     private void OnChanged()
     {
-        var updating = Ui.Status?.Job == "kit_update";
-        // ask again when the robot connects, when an update ends, and every 5 s while one runs
+        var updating = string.Equals(Ui.Status?.Job, "kit_update", StringComparison.OrdinalIgnoreCase);
         if (Ui.RealConnected != _wasConnected || updating != _wasUpdating || (updating && DateTime.UtcNow - _at > TimeSpan.FromSeconds(5)))
         {
             var ended = _wasUpdating && !updating;
             _wasConnected = Ui.RealConnected;
             _wasUpdating = updating;
-            _ = InvokeAsync(() => LoadAsync(ended));
+            _ = InvokeAsync(() => LoadWithRetryAsync(ended));
+        }
+        else if (updating)
+        {
+            _ = InvokeAsync(StateHasChanged);
         }
     }
 
-    private async Task LoadAsync(bool afterUpdate)
+    private async Task LoadWithRetryAsync(bool afterUpdate)
     {
-        _at = DateTime.UtcNow;
-        var (kit, err) = await Api.GetAsync("robot/kit" + (afterUpdate ? "?refresh=1" : string.Empty), Ctx.RobotKitDto);
-        _kit = kit ?? _kit;
-        if (afterUpdate && kit?.LastUpdate is { } done)
+        _retryCts?.Cancel();
+        _retryCts?.Dispose();
+        _retryCts = new CancellationTokenSource();
+        var ct = _retryCts.Token;
+        _retrying = true;
+        int[] delaysMs = afterUpdate ? [1500, 3000, 5000, 8000] : [2000, 4000];
+        try
         {
-            _msgOk = done.Ok;
-            _msg = done.Ok ? "Robot code updated." : $"Update did not finish: {done.Reason}";
+            for (var attempt = 0; attempt <= delaysMs.Length; attempt++)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                _at = DateTime.UtcNow;
+                var refresh = afterUpdate || attempt > 0;
+                var (kit, err) = await Api.GetAsync("robot/kit" + (refresh ? "?refresh=1" : string.Empty), Ctx.RobotKitDto, ct);
+                if (kit is not null)
+                {
+                    _kit = kit;
+                    _loadFailed = false;
+                    Ui.SetRobotCodeState(kit.Connected ? kit.Current : null);
+                    if (afterUpdate && kit.LastUpdate is { } done)
+                    {
+                        _msgOk = done.Ok;
+                        _msg = done.Ok ? $"Robot code updated to {Short(kit.Laptop)}." : $"Update did not finish: {done.Reason}";
+                    }
+                    else if (kit.Current == true && _msg is not null && !_msgOk)
+                    {
+                        _msg = null;
+                    }
+                    // If we just finished updating and the Jetson hasn't reported the new hash yet, retry once more.
+                    if (afterUpdate && kit.Current != true && kit.LastUpdate?.Ok == true && attempt < delaysMs.Length)
+                    {
+                        await Task.Delay(delaysMs[attempt], ct);
+                        continue;
+                    }
+                    StateHasChanged();
+                    return;
+                }
+                _loadFailed = true;
+                if (attempt < delaysMs.Length && Ui.RealConnected)
+                {
+                    _msgOk = true;
+                    _msg = afterUpdate
+                        ? $"Verifying updated robot code (retrying {attempt + 1}/{delaysMs.Length})…"
+                        : $"Checking robot code (retrying {attempt + 1}/{delaysMs.Length})…";
+                    StateHasChanged();
+                    await Task.Delay(delaysMs[attempt], ct);
+                }
+                else if (err is not null)
+                {
+                    _msgOk = false;
+                    _msg = err;
+                    StateHasChanged();
+                    return;
+                }
+            }
         }
-        else if (err is not null && kit is null)
+        catch (OperationCanceledException)
         {
-            _msgOk = false;
-            _msg = err;
+            // superseded by newer check or disposed
         }
-        StateHasChanged();
+        finally
+        {
+            _retrying = false;
+        }
     }
 
     private async Task UpdateAsync()
@@ -98,8 +195,17 @@
         _msgOk = err is null && res is { Ok: true };
         _msg = _msgOk ? "Updating the robot's code: building the kit, copying it, setting it up. Nothing moves." : err ?? res?.Error;
         _busy = false;
-        await LoadAsync(false);
+        if (_msgOk)
+        {
+            _wasUpdating = true;
+        }
+        await LoadWithRetryAsync(false);
     }
 
-    public void Dispose() => Ui.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Ui.Changed -= OnChanged;
+        _retryCts?.Cancel();
+        _retryCts?.Dispose();
+    }
 }

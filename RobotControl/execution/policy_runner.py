@@ -369,6 +369,13 @@ class PolicyRunner:
         workspace_radius_m: float = 3.0,
         workspace_min_z_m: float = 0.25,
         posture_clock=None,
+        active_joints: Optional[list[str]] = None,
+        balance_policy: Optional[OnnxPolicy] = None,
+        balance_hold_s: float = 3.0,
+        blend_s: float = 0.25,
+        quiet_tilt_deg: float = 10.0,
+        quiet_ang_vel: float = 0.6,
+        recover_tilt_deg: float = 18.0,
     ):
         self.itf = interface
         # UNITE posture brain (R49): the command floats carry the skill command, latched at cycle boundaries, and
@@ -376,6 +383,21 @@ class PolicyRunner:
         self.posture_clock = posture_clock
         self.policy = policy
         self.deploy = deploy
+        self.balance_policy = balance_policy
+        self.balance_hold_s = max(0.0, float(balance_hold_s))
+        self.blend_s = max(0.05, float(blend_s))
+        self.quiet_tilt_deg = float(quiet_tilt_deg)
+        self.quiet_ang_vel = float(quiet_ang_vel)
+        self.recover_tilt_deg = float(recover_tilt_deg)
+        self.balance_role = None
+        self.balance_last_action: Optional[np.ndarray] = None
+        self.phase = "balance_pre" if balance_policy is not None else "stage"
+        self.phase_history: List[str] = [self.phase]
+        self._phase_t0 = 0.0
+        self._skill_duration_s: Optional[float] = None
+        self._quiet_wait_limit_s = self.balance_hold_s + 3.0
+        self._skill_started = False
+        self._recovered_early = False
         self.jm = joint_map or interface.joint_map
         self.command_fn = command_fn
         self.safety = safety or SafetyGuard(self.jm, SafetyConfig())
@@ -393,6 +415,11 @@ class PolicyRunner:
         self.dt = float(deploy.step_dt)
 
         self.role = role_interface.for_policy(policy, self.jm)
+        if self.balance_policy is not None:
+            self.balance_role = role_interface.for_policy(self.balance_policy, self.jm)
+            if self.balance_role is None or self.balance_role.foreign:
+                raise ValueError("balance_policy must be a non-foreign UNITE role policy for this robot")
+            self.balance_last_action = np.zeros(self.balance_role.n_action, dtype=np.float32)
         if self.role is None:
             problems = deploy.validate(self.jm)
             if problems:
@@ -411,7 +438,21 @@ class PolicyRunner:
         self.act_idx = (
             np.arange(self.jm.num_joints, dtype=int) if self.role is not None else deploy.policy_indices(self.jm)
         )
-        self.passive_idx = deploy.passive_indices(self.jm)
+        configured_passive = deploy.passive_indices(self.jm)
+        self.active_joint_names = (
+            list(active_joints) if active_joints is not None else [self.jm.names[i] for i in range(self.jm.num_joints)]
+        )
+        if active_joints is not None:
+            unknown = sorted(set(active_joints) - set(self.jm.names))
+            if unknown:
+                raise ValueError(f"unknown active joints: {', '.join(unknown)}")
+            if not active_joints:
+                raise ValueError("active_joints cannot be empty")
+            selected = set(self.jm.indices_of(active_joints))
+            masked_policy = np.asarray([i for i in self.act_idx if i not in selected], dtype=int)
+            self.passive_idx = np.unique(np.concatenate((configured_passive, masked_policy))).astype(int)
+        else:
+            self.passive_idx = configured_passive
         self.default_act = (
             self.role.action.q_default.copy()
             if self.role is not None
@@ -467,7 +508,11 @@ class PolicyRunner:
 
     @property
     def _drives_hardware(self) -> bool:
-        return not getattr(self.itf, "is_simulation", False) and not getattr(self.itf, "dry_run", False)
+        return (
+            not getattr(self.itf, "is_simulation", False)
+            and not getattr(self.itf, "dry_run", False)
+            and not getattr(self.itf, "observe_only", False)
+        )
 
     def ramp_to(
         self,
@@ -510,10 +555,19 @@ class PolicyRunner:
                     time.sleep(slack)
         return True
 
-    # ------------------------------------------------------------------ loop
-    def step_once(self, t: float) -> dict:
-        state = self.itf.get_low_state()
-        self.last_state = state
+    def _set_phase(self, next_phase: str, t: float) -> None:
+        if self.phase != next_phase:
+            self.phase = next_phase
+            self._phase_t0 = t
+            self.phase_history.append(next_phase)
+            log.info("balance handoff phase -> %s at t=%.2fs", next_phase, t)
+
+    @staticmethod
+    def _tilt_deg(state: LowStateData) -> float:
+        r, p, _ = np.degrees(state.rpy())
+        return float(math.hypot(float(r), float(p)))
+
+    def _infer_skill(self, state: LowStateData, t: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if self.command_fn is not None:
             self.command = np.asarray(self.command_fn(t, state), dtype=np.float64)
         if self.role is not None and self.posture_clock is not None:
@@ -524,7 +578,7 @@ class PolicyRunner:
             obs = self.role.build(state, self.last_action, self.command, t)
         else:
             obs = self.obs_builder.build(state, self.last_action, self.command, t)
-        action = self.policy.infer(obs)
+        action = self.policy.infer(obs).copy()
         if self.clip_act is not None:
             np.clip(action, -self.clip_act, self.clip_act, out=action)
         if self.role is not None:
@@ -534,6 +588,99 @@ class PolicyRunner:
             target_act = np.clip(target_act, self.soft_lo[self.act_idx], self.soft_hi[self.act_idx])
             target = self.hold_full.copy() if self.hold_non_policy else state.q.copy()
             target[self.act_idx] = target_act
+        return target, action, obs
+
+    def _infer_balance(self, state: LowStateData, t: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        assert (
+            self.balance_policy is not None and self.balance_role is not None and self.balance_last_action is not None
+        )
+        zero_cmd = np.zeros(3, dtype=np.float64)
+        obs = self.balance_role.build(state, self.balance_last_action, zero_cmd, t)
+        action = self.balance_policy.infer(obs).copy()
+        target = self.balance_role.targets(action)
+        return target, action, obs
+
+    # ------------------------------------------------------------------ loop
+    def step_once(self, t: float) -> dict:
+        state = self.itf.get_low_state()
+        self.last_state = state
+
+        if self.balance_policy is None:
+            target, action, obs = self._infer_skill(state, t)
+            self.last_action[:] = action
+            if self.posture_clock is not None:
+                self.posture_clock.advance(self.dt)
+        else:
+            dt_phase = t - self._phase_t0
+            tilt = self._tilt_deg(state)
+            ang_vel = float(np.linalg.norm(state.gyro))
+            if self.phase == "balance_pre":
+                if dt_phase >= self.balance_hold_s:
+                    if tilt <= self.quiet_tilt_deg and ang_vel <= self.quiet_ang_vel:
+                        self._skill_started = True
+                        self._set_phase("blend_in", t)
+                        dt_phase = 0.0
+                    elif dt_phase >= self._quiet_wait_limit_s:
+                        log.warning(
+                            "quiet-stand gate did not settle (tilt=%.1f deg, gyro=%.2f rad/s): staying in balance hold",
+                            tilt,
+                            ang_vel,
+                        )
+                        self._set_phase("balance_post", t)
+                        dt_phase = 0.0
+            elif self.phase == "blend_in" and dt_phase >= self.blend_s:
+                self._set_phase("skill", t)
+                dt_phase = 0.0
+            elif self.phase == "skill":
+                skill_dur = self._skill_duration_s if self._skill_duration_s is not None else float("inf")
+                if tilt > self.recover_tilt_deg:
+                    self._recovered_early = True
+                    log.warning(
+                        "tilt %.1f deg > %.1f deg during skill: blending back to balance",
+                        tilt,
+                        self.recover_tilt_deg,
+                    )
+                    self._set_phase("blend_out", t)
+                    dt_phase = 0.0
+                elif dt_phase >= skill_dur:
+                    self._set_phase("blend_out", t)
+                    dt_phase = 0.0
+            elif self.phase == "blend_out" and dt_phase >= self.blend_s:
+                self._set_phase("balance_post", t)
+                dt_phase = 0.0
+
+            if self.phase in ("balance_pre", "balance_post"):
+                target, b_act, obs = self._infer_balance(state, t)
+                assert self.balance_last_action is not None
+                self.balance_last_action[:] = b_act
+                action = b_act
+            elif self.phase == "blend_in":
+                b_tgt, b_act, _ = self._infer_balance(state, t)
+                s_tgt, s_act, obs = self._infer_skill(state, t)
+                assert self.balance_last_action is not None
+                self.balance_last_action[:] = b_act
+                self.last_action[:] = s_act
+                alpha = min(1.0, max(0.0, dt_phase / self.blend_s))
+                target = (1.0 - alpha) * b_tgt + alpha * s_tgt
+                action = s_act
+                if self.posture_clock is not None:
+                    self.posture_clock.advance(self.dt)
+            elif self.phase == "skill":
+                target, s_act, obs = self._infer_skill(state, t)
+                self.last_action[:] = s_act
+                action = s_act
+                if self.posture_clock is not None:
+                    self.posture_clock.advance(self.dt)
+            else:  # blend_out
+                b_tgt, b_act, obs = self._infer_balance(state, t)
+                s_tgt, s_act, _ = self._infer_skill(state, t)
+                assert self.balance_last_action is not None
+                self.balance_last_action[:] = b_act
+                self.last_action[:] = s_act
+                alpha = min(1.0, max(0.0, dt_phase / self.blend_s))
+                target = (1.0 - alpha) * s_tgt + alpha * b_tgt
+                action = b_act
+
         target[self.passive_idx] = state.q[self.passive_idx]
 
         safe_q, rep = self.safety.apply(
@@ -541,21 +688,39 @@ class PolicyRunner:
         )
         self.itf.send_low_cmd(safe_q, rep.kp, rep.kd)
         self.itf.tick()
-        if self.posture_clock is not None:
-            self.posture_clock.advance(self.dt)
 
-        self.last_action[:] = action
         self.last_report = rep
         self.last_target = safe_q
         self.tripped = rep.tripped
         if self.logger is not None:
             self.logger.add(t, state, safe_q, action, obs, self.command, rep.kp, rep.kd, rep)
         self.step_count += 1
-        return {"t": t, "state": state, "target": safe_q, "action": action, "report": rep, "command": self.command}
+        return {
+            "t": t,
+            "state": state,
+            "target": safe_q,
+            "action": action,
+            "report": rep,
+            "command": self.command,
+            "phase": self.phase,
+        }
 
     def run(self, duration_s: Optional[float] = None, stop_event: Optional[threading.Event] = None) -> dict:
         stop = stop_event or self._stop
         self.policy.warmup()
+        if self.balance_policy is not None:
+            self.balance_policy.warmup()
+            self._skill_duration_s = duration_s
+            self.phase = "balance_pre"
+            self.phase_history = ["balance_pre"]
+            self._phase_t0 = 0.0
+            self._skill_started = False
+            self._recovered_early = False
+            total_budget_s = (
+                None if duration_s is None else float(duration_s) + 2.0 * self.balance_hold_s + 2.0 * self.blend_s + 3.0
+            )
+        else:
+            total_budget_s = duration_s
         t_start = time.perf_counter()
         next_tick = t_start
         next_status = 0.0  # in loop time, so --no-realtime runs report too
@@ -565,7 +730,12 @@ class PolicyRunner:
             while not stop.is_set():
                 now = time.perf_counter()
                 self.t_elapsed = now - t_start if self.realtime else self.step_count * self.dt
-                if duration_s is not None and self.t_elapsed >= duration_s:
+                if self.balance_policy is not None:
+                    if self.phase == "balance_post" and (self.t_elapsed - self._phase_t0) >= self.balance_hold_s:
+                        break
+                    if total_budget_s is not None and self.t_elapsed >= total_budget_s:
+                        break
+                elif total_budget_s is not None and self.t_elapsed >= total_budget_s:
                     break
                 info = self.step_once(self.t_elapsed)
                 hz_count += 1
@@ -679,6 +849,10 @@ class PolicyRunner:
             "role_interface": self.role is not None,
             "foreign_policy": bool(self.role is not None and self.role.foreign),
             "trained_for": None if self.role is None else self.role.trained_for,
+            "phase": self.phase,
+            "phase_history": list(self.phase_history),
+            "skill_started": self._skill_started if self.balance_policy is not None else True,
+            "recovered_early": self._recovered_early,
         }
 
 

@@ -22,8 +22,35 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
 
     public bool RealConnected => Status?.RealConnected ?? false;
 
+    /// <summary>Robot code currency reported by RobotCodeRow (null = unknown, false = outdated, true = current).</summary>
+    public bool? RobotCodeCurrent { get; private set; }
+    public bool RobotCodeOutdated => RealConnected && RobotCodeCurrent == false;
+
+    /// <summary>When true, orbiting or zooming one 3D viewport mirrors the camera pose onto sibling 3D viewports.</summary>
+    public bool SyncCameras { get; private set; } = true;
+
+    /// <summary>Recent live telemetry samples for Step 1 sparklines (newest last, capped at 60 points).</summary>
+    public IReadOnlyList<double> BatteryHistory => _batteryHistory;
+    public IReadOnlyList<int> TempHistory => _tempHistory;
+
+    /// <summary>Session run timeline (newest first, capped at 25 entries).</summary>
+    public IReadOnlyList<RunHistoryItem> RunHistory => _runHistory;
+
+    private readonly List<double> _batteryHistory = [];
+    private readonly List<int> _tempHistory = [];
+    private readonly List<RunHistoryItem> _runHistory = [];
+    private DateTimeOffset _lastHistorySample = DateTimeOffset.MinValue;
     private readonly List<TimeSpan> _pollLeases = [];
     private CancellationTokenSource? _cts;
+
+    public sealed record RunHistoryItem(
+        DateTimeOffset At,
+        string Behaviour,
+        string Target,
+        bool Ok,
+        string Detail,
+        int? PeakTempC = null,
+        double? BusV = null);
 
     public async Task InitAsync()
     {
@@ -57,12 +84,75 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
                 ? s with { Skills = held }
                 : s;
             Online = Status is not null;
+            SampleTelemetryHistory();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
             Online = false;
         }
         Changed?.Invoke();
+    }
+
+    public void SetRobotCodeState(bool? current)
+    {
+        if (RobotCodeCurrent == current)
+        {
+            return;
+        }
+        RobotCodeCurrent = current;
+        Changed?.Invoke();
+    }
+
+    public void SetSyncCameras(bool sync)
+    {
+        if (SyncCameras == sync)
+        {
+            return;
+        }
+        SyncCameras = sync;
+        Changed?.Invoke();
+    }
+
+    public void RecordRun(string behaviour, string target, bool ok, string detail)
+    {
+        var real = Status?.Telemetry?.GetValueOrDefault("real");
+        _runHistory.Insert(0, new RunHistoryItem(DateTimeOffset.Now, behaviour, target, ok, detail, real?.MaxTempC, real?.BusV));
+        if (_runHistory.Count > 25)
+        {
+            _runHistory.RemoveRange(25, _runHistory.Count - 25);
+        }
+        Changed?.Invoke();
+    }
+
+    private void SampleTelemetryHistory()
+    {
+        var real = RealConnected ? Status?.Telemetry?.GetValueOrDefault("real") : null;
+        if (real is null)
+        {
+            return;
+        }
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastHistorySample < TimeSpan.FromSeconds(1.5))
+        {
+            return;
+        }
+        _lastHistorySample = now;
+        if (real.BusV is { } bv && bv > 0)
+        {
+            _batteryHistory.Add(bv);
+            if (_batteryHistory.Count > 60)
+            {
+                _batteryHistory.RemoveAt(0);
+            }
+        }
+        if (real.MaxTempC is { } mt)
+        {
+            _tempHistory.Add(mt);
+            if (_tempHistory.Count > 60)
+            {
+                _tempHistory.RemoveAt(0);
+            }
+        }
     }
 
     public async Task SetSkillAsync(string skill, double size)
@@ -83,8 +173,9 @@ public sealed class UiState(IJSRuntime js, RobotApiClient api) : IAsyncDisposabl
                 return TimeSpan.FromSeconds(2);
             }
             var lease = _pollLeases.Min();
-            // Full fast cadence while a job is active; ease to 700 ms while idle so polling stays quiet between runs
-            return string.IsNullOrEmpty(Status?.Job) && lease < TimeSpan.FromMilliseconds(700)
+            // Full fast cadence while a job is active or while the R1 is connected (live 10 Hz joint stream);
+            // ease to 700 ms only while idle and disconnected so polling stays quiet.
+            return string.IsNullOrEmpty(Status?.Job) && !RealConnected && lease < TimeSpan.FromMilliseconds(700)
                 ? TimeSpan.FromMilliseconds(700)
                 : lease;
         }

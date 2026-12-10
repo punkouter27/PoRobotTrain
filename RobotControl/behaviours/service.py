@@ -302,6 +302,8 @@ class Service:
         self.mirror_stop = threading.Event()
         self.mirror_procs: list = []
         self.mirror_samples = 0
+        self._live_stop = threading.Event()
+        self._live_procs: list = []
         self.jm = JointMap.load()
         self.practice_q_deg: list[float] = [round(math.degrees(float(d)), 1) for d in self.jm.defaults]
         self.calibration = SimCalibration.load(jm=self.jm)
@@ -325,10 +327,15 @@ class Service:
         cur["source"], cur["at"] = source, time.time()
         self.head[who] = cur
 
+    _HARDWARE_TELEMETRY_KEYS = ("bus_v", "max_temp_c", "hot_joint", "temps_c", "imu_rpy_deg")
+
     def update_telemetry(self, who: str, pkt: dict, source: str) -> None:
-        cur = dict(self.telemetry.get(who, {}))
+        prev = self.telemetry.get(who, {})
+        cur = dict(prev)
         if cur.get("source") != source:
-            cur = {}
+            # Preserve persistent hardware health readouts (battery, temps, IMU) when a job transitions
+            # sources (e.g. idle live stream -> stage_real) so Step 1 diagnostics never go blank mid-run.
+            cur = {k: prev[k] for k in self._HARDWARE_TELEMETRY_KEYS if k in prev and prev[k] is not None}
         cur.update({k: v for k, v in pkt.items() if v is not None})
         cur["source"], cur["at"] = source, time.time()
         self.telemetry[who] = cur
@@ -424,7 +431,18 @@ class Service:
                 "lines": list(self.lines)[-12:],
             }
 
+    def _stop_live_stream(self) -> None:
+        """Stop the background read-only idle telemetry stream immediately so a job can take over."""
+        self._live_stop.set()
+        for pr in list(self._live_procs):
+            try:
+                pr.terminate()
+            except Exception:  # noqa: BLE001
+                pass
+        self._live_procs = []
+
     def _start(self, job: str, cmd: list, p: dict, pty: bool = False) -> None:
+        self._stop_live_stream()
         self.job = job
         self._job_is_practice = bool(p.get("_practice"))
         self.last_result = ""
@@ -699,7 +717,7 @@ class Service:
         i_yaw, i_pitch = self.jm.index_of("head_yaw_joint"), self.jm.index_of("head_pitch_joint")
         reason = ""
         try:
-            dur = 2.0 if max_samples else 0.0
+            dur = 2.0 if max_samples else (30.0 if stop_job_on_exit else 0.0)
             for pkt in robot_stream(
                 10.0 if max_samples else (20.0 if stop_job_on_exit else 30.0),
                 procs,
@@ -837,11 +855,57 @@ class Service:
                 self.console.events.record("warn", "fault", "the R1 stopped answering: not connected", "real")
         return got
 
-    def keep_fresh_forever(self, every_s: float = 5.0) -> None:  # pragma: no cover - a timer around keep_fresh_once
+    def keep_fresh_forever(self, every_s: float = 1.0) -> None:  # pragma: no cover - background live stream loop
+        """While the R1 is connected, a page is open, and idle, stream read-only telemetry at 10 Hz so all 26 joints
+        and the 3D viewer track hand movements live. Yields immediately when any job starts."""
+        i_yaw, i_pitch = self.jm.index_of("head_yaw_joint"), self.jm.index_of("head_pitch_joint")
         while True:
             time.sleep(every_s)
             try:
-                self.keep_fresh_once()
+                now = time.time()
+                if not self.real_connected or self.job or now - self.last_status_at > WATCHED_S:
+                    continue
+                self._live_stop.clear()
+                procs: list = []
+                self._live_procs = procs
+                got = False
+                try:
+                    for pkt in robot_stream(10.0, procs, include_telemetry=True, duration=0.0):
+                        if (
+                            self._live_stop.is_set()
+                            or self.job
+                            or not self.real_connected
+                            or time.time() - self.last_status_at > WATCHED_S
+                        ):
+                            break
+                        q = pkt["q"]
+                        self.update_head(
+                            "real",
+                            {"yaw": math.degrees(q[i_yaw]), "pitch": math.degrees(q[i_pitch])},
+                            "live",
+                        )
+                        tpkt = {k: v for k, v in pkt.items() if k != "q"}
+                        tpkt["q_deg"] = [round(math.degrees(float(v)), 1) for v in q]
+                        self.update_telemetry("real", tpkt, source="live")
+                        got = True
+                        self._auto_read_misses = 0
+                finally:
+                    for pr in procs:
+                        try:
+                            pr.terminate()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    self._live_procs = []
+                if not got and not self._live_stop.is_set() and not self.job:
+                    with self.lock:
+                        self._auto_read_misses += 1
+                        if self._auto_read_misses >= 2 and self.real_connected and not self.job:
+                            self.real_connected = False
+                            self._auto_read_misses = 0
+                            self.log("the R1 stopped answering (live stream ended): not connected")
+                            self.console.events.record(
+                                "warn", "fault", "the R1 stopped answering: not connected", "real"
+                            )
             except Exception as e:  # noqa: BLE001
                 self.log(f"keep_fresh: {e}")
 
@@ -849,6 +913,7 @@ class Service:
         with self.lock:
             if self.job:
                 return {"ok": False, "error": f"{self.job} is running"}
+            self._stop_live_stream()
             self.job = "monitor"
             self.last_result = ""
             if practice:
@@ -888,6 +953,7 @@ class Service:
         with self.lock:
             if self.job:
                 return {"ok": False, "error": f"{self.job} is running"}
+            self._stop_live_stream()
             self.job = "snapshot"
             self.last_result = ""
             self.log("snapshot: reading current physical robot joint angles (0% motor power)")
@@ -1121,6 +1187,7 @@ class Service:
         return self.console._r(self.console.play(clip, str(body.get("target", "practice")), False, "pose"))
 
     def stop(self) -> dict:
+        self._stop_live_stream()
         with self.lock:
             job, proc = self.job, self.proc
         if job in ("motion", "pose", "mode"):

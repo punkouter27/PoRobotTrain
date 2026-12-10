@@ -5,6 +5,7 @@ import math
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from robotcontrol.behaviours.backends import SimBackend
@@ -19,7 +20,7 @@ from robotcontrol.tools.calibrate_sim import (
     resolve_sweep,
     simulate_behaviour_trajectory,
 )
-from robotcontrol.tools.sim_real_diff import compare
+from robotcontrol.tools.sim_real_diff import compare, fidelity_score
 
 pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
@@ -151,6 +152,35 @@ def check_resolve_sweep_prefers_the_log_and_reports_overrides(tmp_path):
     assert amp == 20.0 and overrides and "amplitude" in overrides[0]
 
 
+def check_fidelity_score_detects_perfect_lag_undershoot_and_offset():
+    t = np.linspace(0.0, 4.0, 201)
+    q_sim = np.zeros((len(t), 3), dtype=np.float64)
+    q_sim[:, 0] = np.radians(20.0 * np.sin(2.0 * np.pi * 0.5 * t))
+    q_sim[:, 1] = np.radians(10.0 * np.cos(2.0 * np.pi * 0.5 * t))
+    names = ["right_knee_joint", "right_hip_pitch_joint", "waist_yaw_joint"]
+
+    exact = fidelity_score(t, q_sim, t, q_sim, names, max_replay_frames=40)
+    assert exact["score"] == 100 and exact["grade"] == "A"
+    assert exact["replay"] is not None and len(exact["replay"]["t"]) == 40
+
+    # Real lags behind virtual by 100 ms (5 ticks at 50 Hz)
+    q_lag = np.zeros_like(q_sim)
+    q_lag[5:] = q_sim[:-5]
+    lagged = fidelity_score(t, q_sim, t, q_lag, names, max_replay_frames=0)
+    assert abs(lagged["lag_ms"] - 100.0) <= 20.0
+    assert lagged["shape_corr"] > 0.95
+    assert lagged["lag_adjusted_rms_deg"] < lagged["active_rms_deg"]
+
+    # Undershoot (60% amplitude) + static offset on passive joint
+    q_under = q_sim.copy()
+    q_under[:, 0] *= 0.6
+    q_under[:, 2] += np.radians(4.0)
+    under = fidelity_score(t, q_sim, t, q_under, names, max_replay_frames=0)
+    causes = {j["name"]: j["cause"] for j in under["top_joints"]}
+    assert causes["right_knee_joint"] == "undershoot"
+    assert causes["waist_yaw_joint"] == "static offset"
+
+
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
@@ -169,4 +199,5 @@ def test_sim_calibration_fit_and_replay(checks):
         check_calibrate_sim_noise_and_fit_against_simulated_real_log,
         check_runner_log_sidecar_makes_the_replay_reproducible,
         check_resolve_sweep_prefers_the_log_and_reports_overrides,
+        check_fidelity_score_detects_perfect_lag_undershoot_and_offset,
     )

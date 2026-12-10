@@ -3,98 +3,276 @@
 @inject RobotApiClient Api
 @inject UiState Ui
 
-@* Card 1 — Physical robot diagnostics & read-only hardware verification (nothing here powers a motor).
-   Connect / Read again, Run diagnostics (all checks), Joints vs start drawer, current physical angles for all 26
-   joints, robot code version/update, pre-flight list, and the red STOP anchored at the bottom. *@
+@* Step 1 — Prepare & diagnose the physical R1 (nothing here powers a motor).
+   One primary "Connect & Check R1" flow (connect + read + run diagnostics + check code), live 10 Hz joint
+   updates while connected, actionable start-pose blocker callouts, compact collapsible details so Pre-flight
+   and the red STOP stay visible without scrolling. *@
 <section class="po-card bench-col hs-col hs-col--diag ready" aria-label="Physical robot diagnostics">
     <div class="sec-hdr">
-        <span class="sub-title sub-title--diag">1 · PHYSICAL ROBOT · DIAGNOSTICS</span>
-        <span class="po-pill @(Ui.RealConnected ? "po-pill--ok" : "po-pill--bad")">@(Ui.RealConnected ? "R1 CONNECTED" : "R1 NOT CONNECTED")</span>
+        <span class="sub-title sub-title--diag">1 · PREPARE PHYSICAL R1</span>
+        <span class="po-pill @HeaderPillClass">@HeaderPillText</span>
     </div>
 
-    <div class="bench-facts">
-        <span>Robot</span><b>@ConnectionText</b>
-        @if (Real is { } t)
-        {
-            <span>Battery</span><b>@(t.BusV is { } bv ? F(bv, "0.0") + " V" : "—")</b>
-            <span>Hottest motor</span><b>@(t.MaxTempC is { } mt ? $"{mt} °C ({t.HotJoint})" : "—")</b>
-            <span>Body tilt (IMU)</span><b>@ImuText(t)</b>
-            <span>Motors</span><b>@(t.QDeg is { Length: >= 26 } ? $"{t.ActiveMotors ?? 0}/26" : "—")</b>
-        }
-    </div>
-    <div class="btn-row">
-        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@Busy" title="Reads the robot's 26 joints, temperatures, IMU and battery over the cable. No motor power." Click="ConnectAsync">@(Ui.RealConnected ? "Read again" : _connecting ? "Looking for the R1…" : "Connect")</RadzenButton>
-        <RadzenButton class="po-plain po-btn" Disabled="@(Busy || !Ui.RealConnected)" title="@(Ui.RealConnected ? "Checks connection, temperatures, battery, joint ranges and IMU. No motor power." : "Connect first")" Click="DiagnosticsAsync">@(_diagBusy ? "Checking…" : "Run diagnostics")</RadzenButton>
-        <StartPosePanel Mode="@StartPoseMode" />
-    </div>
-    @if (_msg is not null)
-    {
-        <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
-    }
-    @if (_diag is { } rep)
-    {
-        <div class="bench-rows">
-            @foreach (var r in rep.Rows)
+    <div class="col-body">
+        <div class="bench-facts">
+            <span>Status</span><b>@ConnectionText</b>
+            @if (Real is { } t)
             {
-                <div class="bench-row"><span class="po-pill @(r.Status == "pass" ? "po-pill--ok" : r.Status == "fail" ? "po-pill--bad" : "po-pill--warn")">@r.Status</span> @r.Label@(r.Detail is { Length: > 0 } d ? $": {d}" : string.Empty)</div>
+                <span>Battery</span><b>@(t.BusV is { } bv ? F(bv, "0.0") + " V" : "—")</b>
+                <span>Hottest motor</span><b>@(t.MaxTempC is { } mt ? $"{mt} °C ({t.HotJoint})" : "—")</b>
+                <span>Body tilt (IMU)</span><b>@ImuText(t)</b>
+                <span>Motors</span><b>@(t.QDeg is { Length: >= 26 } ? $"{t.ActiveMotors ?? 0}/26" : "—")</b>
             }
         </div>
-    }
 
-    <details class="ops-details ready-joints" open="@(Real?.QDeg is { Length: >= 26 })">
-        <summary>Physical joint positions (@(Real?.QDeg is { Length: >= 26 } ? $"26 joints · {UiFormat.Age(Real.AgeS)}" : "no reading yet"))</summary>
-        @if (Real?.QDeg is { Length: >= 26 } q)
+        <div class="btn-row">
+            @if (!Ui.RealConnected)
+            {
+                <RadzenButton class="po-plain po-btn po-btn--teal po-next" style="flex:1" Disabled="@Busy"
+                              title="Connects to the R1, reads all 26 joints, runs diagnostics and checks robot code. No motor power."
+                              Click="ConnectAndDiagnoseAsync">
+                    @(_connecting || _diagBusy ? "Connecting & checking R1…" : "1 · Connect & Check R1")
+                </RadzenButton>
+            }
+            else if (!DiagPassed)
+            {
+                <RadzenButton class="po-plain po-btn po-btn--teal po-next" style="flex:1" Disabled="@Busy"
+                              title="Reads live sensors and checks battery, temperatures, joint limits and IMU. No motor power."
+                              Click="DiagnosticsAsync">
+                    @(_diagBusy ? "Checking R1…" : "Run diagnostics")
+                </RadzenButton>
+                <RadzenButton class="po-plain po-btn" Disabled="@Busy"
+                              title="Snapshot all 26 physical joints immediately (no motor power)." Click="ReadOnlyAsync">Snapshot</RadzenButton>
+            }
+            else
+            {
+                <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@Busy"
+                              title="Re-reads sensors and re-runs diagnostics (no motor power)." Click="DiagnosticsAsync">
+                    @(_diagBusy ? "Checking…" : "Re-check R1")
+                </RadzenButton>
+                <RadzenButton class="po-plain po-btn" Disabled="@Busy"
+                              title="Snapshot all 26 physical joints immediately (no motor power)." Click="ReadOnlyAsync">Snapshot</RadzenButton>
+            }
+            <StartPosePanel @ref="_startPose" Mode="@StartPoseMode" />
+        </div>
+
+        @if (Real is { } rt)
         {
-            <div class="ready-joints__grid">
-                @foreach (var grp in RobotJointCatalog.GroupOrder)
-                {
-                    var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
-                    <div class="ready-joints__grp">
-                        <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
-                        @foreach (var j in items)
-                        {
-                            <div class="ready-joints__row">
-                                <span>@j.DisplayLabel</span>
-                                <b>@($"{q[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
-                            </div>
-                        }
+            <div class="diag-meters" aria-label="Live battery, temperature, and IMU tilt meters">
+                <div class="diag-meter">
+                    <div class="diag-meter__top">
+                        <span>Battery</span>
+                        <b class="@BatteryClass(rt.BusV)">@(rt.BusV is { } bv2 ? F(bv2, "0.0") + " V" : "—")</b>
                     </div>
-                }
+                    <div class="diag-meter__track">
+                        <div class="diag-meter__fill @BatteryClass(rt.BusV)" style="width:@F(BatteryPct(rt.BusV), "0")%"></div>
+                        <span class="diag-meter__mark" style="left:25%" title="Low voltage warning (30 V)"></span>
+                    </div>
+                    @if (Ui.BatteryHistory.Count > 1)
+                    {
+                        <svg class="diag-spark" viewBox="0 0 120 20" preserveAspectRatio="none" aria-hidden="true">
+                            <polyline fill="none" stroke="#6ee79a" stroke-width="1.5" points="@SparkPoints(Ui.BatteryHistory, 28, 36)" />
+                        </svg>
+                    }
+                </div>
+                <div class="diag-meter">
+                    <div class="diag-meter__top">
+                        <span>Thermal @(rt.HotJoint is { Length: > 0 } hj ? $"({hj})" : string.Empty)</span>
+                        <b class="@TempClass(rt.MaxTempC)">@(rt.MaxTempC is { } mt2 ? $"{mt2} °C" : "—")</b>
+                    </div>
+                    <div class="diag-meter__track">
+                        <div class="diag-meter__fill @TempClass(rt.MaxTempC)" style="width:@F(TempPct(rt.MaxTempC), "0")%"></div>
+                        <span class="diag-meter__mark" style="left:70%" title="55 °C thermal warning"></span>
+                    </div>
+                    @if (Ui.TempHistory.Count > 1)
+                    {
+                        <svg class="diag-spark" viewBox="0 0 120 20" preserveAspectRatio="none" aria-hidden="true">
+                            <polyline fill="none" stroke="#ffb36b" stroke-width="1.5" points="@SparkPoints(Ui.TempHistory.Select(v => (double)v).ToList(), 20, 70)" />
+                        </svg>
+                    }
+                </div>
+                <div class="diag-imu" title="@($"IMU roll/pitch/yaw: {ImuText(rt)}")">
+                    @{
+                        var roll = rt.ImuRpyDeg is { Length: >= 2 } ir ? ir[0] : 0.0;
+                        var pitch = rt.ImuRpyDeg is { Length: >= 2 } ip ? ip[1] : 0.0;
+                        var cx = 22.0 + Math.Clamp(roll / 25.0, -1.0, 1.0) * 14.0;
+                        var cy = 22.0 + Math.Clamp(pitch / 25.0, -1.0, 1.0) * 14.0;
+                    }
+                    <svg class="diag-imu__svg" viewBox="0 0 44 44" aria-hidden="true">
+                        <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1.2" />
+                        <circle cx="22" cy="22" r="8" fill="none" stroke="rgba(82,217,132,.35)" stroke-width="1" stroke-dasharray="2 2" />
+                        <line x1="22" y1="4" x2="22" y2="40" stroke="rgba(255,255,255,.12)" stroke-width="1" />
+                        <line x1="4" y1="22" x2="40" y2="22" stroke="rgba(255,255,255,.12)" stroke-width="1" />
+                        <circle cx="@F(cx, "0.0")" cy="@F(cy, "0.0")" r="3.5" fill="@(Math.Abs(roll) > 15 || Math.Abs(pitch) > 15 ? "#ff5c57" : "#52d984")" />
+                    </svg>
+                    <div class="diag-imu__txt">
+                        <span class="po-muted">IMU</span>
+                        <b>@F(roll, "+0.0;-0.0;0.0")° / @F(pitch, "+0.0;-0.0;0.0")°</b>
+                    </div>
+                </div>
             </div>
         }
-        else
+
+        @if (_msg is not null)
         {
-            <div class="po-muted">Press <b>Connect</b> above to read all 26 physical joint angles from the R1 (no motor power).</div>
+            <div class="@(_msgOk ? "po-muted" : "why")" role="status">@_msg</div>
         }
-    </details>
 
-    <RobotCodeRow />
-    <PreflightList @ref="_pre" Scope="@Scope" OnChecked="@(ok => OnPreflight.InvokeAsync(ok))" />
+        @if (HeadBlocker is { Length: > 0 } blocker)
+        {
+            <div class="why" role="status"><b>Adjust before running:</b> @blocker</div>
+        }
+        else if (FarBrainCount > 0)
+        {
+            <div class="po-muted bench-why bench-why--link">
+                <span>@FarBrainCount joint(s) are &gt;30° from the start pose — the 3 s ramp moves them there smoothly.</span>
+                <RadzenButton class="po-plain po-link-btn" Click="OpenStartPoseAsync">Inspect joints →</RadzenButton>
+            </div>
+        }
 
-    @* the red STOP: one per page, anchored at the bottom of Card 1 whatever runs; on phones it docks to the bottom while connected *@
+        @if (_diag is { } rep)
+        {
+            <details class="ops-details" open="@(!rep.Passed)">
+                <summary class="diag-sum @(rep.Passed ? "diag-sum--ok" : "diag-sum--bad")">
+                    @(rep.Passed ? "✓ Diagnostics passed" : "✗ Diagnostics found a problem")
+                    @if (rep.Passed && rep.Overall == "warn")
+                    {
+                        <span class="po-muted"> (minor notes)</span>
+                    }
+                </summary>
+                <div class="bench-rows" style="margin-top:6px">
+                    @foreach (var r in rep.Rows)
+                    {
+                        var ankleNote = IsExpectedStandAnkleWarn(r);
+                        <div class="bench-row">
+                            <span class="po-pill @(r.Status == "pass" ? "po-pill--ok" : r.Status == "fail" ? "po-pill--bad" : ankleNote ? "po-pill--blue" : "po-pill--warn")">
+                                @(ankleNote ? "info" : r.Status)
+                            </span>
+                            @r.Label@(r.Detail is { Length: > 0 } d ? $": {d}" : string.Empty)
+                        </div>
+                        @if (ankleNote)
+                        {
+                            <div class="po-muted bench-why">Normal while hanging limp on the stand.</div>
+                        }
+                        else if (r.Status == "fail" && RecoveryHint(r) is { Length: > 0 } hint)
+                        {
+                            <div class="po-muted bench-why">@hint</div>
+                        }
+                    }
+                </div>
+            </details>
+        }
+
+        <details class="ops-details ready-joints">
+            <summary>@JointsSummary</summary>
+            @if (Real?.QDeg is { Length: >= 26 } q)
+            {
+                <div class="ready-joints__grid">
+                    @foreach (var grp in RobotJointCatalog.GroupOrder)
+                    {
+                        var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
+                        <div class="ready-joints__grp">
+                            <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
+                            @foreach (var j in items)
+                            {
+                                <div class="ready-joints__row">
+                                    <span>@j.DisplayLabel</span>
+                                    <b>@($"{q[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="po-muted">Press <b>1 · Connect &amp; Check R1</b> above to stream all 26 joint angles (no motor power).</div>
+            }
+        </details>
+
+        <RobotCodeRow />
+        <PreflightList @ref="_pre" Scope="bench" Compact="@PreReady" OnChecked="@OnPreCheckedAsync" />
+
+        <details class="ops-details ready-history" open="@(Ui.RunHistory.Count > 0 && Ui.RunHistory.Count <= 3)">
+            <summary>Session history (@Ui.RunHistory.Count)</summary>
+            @if (Ui.RunHistory.Count == 0)
+            {
+                <div class="po-muted" style="margin-top:4px">Completed previews, checks, and R1 runs in this session appear here.</div>
+            }
+            else
+            {
+                <div class="ready-history__list">
+                    @foreach (var item in Ui.RunHistory.Take(8))
+                    {
+                        <div class="ready-history__row">
+                            <span class="po-pill @(item.Ok ? "po-pill--ok" : "po-pill--bad")">@(item.Ok ? "OK" : "STOP")</span>
+                            <span class="ready-history__main">
+                                <b>@item.Behaviour</b>
+                                <span class="po-muted">· @item.Target · @item.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</span>
+                            </span>
+                            @if (item.PeakTempC is not null || item.BusV is not null)
+                            {
+                                <span class="po-muted ready-history__meta">
+                                    @(item.BusV is { } v ? $"{F(v, "0.0")}V" : string.Empty)@(item.PeakTempC is { } c ? $" {c}°C" : string.Empty)
+                                </span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </details>
+    </div>
+
+    @* the red STOP: one per page, pinned at the bottom of Step 1 whatever runs *@
     <div class="col-foot">
         <EstopButton Pinned="@Ui.RealConnected" />
     </div>
 </section>
 
 @code {
-    /// <summary>Which pre-flight applies: "skill" (a head skill) or "bench" (brains, lying-flat tests, jog).</summary>
+    /// <summary>Kept for caller compatibility; Step 1 always checks physical hardware readiness (scope "bench").</summary>
     [Parameter] public string Scope { get; set; } = "bench";
 
     /// <summary>Start-pose drawer mode: "head" (head skills) or "brain" (whole-body brains).</summary>
     [Parameter] public string StartPoseMode { get; set; } = "brain";
 
-    /// <summary>Raised when the pre-flight list reloads, with whether it passes.</summary>
+    /// <summary>Raised when Step 1 physical readiness changes.</summary>
     [Parameter] public EventCallback<bool> OnPreflight { get; set; }
 
     private PreflightList? _pre;
+    private StartPosePanel? _startPose;
     private DiagnosticsReportDto? _diag;
     private string? _msg;
     private bool _msgOk = true;
     private bool _connecting;
     private bool _diagBusy;
+    private bool _preflightOk;
 
     private static string F(double v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+    private static double BatteryPct(double? v) => v is { } bv ? Math.Clamp((bv - 28.0) / 8.0 * 100.0, 0, 100) : 0;
+    private static string BatteryClass(double? v) => v is null ? string.Empty : v < 30.0 ? "diag-bad" : v < 31.5 ? "diag-warn" : "diag-ok";
+    private static double TempPct(int? c) => c is { } tc ? Math.Clamp((tc - 20.0) / 50.0 * 100.0, 0, 100) : 0;
+    private static string TempClass(int? c) => c is null ? string.Empty : c >= 60 ? "diag-bad" : c >= 50 ? "diag-warn" : "diag-ok";
+
+    private static string SparkPoints(IReadOnlyList<double> values, double min, double max)
+    {
+        if (values.Count < 2)
+        {
+            return string.Empty;
+        }
+        var span = Math.Max(0.1, max - min);
+        var pts = new string[values.Count];
+        for (var i = 0; i < values.Count; i++)
+        {
+            var x = i * 120.0 / (values.Count - 1);
+            var y = 18.0 - Math.Clamp((values[i] - min) / span, 0, 1) * 16.0;
+            pts[i] = $"{F(x, "0.0")},{F(y, "0.0")}";
+        }
+        return string.Join(" ", pts);
+    }
+
+    private Task OpenStartPoseAsync() => _startPose is not null ? _startPose.OpenAsync() : Task.CompletedTask;
 
     private static string ImuText(TelemetryReadoutDto t) => t.ImuRpyDeg is { Length: >= 3 } r
         ? $"{F(r[0], "+0.0;-0.0;0.0")} / {F(r[1], "+0.0;-0.0;0.0")} / {F(r[2], "+0.0;-0.0;0.0")}°"
@@ -104,15 +282,94 @@
 
     private bool Busy => _connecting || _diagBusy || Ui.Status?.Job is not null;
 
-    private string ConnectionText => !Ui.Online ? "the app's robot service is not running"
-        : !Ui.RealConnected ? "not connected: switch it on, plug in the cable, press Connect"
+    private bool DiagPassed => _diag is { Passed: true } || _preflightOk;
+
+    private bool PreReady => Ui.RealConnected && _preflightOk && !Ui.RobotCodeOutdated;
+
+    private string HeaderPillClass => !Ui.RealConnected ? "po-pill--bad" : PreReady ? "po-pill--ok" : "po-pill--warn";
+
+    private string HeaderPillText => !Ui.RealConnected ? "R1 NOT CONNECTED"
+        : Ui.RobotCodeOutdated ? "UPDATE CODE"
+        : _preflightOk ? "STEP 1 READY"
+        : "NEEDS CHECK";
+
+    private string ConnectionText => !Ui.Online ? "behaviour service offline"
+        : !Ui.RealConnected ? "not connected — power on R1 & click Connect & Check"
         : Real is null ? "connected"
-        : Real.AgeS < 5 ? "connected, reading live"
-        : $"connected, last read {UiFormat.Age(Real.AgeS)} (refreshed automatically)";
+        : Real.AgeS < 2 ? "connected · live joints streaming"
+        : $"connected · updated {UiFormat.Age(Real.AgeS)}";
+
+    private string JointsSummary
+    {
+        get
+        {
+            if (Real?.QDeg is not { Length: >= 26 } q)
+            {
+                return "26 physical joints (not read yet)";
+            }
+            var live = Real.AgeS < 2 ? "live" : UiFormat.Age(Real.AgeS);
+            return $"26 physical joints · {live} (Head P {F(q[24], "+0.0;-0.0;0.0")}° / Y {F(q[25], "+0.0;-0.0;0.0")}°)";
+        }
+    }
+
+    /// <summary>Plain-English blocker when a head skill cannot start because head pitch or yaw is outside ±10°.</summary>
+    private string? HeadBlocker
+    {
+        get
+        {
+            if (StartPoseMode != "head" || Real?.QDeg is not { Length: >= 26 } q)
+            {
+                return null;
+            }
+            var parts = new List<string>();
+            if (Math.Abs(q[24]) > StartPose.NearDeg)
+            {
+                var dir = q[24] > 0 ? "up" : "down";
+                parts.Add($"Head Pitch is {F(q[24], "+0.0;-0.0;0.0")}° (gently tilt {dir} ~{Math.Abs(q[24]):0}° toward 0°)");
+            }
+            if (Math.Abs(q[25]) > StartPose.NearDeg)
+            {
+                var dir = q[25] > 0 ? "right" : "left";
+                parts.Add($"Head Yaw is {F(q[25], "+0.0;-0.0;0.0")}° (gently turn {dir} ~{Math.Abs(q[25]):0}° toward 0°)");
+            }
+            return parts.Count > 0 ? string.Join("; ", parts) + " — head skills require ±10°." : null;
+        }
+    }
+
+    private int FarBrainCount => StartPoseMode == "brain" && Real?.QDeg is { Length: >= 26 } q
+        ? StartPose.Compare("brain", q, Ui.Status?.JointDefaultsDeg).Count(j => j.Gap == PoseGap.Far)
+        : 0;
+
+    private static bool IsExpectedStandAnkleWarn(DiagnosticsRowDto r) =>
+        r.Id == "joints" && r.Status == "warn" && r.Detail is { Length: > 0 } d
+        && d.Contains("ankle", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("head", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("shoulder", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("elbow", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("wrist", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("waist", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("hip", StringComparison.OrdinalIgnoreCase)
+        && !d.Contains("knee", StringComparison.OrdinalIgnoreCase);
+
+    private static string? RecoveryHint(DiagnosticsRowDto r) => r.Id switch
+    {
+        "battery" => "Charge the R1 battery before running any motors.",
+        "joints" => "Gently move the listed joint back inside its range by hand, then click Re-check R1.",
+        "temps" => "Wait for motors to cool below 55 °C.",
+        "connection" => "Verify Ethernet cable and R1 power (takes ~60 s to boot).",
+        "events" => "Clears automatically 10 minutes after a hardware STOP.",
+        _ => null,
+    };
 
     protected override void OnInitialized() => Ui.Changed += OnChanged;
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task OnPreCheckedAsync(bool ok)
+    {
+        _preflightOk = ok;
+        await OnPreflight.InvokeAsync(ok);
+    }
 
     /// <summary>One read-only reading of the robot; waits until it arrived or failed.</summary>
     private async Task<bool> ReadAsync()
@@ -150,11 +407,34 @@
         return false;
     }
 
-    private async Task ConnectAsync()
+    /// <summary>One-click Step 1: connect, read sensors, run diagnostics, and reload pre-flight.</summary>
+    private async Task ConnectAndDiagnoseAsync()
     {
         _connecting = true;
         _msgOk = true;
-        _msg = "Reading the robot (no motor power)…";
+        _msg = "Connecting and reading the R1 (no motor power)…";
+        StateHasChanged();
+        try
+        {
+            if (!await ReadAsync())
+            {
+                return;
+            }
+            _msg = "Connected. Running diagnostics…";
+            StateHasChanged();
+            await RunDiagnosticsCoreAsync();
+        }
+        finally
+        {
+            _connecting = false;
+        }
+    }
+
+    private async Task ReadOnlyAsync()
+    {
+        _connecting = true;
+        _msgOk = true;
+        _msg = "Reading all 26 joints (no motor power)…";
         StateHasChanged();
         try
         {
@@ -177,7 +457,7 @@
     {
         _diagBusy = true;
         _msgOk = true;
-        _msg = "Reading the robot, then checking it (no motor power)…";
+        _msg = "Reading the R1 and running diagnostics (no motor power)…";
         StateHasChanged();
         try
         {
@@ -185,20 +465,25 @@
             {
                 return;
             }
-            var (rep, err) = await Api.RunDiagnosticsAsync();
-            _diag = rep ?? _diag;
-            _msgOk = rep is { Passed: true };
-            _msg = rep is null ? $"Diagnostics did not run: {err}"
-                : rep.Passed ? (rep.Overall == "warn" ? "Diagnostics passed with warnings." : "Diagnostics passed.")
-                : "Diagnostics found a problem:";
-            if (_pre is not null)
-            {
-                await _pre.ReloadAsync();
-            }
+            await RunDiagnosticsCoreAsync();
         }
         finally
         {
             _diagBusy = false;
+        }
+    }
+
+    private async Task RunDiagnosticsCoreAsync()
+    {
+        var (rep, err) = await Api.RunDiagnosticsAsync();
+        _diag = rep ?? _diag;
+        _msgOk = rep is { Passed: true };
+        _msg = rep is null ? $"Diagnostics did not run: {err}"
+            : rep.Passed ? null
+            : "Diagnostics found an issue — check the highlighted row below.";
+        if (_pre is not null)
+        {
+            await _pre.ReloadAsync();
         }
     }
 

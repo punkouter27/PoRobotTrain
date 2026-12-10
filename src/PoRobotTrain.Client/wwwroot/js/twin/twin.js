@@ -20,22 +20,27 @@ const IDLE_MS = 100;
 const PULSE_MS = 50;
 const SOFTWARE_MS = 33;
 const DRACO_PATH = new URL("../../lib/three@0.187.0/examples/jsm/libs/draco/gltf/", import.meta.url).href;
-const LOOKAT_MJ = [-0.08, 0.0, 0.78];
+const LOOKAT_MJ = [-0.04, 0.0, 0.88];
 // same presets as the server PNG renderer (RobotControl/behaviours/robot_view.py): azimuth, elevation, distance
 const CAMERA_PRESETS = {
-  iso: [136, -14, 2.35],
-  front: [180, -10, 2.25],
-  side: [90, -10, 2.3],
-  back: [25, -14, 2.35],
+  iso: [136, -12, 2.68],
+  front: [180, -8, 2.55],
+  side: [90, -8, 2.6],
+  back: [25, -12, 2.68],
+  head: [158, -4, 0.98],
+  full: [136, -12, 2.9],
   chase: [-30, -24, 5.2],
-  supine: [125, -36, 2.25],
-  field: [138, -16, 3.0],
+  supine: [125, -36, 2.35],
+  field: [138, -16, 3.1],
 };
 const ENV_LOOKAT = {
   stand: LOOKAT_MJ,
+  head: [0.0, 0.0, 1.24],
+  full: [-0.04, 0.0, 0.86],
   supine: [0.0, 0.0, 0.16],
   field: [0.0, 0.0, 0.68],
 };
+const SYNC_TWINS = new Set();
 const WALK_IDLE_PELVIS = [0, 0, 0.73]; // standing pelvis height on the ground scene, shown until the sandbox reports a pose
 const SUPINE_PELVIS = [0, 0, 0.14]; // lying flat on back on the padded mat
 const SUPINE_QUAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
@@ -131,9 +136,17 @@ class Twin {
     this.controls.target.copy(mjToThree(LOOKAT_MJ));
     this._userCamAt = -Infinity;
     this._userCamActive = false;
+    this.syncEnabled = opts.syncCameras !== false;
+    this._syncing = false;
+    SYNC_TWINS.add(this);
     this.controls.addEventListener("start", () => {
       this._userCamActive = true;
       this._userCamAt = performance.now();
+    });
+    this.controls.addEventListener("change", () => {
+      if (this._userCamActive && this.syncEnabled && !this._syncing) {
+        this._broadcastCamera();
+      }
     });
     this.controls.addEventListener("end", () => {
       this._userCamActive = false;
@@ -863,7 +876,27 @@ class Twin {
   }
 
   // ------------------------------------------------------------------ API used from Blazor
-  setCamera(name) {
+  _broadcastCamera() {
+    for (const other of SYNC_TWINS) {
+      if (other === this || !other.syncEnabled || other.environment !== this.environment || !other.camera || !other.controls) continue;
+      other._syncing = true;
+      try {
+        other.camera.position.copy(this.camera.position);
+        other.controls.target.copy(this.controls.target);
+        other._userCamAt = performance.now();
+        other.controls.update();
+        other._dirty = true;
+      } finally {
+        other._syncing = false;
+      }
+    }
+  }
+
+  setCameraSync(on) {
+    this.syncEnabled = !!on;
+  }
+
+  setCamera(name, broadcast = false) {
     const p = CAMERA_PRESETS[name] ?? CAMERA_PRESETS.iso;
     const look = ENV_LOOKAT[name] ?? ENV_LOOKAT[this.environment] ?? LOOKAT_MJ;
     const az = p[0] * fk.DEG;
@@ -875,6 +908,17 @@ class Twin {
     this._home = { look: mjToThree(look), dist: p[2] }; // where auto-focus returns when the robot is still
     this._userCamAt = -Infinity;
     this.controls.update();
+    this._dirty = true;
+    if (broadcast && this.syncEnabled && !this._syncing) {
+      this._broadcastCamera();
+    }
+  }
+
+  resetNeutral() {
+    if (!this.joints || !this.robot) return;
+    this.angles = this.joints.map((j) => j.defaultDeg);
+    this.target = [...this.angles];
+    this._applyPose(this.robot, this.angles);
     this._dirty = true;
   }
 
@@ -1086,6 +1130,7 @@ class Twin {
   }
 
   dispose() {
+    SYNC_TWINS.delete(this);
     this.renderer?.setAnimationLoop(null);
     this._resize?.disconnect();
     this.controls?.dispose();

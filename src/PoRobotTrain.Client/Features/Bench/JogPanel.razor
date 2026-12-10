@@ -16,10 +16,20 @@
     </div>
     <RadzenDropDown TValue="string" class="assist-input" Data="@JointOptions" TextProperty="Text" ValueProperty="Value" @bind-Value="_joint" aria-label="Joint to move" Placeholder="Pick a joint" AllowFiltering="true" />
     <div class="bench-row">Now at <b>@(CurrentDeg is { } c ? F(c, "0.0") + "°" : "—")</b>@(CurrentDeg is null && _target == "real" ? " (connect the R1 in step 1)" : string.Empty)</div>
+    @if (SelectedSpec is { } spec)
+    {
+        <div class="jog-target">
+            <span><b>@spec.DisplayLabel</b> · range @($"{spec.MinDeg:0.#}° … {spec.MaxDeg:0.#}°")</span>
+            <span class="@(DistanceToLimit <= 5 ? "warn" : string.Empty)">Nearest limit: @($"{DistanceToLimit:0.0}°") away</span>
+        </div>
+    }
     <div class="size-row" role="group" aria-label="Step">
         @foreach (var step in Steps)
         {
-            <RadzenButton class="po-plain po-chip po-chip--step" Disabled="@(!CanJog)" Click="() => JogAsync(step)">@(step > 0 ? "+" : "−")@F(Math.Abs(step), "0")°</RadzenButton>
+            var target = StepTarget(step);
+            <RadzenButton class="po-plain po-chip po-chip--step" Disabled="@(!CanStep(step))"
+                          title="@(target is double to ? $"Move to {to:+0.0;-0.0;0.0}°" : "Choose a joint first")"
+                          Click="() => JogAsync(step)">@(step > 0 ? "+" : "−")@F(Math.Abs(step), "0")°</RadzenButton>
         }
     </div>
     @if (_target == "real")
@@ -116,6 +126,21 @@
     }
 
     private bool CanJog => !_busy && Ui.Status?.Job is null && _joint is not null && (_target == "sim" || (Ui.RealConnected && _confirm));
+    private JointSpec? SelectedSpec => RobotJointCatalog.All.FirstOrDefault(j => j.Name == _joint);
+    private double DistanceToLimit => SelectedSpec is { } spec && CurrentDeg is { } current
+        ? Math.Min(Math.Abs(current - spec.MinDeg), Math.Abs(current - spec.MaxDeg))
+        : double.PositiveInfinity;
+
+    private double? StepTarget(double step) => CurrentDeg is { } current ? current + step : null;
+
+    private bool CanStep(double step)
+    {
+        if (!CanJog || SelectedSpec is not { } spec || StepTarget(step) is not { } target)
+        {
+            return false;
+        }
+        return target >= spec.MinDeg && target <= spec.MaxDeg;
+    }
 
     protected override async Task OnInitializedAsync()
     {

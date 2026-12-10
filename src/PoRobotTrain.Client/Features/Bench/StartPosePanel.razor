@@ -40,6 +40,21 @@
         <div class="status-msg bad">@_error</div>
     }
 
+    @if (TopOffJoints.Count > 0)
+    {
+        <div class="sp-priority">
+            <b>Adjust first (largest gaps):</b>
+            <div class="sp-priority__chips">
+                @foreach (var r in TopOffJoints)
+                {
+                    <span class="po-pill @(r.Gap == PoseGap.Far ? "po-pill--bad" : "po-pill--orange")">
+                        @r.Joint.DisplayLabel @Deg(r.GapDeg)
+                    </span>
+                }
+            </div>
+        </div>
+    }
+
     <div class="sp-legend po-muted">
         <span><i class="sp-key sp-key--start"></i>start</span>
         <span><i class="sp-key sp-key--band"></i>within @(StartPose.NearDeg.ToString("0", CultureInfo.InvariantCulture))°</span>
@@ -135,7 +150,23 @@
         : Joints.Any(j => j.Gap == PoseGap.Off) ? "po-pill--orange"
         : "po-pill--ok";
 
+    private IReadOnlyList<JointStart> TopOffJoints =>
+        HasReading
+            ? Joints.Where(j => j.Gap is PoseGap.Far or PoseGap.Off && j.GapDeg.HasValue)
+                .OrderByDescending(j => Math.Abs(j.GapDeg!.Value))
+                .Take(6)
+                .ToList()
+            : [];
+
     protected override void OnInitialized() => Ui.Changed += OnChanged;
+
+    public async Task OpenAsync()
+    {
+        if (!_open)
+        {
+            await ToggleAsync();
+        }
+    }
 
     private async Task ToggleAsync()
     {

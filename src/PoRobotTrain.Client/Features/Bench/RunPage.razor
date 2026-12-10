@@ -42,6 +42,29 @@
         </div>
     </section>
 
+    <section class="run-safety-bar @(IsPhysicalMotionActive ? "run-safety-bar--live" : string.Empty)" aria-label="Current robot mode and emergency status">
+        <div class="run-safety-bar__mode">
+            <span class="run-safety-bar__label">CURRENT MODE</span>
+            <b>@LifecycleText</b>
+        </div>
+        <div>
+            <span class="run-safety-bar__label">TARGET</span>
+            <b>@TargetSummary</b>
+        </div>
+        <div>
+            <span class="run-safety-bar__label">PHYSICAL MOTORS</span>
+            <b>@(Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors?.ToString() ?? "—")/26</b>
+        </div>
+        <div>
+            <span class="run-safety-bar__label">CONNECTION</span>
+            <b>@(Ui.RealConnected ? "R1 connected" : "Not connected")</b>
+        </div>
+        <div class="run-safety-bar__stop">
+            <span class="run-safety-bar__label">EMERGENCY</span>
+            <b>Esc or remote L2 + B (hold 5 s)</b>
+        </div>
+    </section>
+
     @if (_tool == "library")
     {
         <LibraryPanel InitialView="@_libraryView" OnUseSkill="UseSkillFromLibrary" OnUseBrain="UseBrainFromLibrary" />
@@ -59,6 +82,33 @@
             else if (_tool == "sweeps")
             {
                 <SweepPanel />
+            }
+            else if (_pick is null)
+            {
+                <section class="po-card bench-col hs-col hs-col--virtual" aria-label="Virtual robot">
+                    <div class="sec-hdr">
+                        <span class="sub-title sub-title--virtual">2 · VIRTUAL ROBOT · PREVIEW IN 3D</span>
+                        <span class="po-muted">empty</span>
+                    </div>
+                    <div class="col-body">
+                        @Picker
+                        <div class="why">
+                            No playable <b>@BehaviourCatalog.ShortOf(_env)</b> behaviours are installed yet. Export a completed
+                            <b>@(_env == BehaviourCatalog.Field ? "standing" : _env == BehaviourCatalog.Lying ? "supine" : "gantry")</b>
+                            brain from <code>PoPunkouterSoftware</code> into <code>unite/brains/</code>, or switch to another posture above.
+                        </div>
+                        <Twin3DView Actual="null" WantReal="false" RealConnected="false" Camera="iso" Environment="@_env" Simple="false" />
+                    </div>
+                </section>
+                <section class="po-card bench-col hs-col hs-col--real hs-col--locked" aria-label="Physical robot activation and control">
+                    <div class="sec-hdr">
+                        <span class="sub-title sub-title--real">3 · PHYSICAL ROBOT · DEPLOY &amp; RUN</span>
+                        <span class="po-muted">no behaviour</span>
+                    </div>
+                    <div class="col-body">
+                        <p class="hs-off">Pick a posture with an installed behaviour in Step 2 to deploy and run it on the physical R1.</p>
+                    </div>
+                </section>
             }
             else if (BehaviourCatalog.IsBrain(_pick))
             {
@@ -82,9 +132,9 @@
 
     private static readonly (string Id, string Label, string Title)[] Environments =
     [
-        (BehaviourCatalog.Stand, "1 · On the stand", "R1 hanging on its test stand, feet off the floor"),
-        (BehaviourCatalog.Lying, "2 · Lying on back", "R1 lying flat on its back on the floor mat"),
-        (BehaviourCatalog.Field, "3 · Open field", "R1 standing free in an open field arena"),
+        (BehaviourCatalog.Stand, "1 · On stand", "R1 hanging on its test stand, feet off the floor"),
+        (BehaviourCatalog.Lying, "2 · Lying down", "R1 lying flat on its back on the floor mat"),
+        (BehaviourCatalog.Field, "3 · Hold standing", "Hold the R1 vertically standing on the floor (supported by strap/spotter through the 3 s ramp)"),
     ];
 
     /// <summary>Old links: /stand → ?do=jog, /lying → ?posture=lying, /bringup → ?do=brain, /skills → ?do=library.</summary>
@@ -119,6 +169,7 @@
     private bool _autoPlay;
     private bool _fromLink;
     private UniteLibraryDto? _lib;
+    private IDisposable? _pollLease;
 
     private IReadOnlyList<UniteBrainDto> Brains => _lib?.Brains ?? [];
 
@@ -128,11 +179,12 @@
             <span class="ctrl-label">Environment</span>
             @foreach (var (id, label, title) in Environments)
             {
+                var count = BehaviourCatalog.PlayableCount(id, Ui.Status?.Behaviours ?? [], Brains);
                 <RadzenButton class="@($"po-plain po-chip {(_env == id ? "active" : string.Empty)}")" aria-pressed="@(_env == id ? "true" : "false")"
-                              title="@title" Click="() => SelectEnv(id)">@label</RadzenButton>
+                              title="@title" Click="() => SelectEnv(id)">@($"{label} ({count})")</RadzenButton>
             }
         </div>
-        <BehaviourPicker Value="@_pick" ValueChanged="Pick" Behaviours="@(Ui.Status?.Behaviours ?? [])" Brains="@Brains" />
+        <BehaviourPicker Value="@_pick" ValueChanged="Pick" Environment="@_env" Behaviours="@(Ui.Status?.Behaviours ?? [])" Brains="@Brains" Skills="@(Ui.Status?.Skills ?? [])" />
     };
 
     private string Blurb => _tool switch
@@ -140,12 +192,63 @@
         "library" => "Everything the R1 can play, trained in PoPunkouterSoftware. Pick Use on any head skill or whole-body brain to load it in Run.",
         "jog" => "The R1 hangs on its stand. Move one joint by a few degrees, on the virtual robot or the real one, and see its readings and camera.",
         "sweeps" => "The R1 lies on its back on the floor. Sweep one leg joint at a time, slowly, to tune the virtual robot's legs.",
-        _ => "1 Physical robot diagnostics · 2 Virtual robot 3D environment & copy to robot · 3 Physical robot activation & control.",
+        _ => "1 Prepare & diagnose physical R1 · 2 Preview behaviour in 3D · 3 Deploy & run on physical R1.",
     };
+
+    private bool IsPhysicalMotionActive => Ui.Status?.Job switch
+    {
+        "run" or "move_real" => true,
+        "stage_real" => (Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors ?? 1) > 0,
+        _ => false,
+    };
+
+    private string LifecycleText
+    {
+        get
+        {
+            if (!Ui.Online)
+            {
+                return "ROBOT SERVICE OFFLINE";
+            }
+            if (Ui.Status?.Job == "stage_real" && (Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors ?? 1) == 0)
+            {
+                return "NO-POWER PHYSICAL CHECK";
+            }
+            return Ui.Status?.Job switch
+            {
+                "run" or "stage_real" or "move_real" => "PHYSICAL RUN IN PROGRESS",
+                "check" => "NO-POWER PHYSICAL CHECK",
+                "preview" or "stage_sim" or "move_virtual" => "VIRTUAL PREVIEW — PHYSICAL ROBOT STILL",
+                "push" => "COPYING — PHYSICAL ROBOT STILL",
+                "monitor" or "snapshot" => "READ ONLY — PHYSICAL ROBOT STILL",
+                null or "" => "IDLE — PHYSICAL ROBOT STOPPED",
+                var job => $"BUSY — {job.ToUpperInvariant()}",
+            };
+        }
+    }
+
+    private string TargetSummary => _tool switch
+    {
+        "jog" => "One selected joint; target shown in One joint",
+        "sweeps" => "One selected leg joint; virtual tool",
+        "library" => "No motion selected",
+        _ => TargetName(),
+    };
+
+    private string TargetName()
+    {
+        if (BehaviourCatalog.IsBrain(_pick)
+            && Brains.FirstOrDefault(b => b.Path == BehaviourCatalog.IdOf(_pick)) is { } brain)
+        {
+            return BehaviourCatalog.FriendlyName(brain);
+        }
+        return Ui.Status?.Behaviours?.FirstOrDefault(b => b.Id == BehaviourCatalog.IdOf(_pick))?.Label ?? "No motion selected";
+    }
 
     protected override async Task OnInitializedAsync()
     {
         Ui.Changed += OnChanged;
+        _pollLease = Ui.RequestFastPoll(TimeSpan.FromMilliseconds(250));
         ReadAddress();
         await Ui.InitAsync();
         _pick ??= BehaviourCatalog.SkillKey(Ui.LastSkill);
@@ -214,8 +317,8 @@
     private void SelectEnv(string env)
     {
         _env = env;
-        // If the current behaviour is in a different environment, switch to the first playable one in this environment when available
-        if (BehaviourCatalog.GroupOf(_pick, Brains) != env)
+        // Strictly select a behaviour that belongs to this posture (or null if none installed yet).
+        if (_pick is null || BehaviourCatalog.GroupOf(_pick, Brains) != env)
         {
             if (Brains.FirstOrDefault(b => b.Playable && BehaviourCatalog.GroupOf(b) == env) is { } brain)
             {
@@ -224,6 +327,10 @@
             else if (env == BehaviourCatalog.Stand)
             {
                 _pick = BehaviourCatalog.SkillKey(Ui.LastSkill);
+            }
+            else
+            {
+                _pick = null;
             }
         }
     }
@@ -267,5 +374,9 @@
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Ui.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Ui.Changed -= OnChanged;
+        _pollLease?.Dispose();
+    }
 }

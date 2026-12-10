@@ -30,6 +30,8 @@ import argparse
 import json
 import logging
 import math
+import signal
+import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -58,6 +60,7 @@ MAX_TILT_DEG = 25.0
 LYING_START_MAX_DEG = 15.0  # the real robot must be this close to flat on its back before anything moves
 TRACK_ABORT_DEG, TRACK_ABORT_S = 8.0, 0.5
 SUPINE_UP_BODY = (1.0, 0.0, 0.0)  # lying on the back: the pelvis x axis (chest) points up
+SHUTDOWN_DAMPING_S = 0.5  # real robot: repeat damping on abort so one lost message cannot leave joints stiff
 CONFIRM = "supine"
 
 # (joint, amplitude deg, why) - both legs, hips first; the waist and arms stay held
@@ -142,8 +145,12 @@ def make_interface(target: str, jm: JointMap, dry_run: bool = False, iface: Opti
 
         return MujocoInterface(jm, scene="supine", policy_dt=DT, realistic=realistic)
     if target == "real":
-        from ..interfaces.unitree_interface import UnitreeSDK2Interface
+        from ..interfaces.unitree_interface import UnitreeSDK2Interface, detect_robot_iface
 
+        if not dry_run and iface is None:
+            iface = detect_robot_iface()
+            if iface is None:
+                raise RuntimeError("no interface with a 192.168.123.x address; pass --iface explicitly")
         return UnitreeSDK2Interface(jm, network_interface=iface, dry_run=dry_run)
     raise ValueError(f"target must be sim or real, got {target!r}")
 
@@ -182,7 +189,8 @@ def run_test(
         s = itf.get_low_state()
         want = q_hold.copy()
         want[idx] = sweep_target(t, q_hold[idx], test, soft_lo[idx], soft_hi[idx])
-        safe, rep = guard.apply(want, s, kp, kd, t=t)
+        age = getattr(itf, "state_age_s", None)
+        safe, rep = guard.apply(want, s, kp, kd, t=t, state_age_s=None if age is None else float(age))
         itf.send_low_cmd(safe, rep.kp, rep.kd)
         itf.tick()
         logger.add(t, s, safe, np.zeros(0), np.zeros(0), None, rep.kp, rep.kd, rep)
@@ -219,7 +227,12 @@ def run_test(
             if slack > 0:
                 time.sleep(slack)
     if abort and target == "real":
-        itf.send_damping()
+        t_end = time.monotonic() + SHUTDOWN_DAMPING_S
+        sent = 0
+        while sent < 3 or time.monotonic() < t_end:
+            itf.send_damping()
+            sent += 1
+            time.sleep(0.004)
     files = logger.save()
     meta = {
         "kind": "supine_sweep",
@@ -466,7 +479,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if a.cmd == "run":
         joints = [j.strip() for j in a.joints.split(",") if j.strip()]
-        res = run_all(a.target, joints, a.log_dir, dry_run=a.dry_run, iface=a.iface, yes=a.yes, emit=a.telemetry_lines)
+        stop = threading.Event()
+        for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):  # Ctrl-C, pkill, and a dropped ssh session all damp
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), lambda *_: stop.set())
+        res = run_all(
+            a.target, joints, a.log_dir, dry_run=a.dry_run, iface=a.iface, yes=a.yes, stop=stop, emit=a.telemetry_lines
+        )
         print(json.dumps(res, indent=1))
         return 0 if res["ok"] else 2
     if a.cmd == "replay":

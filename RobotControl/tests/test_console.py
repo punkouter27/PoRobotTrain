@@ -329,6 +329,11 @@ def check_estop_ignores_practice_and_training(svc, monkeypatch):
         svc.job, svc.proc, svc._job_is_practice = job, _FakeRemote(), practice
         res = svc.console.estop()
         assert res["robot"] == "idle" and res["stopped"] == [] and svc.proc.sent == ""
+    # stopping a read-only monitor stream must NOT record a critical 10-min safety lockout
+    svc.job, svc.proc, svc._job_is_practice = "monitor", None, False
+    res = svc.console.estop()
+    assert res["stopped"] == ["monitor"] and res["robot"] == "read_only" and res["ok"]
+    assert not svc.console.events.counts(time.time() - 600)["critical"]
 
 
 def check_modes(svc):

@@ -104,6 +104,21 @@ def check_ramp_reaches_the_start_pose_through_the_guard(tmp_path, jm):
     assert not r.tripped and r.last_report is not None
 
 
+def check_active_joint_scope_masks_every_other_policy_joint(tmp_path, jm):
+    q0 = jm.defaults.copy()
+    q0 += 0.01
+    itf = FakeR1(jm, q0)
+    unscoped = _runner(tmp_path / "all", jm, FakeR1(jm))
+    selected = jm.names[int(unscoped.act_idx[0])]
+    runner = _runner(tmp_path / "masked", jm, itf, active_joints=[selected])
+    assert runner.active_joint_names == [selected]
+    assert [jm.names[i] for i in runner.act_idx if runner.kp_full[i] > 0] == [selected]
+    original = itf.q.copy()
+    assert runner.ramp_to(runner.hold_full, duration_s=0.25)
+    masked = [i for i in runner.act_idx if jm.names[i] != selected]
+    assert np.allclose(itf.q[masked], original[masked])
+
+
 def check_ramp_trips_on_stale_state_and_sends_damping(tmp_path, jm):
     itf = FakeR1(jm)
     r = _runner(tmp_path, jm, itf)
@@ -147,6 +162,140 @@ def check_shutdown_on_the_twin_stays_short(tmp_path, jm):
     assert len(itf.sent) == 3
 
 
+def check_shutdown_in_observe_mode_stays_short(tmp_path, jm):
+    class ObserveR1(FakeR1):
+        observe_only = True
+
+    itf = ObserveR1(jm)
+    r = _runner(tmp_path, jm, itf)
+    r.SHUTDOWN_DAMPING_S = 0.5
+    r.shutdown()
+    assert len(itf.sent) == 3
+
+
+def check_supine_test_trips_on_stale_state_and_repeats_damping(tmp_path, jm, monkeypatch):
+    from pathlib import Path
+
+    from robotcontrol.configs import postures as P
+    from robotcontrol.tools import supine_tests as S
+
+    monkeypatch.setattr(S, "SHUTDOWN_DAMPING_S", 0.05)
+    itf = FakeR1(jm, quat=P.SUPINE_TURN)
+    itf.connect()
+    itf.age = 0.4
+    meta = S.run_test(itf, S.plan(["left_knee_joint"])[0], jm, tmp_path, "real", realtime=False)
+    assert meta["aborted"] and "stale_state" in meta["aborted"]
+    assert len(itf.sent) > 3 and all(np.all(c.kp == 0) for c in itf.sent)
+    assert meta["log"] and Path(meta["log"]).is_file()
+
+
+def check_supine_make_interface_auto_detects_robot_iface(jm, monkeypatch):
+    from robotcontrol.interfaces import unitree_interface as UI
+    from robotcontrol.tools import supine_tests as S
+
+    monkeypatch.setattr(UI, "detect_robot_iface", lambda: None)
+    with pytest.raises(RuntimeError, match="192.168.123.x"):
+        S.make_interface("real", jm, dry_run=False, iface=None)
+    monkeypatch.setattr(UI, "detect_robot_iface", lambda: "eth0")
+    itf = S.make_interface("real", jm, dry_run=False, iface=None)
+    assert itf.network_interface == "eth0"
+
+
+def check_balance_hold_handoff_phases_quiet_gate_and_recovery(jm):
+    from pathlib import Path
+
+    from robotcontrol import PROJECT_ROOT
+    from robotcontrol import unite_runner as UR
+    from robotcontrol.configs import contract as C
+
+    brain_dir = PROJECT_ROOT / "unite" / "brains" / "r1_gantry_hold_q1206"
+    onnx = brain_dir / "policy.onnx"
+    if not onnx.is_file():
+        pytest.skip("no local UNITE brain installed")
+    deploy = UR.unite_deploy_config(brain_dir, C.load())
+
+    # 1. Clean 5-phase transition: balance_pre -> blend_in -> skill -> blend_out -> balance_post
+    itf = FakeR1(jm)
+    itf.connect()
+    r = PolicyRunner(
+        itf,
+        OnnxPolicy(onnx),
+        deploy,
+        jm,
+        log_dir=None,
+        realtime=False,
+        status_hz=0,
+        balance_policy=OnnxPolicy(onnx),
+        balance_hold_s=0.2,
+        blend_s=0.1,
+    )
+    r.SHUTDOWN_DAMPING_S = 0.0
+    out = r.run(duration_s=0.3)
+    assert out["phase_history"] == ["balance_pre", "blend_in", "skill", "blend_out", "balance_post"]
+    assert out["skill_started"] and not out["recovered_early"] and not out["tripped"]
+    # Zero damping gap during the 5 phases (only the final 3 shutdown ticks damp)
+    assert all(np.any(c.kp > 0) for c in itf.sent[:-3])
+
+    # 2. Quiet-stand gate blocks skill entry when robot is tilted 14 deg (> 10 deg quiet threshold, < 25 deg trip)
+    tilt14 = np.radians(14.0)
+    itf2 = FakeR1(jm, quat=(np.cos(tilt14 / 2), 0.0, np.sin(tilt14 / 2), 0.0))
+    itf2.connect()
+    r2 = PolicyRunner(
+        itf2,
+        OnnxPolicy(onnx),
+        deploy,
+        jm,
+        log_dir=None,
+        realtime=False,
+        status_hz=0,
+        balance_policy=OnnxPolicy(onnx),
+        balance_hold_s=0.1,
+        blend_s=0.1,
+    )
+    r2._quiet_wait_limit_s = 0.25
+    r2.SHUTDOWN_DAMPING_S = 0.0
+    out2 = r2.run(duration_s=0.2)
+    assert not out2["skill_started"] and "skill" not in out2["phase_history"]
+    assert out2["phase_history"] == ["balance_pre", "balance_post"]
+
+    # 3. Mid-skill tilt > 18 deg triggers early blend_out back to balance_post without tripping SafetyGuard
+    itf3 = FakeR1(jm)
+    itf3.connect()
+    r3 = PolicyRunner(
+        itf3,
+        OnnxPolicy(onnx),
+        deploy,
+        jm,
+        log_dir=None,
+        realtime=False,
+        status_hz=0,
+        balance_policy=OnnxPolicy(onnx),
+        balance_hold_s=0.1,
+        blend_s=0.08,
+        recover_tilt_deg=18.0,
+    )
+    r3.SHUTDOWN_DAMPING_S = 0.0
+    tilt20 = np.radians(20.0)
+    for k in range(30):
+        t = k * r3.dt
+        if r3.phase == "skill":
+            itf3.quat = np.array([np.cos(tilt20 / 2), 0.0, np.sin(tilt20 / 2), 0.0])
+        r3.step_once(t)
+        if r3.phase == "balance_post":
+            break
+    assert r3._recovered_early and r3.phase == "balance_post" and not r3.tripped
+
+    # 4. unite_runner refuses a non-standing (gantry) balance brain
+    with pytest.raises(SystemExit, match="standing"):
+        UR.build_runner(
+            Path(brain_dir),
+            "gantry",
+            "sim",
+            command=np.zeros(3),
+            balance_brain_dir=Path(brain_dir),
+        )
+
+
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
@@ -162,4 +311,8 @@ def test_real_loop_safety(checks):
         check_run_trips_when_readings_stop,
         check_shutdown_holds_damping_on_the_robot,
         check_shutdown_on_the_twin_stays_short,
+        check_shutdown_in_observe_mode_stays_short,
+        check_supine_test_trips_on_stale_state_and_repeats_damping,
+        check_supine_make_interface_auto_detects_robot_iface,
+        check_balance_hold_handoff_phases_quiet_gate_and_recovery,
     )

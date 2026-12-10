@@ -275,6 +275,28 @@ def check_the_runner_refuses_a_posture_brain_in_the_wrong_stage_before_anything(
         U.command_vector(walk, 0.5, 0.8, 0, allowed=False, posture="supine")
 
 
+def check_observe_run_auto_detects_robot_iface(brain, monkeypatch):
+    from robotcontrol import unite_runner as U
+    from robotcontrol.interfaces import unitree_interface as UI
+
+    monkeypatch.setattr(UI, "detect_robot_iface", lambda: None)
+    monkeypatch.setattr(U, "build_runner", lambda *a, **k: (_ for _ in ()).throw(AssertionError("built")))
+    args = U.build_parser().parse_args([str(brain), "--stage", "gantry", "--target", "real", "--observe"])
+    assert U.run_stage(args) == 3
+    seen = {}
+
+    def capture(*a, **k):
+        seen["iface"] = k.get("iface")
+        raise RuntimeError("stop-after-capture")
+
+    monkeypatch.setattr(UI, "detect_robot_iface", lambda: "eth0")
+    monkeypatch.setattr(U, "build_runner", capture)
+    args = U.build_parser().parse_args([str(brain), "--stage", "gantry", "--target", "real", "--observe"])
+    with pytest.raises(RuntimeError, match="stop-after-capture"):
+        U.run_stage(args)
+    assert seen["iface"] == "eth0"
+
+
 def test_robot_gate(checks):
     """R43 gate: calibration first, the first stage measures sim_real_diff and passes only with it, stages in order,
     failures send back, keyed by the ONNX hash."""
@@ -292,4 +314,5 @@ def test_robot_gate(checks):
         check_push_refuses_a_robot_running_older_code,
         check_a_posture_brain_has_its_own_short_stage_list,
         check_the_runner_refuses_a_posture_brain_in_the_wrong_stage_before_anything,
+        check_observe_run_auto_detects_robot_iface,
     )

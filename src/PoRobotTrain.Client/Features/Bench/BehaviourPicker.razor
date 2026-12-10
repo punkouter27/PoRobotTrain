@@ -1,15 +1,32 @@
-@* The Run page's one behaviour list (owner 2026-12-07): a dropdown at the top of step 2, grouped 1 on the stand,
-   2 lying down, 3 open field (BehaviourCatalog). Group titles and behaviours that still need training are listed but
-   cannot be picked. *@
+@* The Run page's searchable behaviour picker, strictly filtered to the active posture environment
+   (1 On the stand: Head & Partial vs Full-body, 2 Lying on back, 3 Open field). *@
 <div class="bp">
     <RadzenDropDown TValue="string" class="assist-input bp-drop" Data="@Items" TextProperty="Text" ValueProperty="Key" DisabledProperty="Disabled"
                     Value="@Value" Change="@(v => OnPick(v as string))" aria-label="Behaviour"
-                    Placeholder="@(Items.Count == 0 ? "Loading the behaviours…" : "Choose a behaviour")" PopupStyle="max-height:60vh;overflow:auto">
+                    AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                    FilterOperator="StringFilterOperator.Contains" FilterPlaceholder="Search behaviours…"
+                    Placeholder="@PlaceholderText" PopupStyle="max-height:60vh;overflow:auto">
         <Template>
             @{ var it = (BehaviourCatalog.Item)context; }
             @if (it.Header)
             {
                 <span class="bp-head">@it.Text</span>
+            }
+            else if (it.ShortName is not null)
+            {
+                <div class="bp-item bp-item--rich @(it.Disabled ? "bp-item--off" : string.Empty)" title="@(it.Why ?? it.Text)">
+                    <span class="bp-item__name">@it.ShortName</span>
+                    <span class="bp-item__badges">
+                        @if (it.Category is not null)
+                        {
+                            <span class="bp-tag @(it.Category == "Whole-body" ? "bp-tag--brain" : it.Category == "Head skill" ? "bp-tag--skill" : "bp-tag--coded")">@it.Category</span>
+                        }
+                        @if (it.Motors is not null)
+                        {
+                            <span class="bp-tag bp-tag--motors">@it.Motors</span>
+                        }
+                    </span>
+                </div>
             }
             else
             {
@@ -18,7 +35,13 @@
         </Template>
         <ValueTemplate>
             @{ var it = (BehaviourCatalog.Item)context; }
-            <span>@BehaviourCatalog.ShortOf(it.Group) › @it.Text</span>
+            <span class="bp-val">
+                <span>@BehaviourCatalog.ShortOf(it.Group) › <b>@(it.ShortName ?? it.Text)</b></span>
+                @if (it.Category is not null)
+                {
+                    <span class="bp-tag @(it.Category == "Whole-body" ? "bp-tag--brain" : it.Category == "Head skill" ? "bp-tag--skill" : "bp-tag--coded")">@it.Category</span>
+                }
+            </span>
         </ValueTemplate>
     </RadzenDropDown>
 </div>
@@ -29,11 +52,22 @@
 
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
 
+    /// <summary>Active posture filter: "stand", "lying", or "field" (null shows all groups).</summary>
+    [Parameter] public string? Environment { get; set; }
+
     [Parameter] public IReadOnlyList<BehaviourInfoDto> Behaviours { get; set; } = [];
 
     [Parameter] public IReadOnlyList<UniteBrainDto> Brains { get; set; } = [];
 
-    private List<BehaviourCatalog.Item> Items => Behaviours.Count == 0 && Brains.Count == 0 ? [] : BehaviourCatalog.Build(Behaviours, Brains);
+    [Parameter] public IReadOnlyList<SkillInfoDto> Skills { get; set; } = [];
+
+    private List<BehaviourCatalog.Item> Items =>
+        Behaviours.Count == 0 && Brains.Count == 0 ? [] : BehaviourCatalog.Build(Behaviours, Brains, Skills, Environment);
+
+    private string PlaceholderText =>
+        Items.Count == 0 ? "Loading the behaviours…"
+        : Items.All(i => i.Disabled) ? $"No {BehaviourCatalog.ShortOf(Environment ?? BehaviourCatalog.Stand).ToLowerInvariant()} behaviours installed yet"
+        : "Choose a behaviour";
 
     private async Task OnPick(string? key)
     {

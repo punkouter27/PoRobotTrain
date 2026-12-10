@@ -317,10 +317,14 @@ class Console:
         else:
             stopped, robot = [job], self.svc.stop().get("robot", "read_only")
         ok = robot != "unconfirmed"
-        # A STOP that stopped something is critical (it holds real runs for 10 min, pre-flight). A STOP with nothing
-        # running on the robot changed nothing, so it is only a note: it must not lock the operator out.
+        # A STOP that stopped a powered hardware job is critical (holds real runs for 10 min, pre-flight).
+        # Stopping a read-only stream/check or pressing STOP while idle changed nothing on the motors.
+        read_only_job = job in ("monitor", "snapshot", "check") or (
+            job == "stage_real" and bool(self.svc.desk.last_stage.get("observe"))
+        )
+        is_critical = bool(stopped) and not read_only_job
         self.events.record(
-            "critical" if stopped else "info", "estop",
+            "critical" if is_critical else "info", "estop",
             "STOP pressed" + (f": stopped {job} on the real robot ({robot})" if stopped else ": nothing ran on the real robot"),
             source="real" if stopped else None,
         )  # fmt: skip

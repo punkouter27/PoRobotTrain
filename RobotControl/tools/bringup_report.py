@@ -109,11 +109,16 @@ def report(
     if refusal:
         raise SystemExit(f"bringup_report: {refusal}")
     tripped = log_tripped(real_log)
-    diff, diff_error = None, None
+    diff, diff_error, fidelity = None, None, None
     try:
         sim_log = sim_log or rehearse(brain_dir, stage, real_log, out_dir / "twin")
         diff = G.record_diff(brain_dir, sim_log, real_log)
         diff["ok"] = G.sim_real_check({"sim_real_diff": diff})["ok"]
+        from . import sim_real_diff as SRD
+
+        ts, qs, names = SRD.load_log(sim_log, "q")
+        tr, qr, _ = SRD.load_log(real_log, "q")
+        fidelity = SRD.fidelity_score(ts, qs, tr, qr, names)
     except (SystemExit, ValueError, KeyError, OSError) as e:
         diff_error = str(e)
     if tripped and outcome == "pass":
@@ -145,6 +150,7 @@ def report(
         "note": note,
         "sim_real_diff": diff,
         "sim_real_diff_error": diff_error,
+        "fidelity": fidelity,
         "next_stage": st.get("next_stage"),
         "measured_json_command": measured_command(real_log),
         "written_at": time.strftime("%Y-%m-%dT%H:%M:%S"),

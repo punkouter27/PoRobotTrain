@@ -167,7 +167,8 @@ public sealed record GateStatusDto(
 
 public sealed record BrainStageRequest(
     [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("stage")] string Stage);
+    [property: JsonPropertyName("stage")] string Stage,
+    [property: JsonPropertyName("balance_brain_path")] string? BalanceBrainPath = null);
 
 public sealed record StageStartRequest(
     [property: JsonPropertyName("path")] string Path,
@@ -175,7 +176,12 @@ public sealed record StageStartRequest(
     [property: JsonPropertyName("target")] string Target,
     [property: JsonPropertyName("command")] double[] Command,
     [property: JsonPropertyName("confirm_text")] string? ConfirmText = null,
-    [property: JsonPropertyName("duration")] double? Duration = null);
+    [property: JsonPropertyName("duration")] double? Duration = null,
+    [property: JsonPropertyName("observe")] bool Observe = false,
+    [property: JsonPropertyName("active_joints")] string[]? ActiveJoints = null,
+    [property: JsonPropertyName("gain_scale")] double? GainScale = null,
+    [property: JsonPropertyName("balance_brain_path")] string? BalanceBrainPath = null,
+    [property: JsonPropertyName("balance_hold_s")] double? BalanceHoldS = null);
 
 /// <summary>The robot's PoRobotTrain code against this PC's (GET robot/kit): a brain is only sent to a robot on the same code.</summary>
 public sealed record RobotKitDto(
@@ -213,6 +219,44 @@ public sealed record SimRealDiffDto(
     [property: JsonPropertyName("ticks")] int Ticks = 0,
     [property: JsonPropertyName("ok")] bool Ok = false);
 
+public sealed record FidelityJointDto(
+    [property: JsonPropertyName("name")] string Name = "",
+    [property: JsonPropertyName("active")] bool Active = false,
+    [property: JsonPropertyName("max_deg")] double MaxDeg = 0,
+    [property: JsonPropertyName("rms_deg")] double RmsDeg = 0,
+    [property: JsonPropertyName("bias_deg")] double BiasDeg = 0,
+    [property: JsonPropertyName("sim_range_deg")] double SimRangeDeg = 0,
+    [property: JsonPropertyName("real_range_deg")] double RealRangeDeg = 0,
+    [property: JsonPropertyName("corr")] double Corr = 0,
+    [property: JsonPropertyName("lag_ms")] double LagMs = 0,
+    [property: JsonPropertyName("lag_rms_deg")] double LagRmsDeg = 0,
+    [property: JsonPropertyName("cause")] string Cause = "");
+
+public sealed record FidelityReplayDto(
+    [property: JsonPropertyName("t")] List<double>? T = null,
+    [property: JsonPropertyName("sim_q_deg")] List<double[]>? SimQDeg = null,
+    [property: JsonPropertyName("real_q_deg")] List<double[]>? RealQDeg = null);
+
+public sealed record MotionFidelityDto(
+    [property: JsonPropertyName("score")] int Score = 0,
+    [property: JsonPropertyName("grade")] string Grade = "",
+    [property: JsonPropertyName("verdict")] string Verdict = "",
+    [property: JsonPropertyName("shape_corr")] double ShapeCorr = 0,
+    [property: JsonPropertyName("shape_score")] int ShapeScore = 0,
+    [property: JsonPropertyName("amplitude_ratio")] double AmplitudeRatio = 0,
+    [property: JsonPropertyName("amplitude_score")] int AmplitudeScore = 0,
+    [property: JsonPropertyName("lag_ms")] double LagMs = 0,
+    [property: JsonPropertyName("timing_score")] int TimingScore = 0,
+    [property: JsonPropertyName("active_rms_deg")] double ActiveRmsDeg = 0,
+    [property: JsonPropertyName("lag_adjusted_rms_deg")] double LagAdjustedRmsDeg = 0,
+    [property: JsonPropertyName("passive_rms_deg")] double PassiveRmsDeg = 0,
+    [property: JsonPropertyName("overall_rms_deg")] double OverallRmsDeg = 0,
+    [property: JsonPropertyName("overall_max_deg")] double OverallMaxDeg = 0,
+    [property: JsonPropertyName("active_joint_count")] int ActiveJointCount = 0,
+    [property: JsonPropertyName("overlap_s")] double OverlapS = 0,
+    [property: JsonPropertyName("top_joints")] List<FidelityJointDto>? TopJoints = null,
+    [property: JsonPropertyName("replay")] FidelityReplayDto? Replay = null);
+
 public sealed record BringupReportDto(
     [property: JsonPropertyName("ok")] bool Ok = false,
     [property: JsonPropertyName("stage")] string? Stage = null,
@@ -222,6 +266,7 @@ public sealed record BringupReportDto(
     [property: JsonPropertyName("next_stage")] string? NextStage = null,
     [property: JsonPropertyName("sim_real_diff")] SimRealDiffDto? SimRealDiff = null,
     [property: JsonPropertyName("sim_real_diff_error")] string? SimRealDiffError = null,
+    [property: JsonPropertyName("fidelity")] MotionFidelityDto? Fidelity = null,
     [property: JsonPropertyName("record_error")] string? RecordError = null,
     [property: JsonPropertyName("measured_json_command")] string? MeasuredJsonCommand = null,
     [property: JsonPropertyName("summary_file")] string? SummaryFile = null,

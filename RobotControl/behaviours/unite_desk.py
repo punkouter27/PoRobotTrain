@@ -402,10 +402,19 @@ class UniteDesk:
         stage = str(body.get("stage") or "")
         if stage not in G.STAGES:
             raise ValueError(f"stage must be one of {', '.join(G.STAGES)}")
+        bal_raw = body.get("balance_brain_path")
+        bal_onnx = None
+        if bal_raw:
+            bal_onnx = self._known_onnx(bal_raw)
+            bal_posture = P.brain_posture(bal_onnx.parent)
+            if bal_posture != P.STANDING:
+                return 400, {"ok": False, "error": f"balance brain must be a standing brain, got {bal_posture!r}"}
         if not self.svc.real_connected:
             return needs_robot("push copies the brain and a one-stage ticket to the Jetson")
         try:
             remote = G.push(onnx.parent, stage)
+            if bal_onnx is not None and bal_onnx != onnx:
+                G.push(bal_onnx.parent, stage)
         except SystemExit as e:
             return 400, {"ok": False, "error": str(e)}
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
@@ -435,14 +444,77 @@ class UniteDesk:
             if not 2.0 <= float(duration) <= 120.0:
                 raise ValueError("duration must be 2..120 s")
             cargs += ["--duration", f"{float(duration):g}"]
-        meta = {"behaviour": f"unite:{stage}", "amplitude": 0.0, "target": target}
+        active_joints_raw = body.get("active_joints")
+        active_joints = None
+        if active_joints_raw is not None:
+            if not isinstance(active_joints_raw, list) or not active_joints_raw:
+                raise ValueError("active_joints must be a non-empty list")
+            known = set(self.svc.jm.names)
+            active_joints = [str(j) for j in active_joints_raw]
+            unknown = sorted(set(active_joints) - known)
+            if unknown:
+                raise ValueError(f"unknown active joints: {', '.join(unknown)}")
+            cargs += [arg for joint in active_joints for arg in ("--active-joint", joint)]
+        gain_scale_raw = body.get("gain_scale")
+        gain_scale = 1.0
+        if gain_scale_raw is not None:
+            gain_scale = float(gain_scale_raw)
+            if not 0.25 <= gain_scale <= 1.0:
+                raise ValueError("gain_scale must be 0.25..1.0")
+            if gain_scale < 0.999:
+                cargs += ["--gain-scale", f"{gain_scale:g}"]
+        bal_raw = body.get("balance_brain_path")
+        bal_onnx = None
+        bal_hold_s = 3.0
+        if bal_raw:
+            if stage == "supine":
+                return 400, {"ok": False, "error": "balance-hold handoff cannot be used on lying-flat supine stage"}
+            bal_onnx = self._known_onnx(bal_raw)
+            bal_posture = P.brain_posture(bal_onnx.parent)
+            if bal_posture != P.STANDING:
+                return 400, {"ok": False, "error": f"balance brain must be a standing brain, got {bal_posture!r}"}
+            bal_hold_raw = body.get("balance_hold_s")
+            if bal_hold_raw is not None:
+                bal_hold_s = float(bal_hold_raw)
+                if not 1.0 <= bal_hold_s <= 15.0:
+                    raise ValueError("balance_hold_s must be 1..15 s")
+        meta = {
+            "behaviour": f"unite:{stage}",
+            "amplitude": 0.0,
+            "target": target,
+            "active_joints": active_joints,
+            "gain_scale": gain_scale,
+            "balance_brain": str(bal_onnx.parent) if bal_onnx is not None else None,
+        }
         if target == "sim":
+            sim_extra = (
+                ["--balance-brain", str(bal_onnx.parent), "--balance-hold-s", f"{bal_hold_s:g}"]
+                if bal_onnx is not None
+                else []
+            )
             with self.svc.lock:
                 if self.svc.job:
                     return 409, {"ok": False, "error": f"{self.svc.job} is running"}
-                self.svc._start("stage_sim", [sys.executable, "-u", "-m", "robotcontrol.unite_runner", str(onnx.parent),
-                                "--stage", stage, "--target", "sim", "--telemetry-lines", *cargs,
-                                "--log-dir", str(LOGS_DIR / "unite_runs")], meta)  # fmt: skip
+                self.svc._start(
+                    "stage_sim",
+                    [
+                        sys.executable,
+                        "-u",
+                        "-m",
+                        "robotcontrol.unite_runner",
+                        str(onnx.parent),
+                        "--stage",
+                        stage,
+                        "--target",
+                        "sim",
+                        "--telemetry-lines",
+                        *cargs,
+                        *sim_extra,
+                        "--log-dir",
+                        str(LOGS_DIR / "unite_runs"),
+                    ],
+                    meta,
+                )
             self.last_stage = {"path": str(onnx), "stage": stage, "target": "sim", "at": time.time()}
             return 200, {"ok": True, "job": "stage_sim"}
         observe = bool(body.get("observe", False))
@@ -457,11 +529,21 @@ class UniteDesk:
         if not observe and pf:
             return 400, {"ok": False, "error": pf}
         remote_dir = f"{ROBOT_DIR}/{G.REMOTE_BRAINS}/{sha256_file(onnx)[:16]}"
+        real_extra = (
+            [
+                "--balance-brain",
+                f"{ROBOT_DIR}/{G.REMOTE_BRAINS}/{sha256_file(bal_onnx)[:16]}",
+                "--balance-hold-s",
+                f"{bal_hold_s:g}",
+            ]
+            if bal_onnx is not None
+            else []
+        )
         remote = (
             f"cd {remote_quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.unite_runner {remote_dir} "
             f"--stage {stage} --target real --telemetry-lines --yes "
             + ("--observe " if observe else "")
-            + " ".join(shlex.quote(a) for a in cargs)
+            + " ".join(shlex.quote(a) for a in [*cargs, *real_extra])
         )
         with self.svc.lock:
             if self.svc.job:

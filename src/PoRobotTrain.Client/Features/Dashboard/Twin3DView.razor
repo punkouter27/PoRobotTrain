@@ -5,6 +5,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject TwinKinematicsService Kinematics
+@inject UiState Ui
 
 <div class="twin-stage">
     @if (_failed)
@@ -15,6 +16,20 @@
     else
     {
         <canvas @ref="_canvas" class="twin-canvas" aria-label="Live 3D Unitree R1 virtual robot on its test stand"></canvas>
+        @if (_ready && !Simple)
+        {
+            <div class="twin-cam-bar" role="group" aria-label="3D camera presets">
+                @foreach (var (id, label) in CamPresets)
+                {
+                    <RadzenButton class="@($"po-plain twin-cam-btn {(_activeCam == id ? "active" : string.Empty)}")"
+                                  title="@($"Set 3D camera to {label} view")"
+                                  Click="() => PickCameraAsync(id)">@label</RadzenButton>
+                }
+                <RadzenButton class="@($"po-plain twin-cam-btn {(Ui.SyncCameras ? "active" : string.Empty)}")"
+                              title="Sync camera orbit and zoom between Virtual and Real 3D views"
+                              Click="ToggleSyncAsync">Sync</RadzenButton>
+            </div>
+        }
         @if (_info is not null && !Simple)
         {
             <div class="twin-badge">
@@ -30,31 +45,28 @@
 
 @if (!_failed && !Simple)
 {
-    <div class="twin-legend">
-        <span><i style="background:#ffbd42"></i>near limit</span>
-        <span><i style="background:#ff5c57"></i>at limit</span>
-        <span><i style="background:#b18cff"></i>sim ≠ real &gt; 2°</span>
-        <span><i style="background:#ff7a1a"></i>motor ≥ 55 °C</span>
-        <span><i style="background:#ff2d55"></i>proposed pose contact</span>
-        <span><i style="background:#3dc7f2"></i>sim ghost</span>
-        <span><i style="background:#ffe066"></i>slider preview</span>
-    </div>
-}
-
-@if (_effectors is { Count: > 0 } && !Simple)
-{
-    <div class="twin-ee">
-        @foreach (var p in _effectors)
-        {
-            <span title="@p.Body (MuJoCo frame, metres; z = height above floor)">
-                <b>@p.Label</b> x @Fmt(p.Position.X) y @Fmt(p.Position.Y) z @Fmt(p.Position.Z)
-            </span>
-        }
-        <span class="po-muted">Silk.NET FK</span>
-    </div>
+    @if (ShowInspector)
+    {
+        @InspectorBody
+    }
+    else
+    {
+        <details class="ops-details twin-insp">
+            <summary>3D legend &amp; FK coordinates</summary>
+            @InspectorBody
+        </details>
+    }
 }
 
 @code {
+    private static readonly (string Id, string Label)[] CamPresets =
+    [
+        ("iso", "Iso"),
+        ("front", "Front"),
+        ("side", "Side"),
+        ("head", "Head"),
+    ];
+
     [Parameter] public double[]? Actual { get; set; }
     [Parameter] public double[]? Sim { get; set; }
     [Parameter] public int[]? Temps { get; set; }
@@ -72,6 +84,34 @@
     /// <summary>Just the robot: no toolbar, legend, renderer badge or end-effector coordinates (Advanced shows them).</summary>
     [Parameter] public bool Simple { get; set; }
 
+    /// <summary>When false (default), tucks the 7-color legend and FK coordinates into a one-click Inspector drawer.</summary>
+    [Parameter] public bool ShowInspector { get; set; }
+
+    private RenderFragment InspectorBody => __builder =>
+    {
+        <div class="twin-legend">
+            <span><i style="background:#ffbd42"></i>near limit</span>
+            <span><i style="background:#ff5c57"></i>at limit</span>
+            <span><i style="background:#b18cff"></i>sim ≠ real &gt; 2°</span>
+            <span><i style="background:#ff7a1a"></i>motor ≥ 55 °C</span>
+            <span><i style="background:#ff2d55"></i>proposed pose contact</span>
+            <span><i style="background:#3dc7f2"></i>sim ghost</span>
+            <span><i style="background:#ffe066"></i>slider preview</span>
+        </div>
+        @if (_effectors is { Count: > 0 })
+        {
+            <div class="twin-ee">
+                @foreach (var p in _effectors)
+                {
+                    <span title="@p.Body (MuJoCo frame, metres; z = height above floor)">
+                        <b>@p.Label</b> x @Fmt(p.Position.X) y @Fmt(p.Position.Y) z @Fmt(p.Position.Z)
+                    </span>
+                }
+                <span class="po-muted">Silk.NET FK</span>
+            </div>
+        }
+    };
+
     private ElementReference _canvas;
     private IJSObjectReference? _module;
     private IJSObjectReference? _twin;
@@ -80,8 +120,10 @@
     private bool _ready;
     private string? _error;
     private string? _lastCamera;
+    private string _activeCam = "iso";
     private string? _lastEnv;
     private string? _lastStateJson;
+    private bool _lastSync = true;
     private TwinFeedback _feedback = TwinFeedback.Empty;
     private TwinKinematics? _fk;
     private IReadOnlyList<EndEffectorPoint>? _effectors;
@@ -90,7 +132,69 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Ui.Changed += OnUiChanged;
         _fk = await Kinematics.GetAsync();
+    }
+
+    private void OnUiChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_twin is not null && _lastSync != Ui.SyncCameras)
+        {
+            _lastSync = Ui.SyncCameras;
+            try
+            {
+                await _twin.InvokeVoidAsync("setCameraSync", Ui.SyncCameras);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        StateHasChanged();
+    });
+
+    private async Task PickCameraAsync(string cam)
+    {
+        _activeCam = cam;
+        if (_twin is not null)
+        {
+            try
+            {
+                await _twin.InvokeVoidAsync("setCamera", cam, true);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    private async Task ToggleSyncAsync()
+    {
+        Ui.SetSyncCameras(!Ui.SyncCameras);
+        _lastSync = Ui.SyncCameras;
+        if (_twin is not null)
+        {
+            try
+            {
+                await _twin.InvokeVoidAsync("setCameraSync", Ui.SyncCameras);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    public async Task ResetNeutralAsync()
+    {
+        if (_twin is not null)
+        {
+            try
+            {
+                await _twin.InvokeVoidAsync("resetNeutral");
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -100,8 +204,15 @@
             try
             {
                 _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/twin/twin.js");
-                _twin = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, new Dictionary<string, string> { ["base"] = "twin/", ["environment"] = Environment });
+                _twin = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, new Dictionary<string, object>
+                {
+                    ["base"] = "twin/",
+                    ["environment"] = Environment,
+                    ["syncCameras"] = Ui.SyncCameras,
+                });
                 _lastEnv = Environment;
+                _lastSync = Ui.SyncCameras;
+                _activeCam = Camera;
                 _ready = true;
                 await RefreshInfoAsync("infoJson");
                 await PushAsync();
@@ -153,9 +264,10 @@
             if (_lastCamera != Camera)
             {
                 _lastCamera = Camera;
+                _activeCam = Camera;
                 if (Environment == "stand")
                 {
-                    await _twin.InvokeVoidAsync("setCamera", Camera);
+                    await _twin.InvokeVoidAsync("setCamera", Camera, false);
                 }
             }
 
@@ -200,6 +312,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        Ui.Changed -= OnUiChanged;
         try
         {
             if (_twin is not null)

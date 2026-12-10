@@ -277,6 +277,19 @@ def check_robot_paths_say_needs_robot_and_open_no_connection(desk):
                                                                 "target": "sim"})  # fmt: skip
     assert code == 200 and desk.started[-1][0] == "stage_sim" and "--telemetry-lines" in desk.started[-1][1]
     desk.job = None
+    arm = ["left_shoulder_pitch_joint", "left_elbow_joint", "left_wrist_roll_joint"]
+    code, res = desk.console.handle_post("/unite/stage/start", {
+        "path": sup["path"], "stage": "supine", "target": "sim", "active_joints": arm
+    })
+    assert code == 200 and res["job"] == "stage_sim"
+    cmd = desk.started[-1][1]
+    assert cmd.count("--active-joint") == len(arm)
+    assert all(j in cmd for j in arm)
+    desk.job = None
+    with pytest.raises(ValueError, match="unknown active joints"):
+        desk.console.handle_post("/unite/stage/start", {
+            "path": sup["path"], "stage": "supine", "target": "sim", "active_joints": ["not_a_joint"]
+        })
     code, res = desk.console.handle_post("/jog", {"joint": "left_knee_joint", "step_deg": 2, "target": "sim"})
     assert code == 200 and abs(res["to_deg"] - res["from_deg"] - 2.0) < 1e-9 and desk.started[-1][0] == "move_virtual"
 

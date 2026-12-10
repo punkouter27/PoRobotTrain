@@ -171,17 +171,19 @@ def command_vector(card: dict, vx: float, vy: float, wz: float, allowed: bool, p
     return np.array([vx, vy, wz], dtype=np.float64)
 
 
-def telemetry_line(d: dict) -> str:
+def telemetry_line(d: dict, active_motors: Optional[int] = None) -> str:
     """One ``@telemetry {...}`` line for the behaviour service's live panels (q in degrees, IMU, safety)."""
     pkt = {
         "t": round(float(d["t"]), 2),
-        "phase": "stage",
+        "phase": str(d.get("phase") or "stage"),
         "q_deg": None if d["q_act"] is None else [round(float(np.degrees(v)), 1) for v in d["q_act"]],
         "imu_rpy_deg": None if d["rpy_deg"] is None else [round(float(v), 1) for v in d["rpy_deg"]],
         "command": [round(float(v), 3) for v in d["command"]],
         "safety": d["safety"],
         "tripped": bool(d["tripped"]),
     }
+    if active_motors is not None:
+        pkt["active_motors"] = int(active_motors)
     return "@telemetry " + json.dumps(pkt, separators=(",", ":"))
 
 
@@ -199,8 +201,15 @@ def build_runner(
     log_dir: Optional[Path] = LOGS_DIR / "unite_runs",
     max_tilt_deg: float = 25.0,
     telemetry_lines: bool = False,
+    active_joints: Optional[list[str]] = None,
+    gain_scale: float = 1.0,
+    balance_brain_dir: Optional[Path] = None,
+    balance_hold_s: float = 3.0,
+    blend_s: float = 0.25,
 ):
     """(interface, runner, log stem) for one stage; the interface is not connected yet."""
+    if not 0.25 <= float(gain_scale) <= 1.0:
+        raise SystemExit(f"gain_scale must be in [0.25, 1.0], got {gain_scale}")
     f = G._files(brain_dir)
     contract = C.load()
     jm = JointMap.load()
@@ -209,6 +218,21 @@ def build_runner(
     why = posture_refusal(posture, stage)
     if why:
         raise SystemExit(f"refusing: {why}")
+    balance_policy = None
+    if balance_brain_dir is not None:
+        if stage == "supine":
+            raise SystemExit("refusing: --balance-brain cannot be used on lying-flat supine stage")
+        if not 1.0 <= float(balance_hold_s) <= 15.0:
+            raise SystemExit(f"balance_hold_s must be in [1.0, 15.0], got {balance_hold_s}")
+        if not 0.05 <= float(blend_s) <= 1.0:
+            raise SystemExit(f"blend_s must be in [0.05, 1.0], got {blend_s}")
+        bf = G._files(Path(balance_brain_dir))
+        bal_posture = P.brain_posture(Path(balance_brain_dir))
+        if bal_posture != P.STANDING:
+            raise SystemExit(
+                f"refusing: balance brain must be a 'standing' posture brain, got {bal_posture!r} ({balance_brain_dir})"
+            )
+        balance_policy = OnnxPolicy(bf["onnx"])
     card = json.loads(f["card"].read_text(encoding="utf-8"))
     deploy = unite_deploy_config(brain_dir, contract)
     policy = OnnxPolicy(f["onnx"])
@@ -221,6 +245,7 @@ def build_runner(
     # fetched or compared as the stage's evidence
     kind = target + ("-observe" if target == "real" and observe else "-dryrun" if target == "real" and dry_run else "")
     stem = f"{Path(brain_dir).name}_{stage}_{kind}_{time.strftime('%Y%m%d_%H%M%S')}"
+    powered_count = 0 if (observe or dry_run) else (len(active_joints) if active_joints is not None else jm.num_joints)
     runner = PolicyRunner(
         itf,
         policy,
@@ -232,18 +257,32 @@ def build_runner(
         log_stem=stem,
         realtime=realtime,
         status_hz=5.0 if telemetry_lines else 2.0,
-        status_fn=(lambda d: print(telemetry_line(d), flush=True)) if telemetry_lines else None,
+        status_fn=(lambda d: print(telemetry_line(d, active_motors=powered_count), flush=True))
+        if telemetry_lines
+        else None,
         auto_reset=False,  # a fall ends the run on the twin too, so the rehearsal fails like the robot would
         posture_clock=P.PostureClock() if posture != P.STANDING else None,
+        active_joints=active_joints,
+        balance_policy=balance_policy,
+        balance_hold_s=float(balance_hold_s),
+        blend_s=float(blend_s),
     )
     if runner.logger is not None:  # what bringup_report checks before it compares this log with the twin
         runner.logger.meta.update({"policy_sha256": sha256_file(f["onnx"]), "stage": stage, "run_kind": kind})
+        if balance_brain_dir is not None:
+            runner.logger.meta["balance_brain"] = str(Path(balance_brain_dir).name)
+            runner.logger.meta["balance_hold_s"] = float(balance_hold_s)
     if runner.role is None:
         raise SystemExit(f"{f['onnx']} is not a UNITE role policy ({contract.n_obs}/{contract.n_action})")
     if runner.role.foreign:
         raise SystemExit(f"refusing a foreign brain: trained for {runner.role.trained_for} (R13/R21)")
-    runner.kp_full = runner.kp_full * prof.kp_scale
-    runner.kd_full = runner.kd_full * prof.kd_scale
+    gs = float(gain_scale)
+    runner.kp_full = runner.kp_full * prof.kp_scale * gs
+    runner.kd_full = runner.kd_full * prof.kd_scale * math.sqrt(gs)
+    if active_joints is not None and runner.logger is not None:
+        runner.logger.meta["active_joints"] = active_joints
+    if gs < 1.0 and runner.logger is not None:
+        runner.logger.meta["gain_scale"] = gs
     return itf, runner, stem
 
 
@@ -273,7 +312,7 @@ def run_stage(a) -> int:
     if not gate["allowed"]:
         log.info("deploy gate would block %s on the robot (%s); this run moves no motor", stage, "; ".join(gate["why"]))
 
-    if moves_robot and a.iface is None:
+    if a.target == "real" and not a.dry_run and a.iface is None:
         from .interfaces.unitree_interface import detect_robot_iface
 
         a.iface = detect_robot_iface()
@@ -300,6 +339,11 @@ def run_stage(a) -> int:
         realtime=not a.no_realtime,
         log_dir=Path(a.log_dir),
         telemetry_lines=a.telemetry_lines,
+        active_joints=a.active_joint,
+        gain_scale=a.gain_scale,
+        balance_brain_dir=a.balance_brain,
+        balance_hold_s=a.balance_hold_s,
+        blend_s=a.blend_s,
     )
     stop = threading.Event()
     for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):  # Ctrl-C, pkill, and a dropped ssh session all damp
@@ -380,6 +424,36 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--note", default="")
     ap.add_argument("--yes", action="store_true", help="real: skip typing the stage name")
     ap.add_argument("--telemetry-lines", action="store_true", help="print @telemetry JSON lines (behaviour service)")
+    ap.add_argument(
+        "--active-joint",
+        action="append",
+        default=None,
+        help="power only this policy joint; repeat for each active joint (default: all joints)",
+    )
+    ap.add_argument(
+        "--gain-scale",
+        type=float,
+        default=1.0,
+        help="soften stage gains (0.25..1.0; kp*scale, kd*sqrt(scale); default: 1.0)",
+    )
+    ap.add_argument(
+        "--balance-brain",
+        type=Path,
+        default=None,
+        help="optional standing UNITE brain dir for in-process Balance-Hold -> Skill -> Balance-Hold handoff",
+    )
+    ap.add_argument(
+        "--balance-hold-s",
+        type=float,
+        default=3.0,
+        help="seconds to hold standing balance before and after the skill (1..15, default: 3.0)",
+    )
+    ap.add_argument(
+        "--blend-s",
+        type=float,
+        default=0.25,
+        help="cross-fade blend duration between balance and skill targets (0.05..1.0, default: 0.25)",
+    )
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap
 

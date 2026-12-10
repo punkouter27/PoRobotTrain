@@ -17,11 +17,13 @@
                 <div class="po-subtitle">Try brains on the virtual robot, then run them on the R1</div>
             </div>
         </a>
-        @* 1 main page: Run (/, which includes Library and Tools). System (/system, with /diag) opens from the robot
-           status chip on the right; Help is the "?" beside it (2026-12-07). Full engineering detail is always on. *@
-        <nav class="po-nav" aria-label="Main">
-            <NavLink href="/" Match="NavLinkMatch.All" class="@RunLinkClass">Run</NavLink>
-        </nav>
+        @* Clean single-layer nav: show a back link when on System/Diag; avoid repeating "Run" when already on /. *@
+        @if (!string.IsNullOrEmpty(Page) && !IsLoginPage)
+        {
+            <nav class="po-nav" aria-label="Main">
+                <NavLink href="/" Match="NavLinkMatch.All" class="@RunLinkClass">← Run</NavLink>
+            </nav>
+        }
         <div class="po-header__right">
             <AuthorizeView>
                 <Authorized Context="auth">

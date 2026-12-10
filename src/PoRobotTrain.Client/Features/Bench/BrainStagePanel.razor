@@ -3,205 +3,463 @@
 @inject RobotApiClient Api
 @inject UiState Ui
 
-@* Steps 2 and 3 of the Run page for a UNITE brain (docs/unite_r1_robot_path.md, docs/service_api.md section 9).
-   Step 2, blue: the brain comes from the Run page's grouped dropdown (on the stand / lying down / open field); rehearse
-   the stage on the VIRTUAL robot in 3D, then press COPY TO ROBOT → to push the brain and its one-stage permit to the
-   physical R1 and prepare step 3. Step 3, orange: start it on the REAL R1 (typed stage name, pre-flight, gate verdict;
-   the robot checks the ticket again), then fetch that run's log, compare it with the rehearsal and record pass or fail.
-   An open-field brain reaches the floor only through the gate's bring-up stages, in order (owner 2026-12-07). Nothing
-   here weakens a gate. *@
+@* Step 2 (blue): pure virtual 3D preview of the chosen UNITE brain.
+   Step 3 (orange): unified deploy & run flow on the physical R1 — 1 Copy to R1 → 2 Check (no power) → 3 Activate,
+   followed by a collapsible Compare & Record drawer that auto-opens once a real run finishes.
+   Every deploy gate stays enforced (posture match, ticket, typed stage name, pre-flight, sim_real_diff). *@
 <section class="po-card bench-col hs-col hs-col--virtual" aria-label="Virtual robot">
-    <div class="sec-hdr"><span class="sub-title sub-title--virtual">2 · VIRTUAL ROBOT · 3D ENVIRONMENT</span><span class="po-muted">@(VirtualBusy ? JobText : string.Empty)</span></div>
-    @Picker
-    @if (Brain is { } bi)
-    {
-        <div class="po-muted hs-desc">Brain <b>@bi.Name</b> · @(bi.Skill ?? "?") · @(bi.Tier ?? "no tier") · trained @PostureText(bi.Posture)</div>
-    }
-    else if (_lib is not null && BrainPath is not null)
-    {
-        <div class="why">That brain is not in the library: choose another.</div>
-    }
-    @if (_gate is { } g && (g.StageList?.Count ?? 0) > 1)
-    {
-        <div class="size-row" role="group" aria-label="Stage">
-            <span class="ctrl-label">Stage</span>
-            @foreach (var s in g.StageList ?? [])
-            {
-                var v = g.Stages?.GetValueOrDefault(s);
-                <RadzenButton class="@($"po-plain po-chip {(_stage == s ? "active" : string.Empty)}")" aria-pressed="@(_stage == s ? "true" : "false")"
-                              title="@(v is null ? s : v.Passed ? "passed" : v.Allowed ? "allowed next" : string.Join("; ", v.Why ?? []))" Click="() => _stage = s">
-                    @StageLabel(s)@(v?.Passed == true ? " ✓" : string.Empty)
-                </RadzenButton>
-            }
-        </div>
-    }
-
-    <Twin3DView Actual="@Virtual?.QDeg" WantReal="false" RealConnected="false" Camera="iso" Environment="@Environment" Job="@Ui.Status?.Job" Results="@Ui.Status?.Results"
-                PrimaryJoint="@Virtual?.PrimaryJoint" Simple="false" />
-    <div class="bench-facts"><span>Virtual</span><b>@TeleLine(Virtual)</b></div>
-
-    <div class="bench-cmd">
-        @foreach (var axis in Axes)
-        {
-            var i = Array.IndexOf(Axes, axis);
-            <label>@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
-        }
-        <label>seconds <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="2" Max="120" @bind-Value="_duration" aria-label="Stage duration in seconds" /></label>
+    <div class="sec-hdr">
+        <span class="sub-title sub-title--virtual">2 · VIRTUAL ROBOT · PREVIEW IN 3D</span>
+        <span class="po-muted">@(VirtualBusy ? JobText : string.Empty)</span>
     </div>
-    <details class="ops-details ready-joints">
-        <summary>Virtual joint positions &amp; job log</summary>
-        @if (Virtual?.QDeg is { Length: >= 26 } vq)
+    <div class="col-body">
+        @Picker
+        @if (Brain is { } bi)
         {
-            <div class="ready-joints__grid" style="margin-bottom:6px">
-                @foreach (var grp in RobotJointCatalog.GroupOrder)
+            <div class="what-moves">
+                <span class="po-pill po-pill--blue">@PostureBadge(bi.Posture)</span>
+                <span>Powers: <b>@ActiveJointSummary</b></span>
+                <span class="po-muted">· @bi.Name</span>
+            </div>
+            <div class="scope-picker" role="group" aria-label="Powered joint scope">
+                <span class="ctrl-label">Power scope</span>
+                @foreach (var preset in ScopePresets)
                 {
-                    var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
-                    <div class="ready-joints__grp">
-                        <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
-                        @foreach (var j in items)
+                    <RadzenButton class="@($"po-plain po-chip {(_scope == preset.Id ? "active" : string.Empty)}")"
+                                  aria-pressed="@(_scope == preset.Id ? "true" : "false")"
+                                  Disabled="@(Busy || _preparing)"
+                                  title="@preset.Detail"
+                                  Click="() => SelectScope(preset.Id)">@preset.Label</RadzenButton>
+                }
+            </div>
+            <div class="scope-picker" role="group" aria-label="Gain scale">
+                <span class="ctrl-label">Gain scale</span>
+                @foreach (var gs in GainScales)
+                {
+                    var active = Math.Abs(_gainScale - gs) < 0.01;
+                    <RadzenButton class="@($"po-plain po-chip {(active ? "active" : string.Empty)}")"
+                                  aria-pressed="@(active ? "true" : "false")"
+                                  Disabled="@(Busy || _preparing)"
+                                  title="@($"Scale policy stiffness to {gs * 100:0}% (damping scaled by √{gs:0.##})")"
+                                  Click="() => SelectGainScale(gs)">@($"{gs * 100:0}%")</RadzenButton>
+                }
+            </div>
+            <div class="scope-summary @(_scope == "left-arm" ? "scope-summary--left" : string.Empty)">
+                <b>@(_scope == "all" ? "ALL-BODY RUN" : "LIMITED RUN")</b>
+                <span>@ActiveJointSummary · @($"{_gainScale * 100:0}%") gain</span>
+                <span class="po-muted">Masked joints receive no policy target.</span>
+            </div>
+            @if (bi.Posture == "supine")
+            {
+                <div class="po-muted bench-why">Lying flat: place the R1 flat on its back on a mat before Step 3.</div>
+            }
+            else if (BehaviourCatalog.GroupOf(bi) == BehaviourCatalog.Field)
+            {
+                <div class="po-muted bench-why">Hold standing: support the R1 vertically upright on the floor through the 3 s ramp; stages unlock in order (gantry → low_gain → supported_floor → free).</div>
+            }
+        }
+        else if (_lib is not null && BrainPath is not null)
+        {
+            <div class="why">That brain is not in the library: choose another.</div>
+        }
+        @if (_gate is { } g && (g.StageList?.Count ?? 0) > 1)
+        {
+            <div class="size-row" role="group" aria-label="Stage">
+                <span class="ctrl-label">Stage</span>
+                @foreach (var s in g.StageList ?? [])
+                {
+                    var v = g.Stages?.GetValueOrDefault(s);
+                    <RadzenButton class="@($"po-plain po-chip {(_stage == s ? "active" : string.Empty)}")" aria-pressed="@(_stage == s ? "true" : "false")"
+                                  title="@(v is null ? s : v.Passed ? "passed" : v.Allowed ? "allowed next" : string.Join("; ", v.Why ?? []))" Click="() => _stage = s">
+                        @StageLabel(s)@(v?.Passed == true ? " ✓" : string.Empty)
+                    </RadzenButton>
+                }
+            </div>
+        }
+
+        <Twin3DView @ref="_virtualTwin" Actual="@VirtualDisplayQ" WantReal="false" RealConnected="false" Camera="iso" Environment="@Environment" Job="@Ui.Status?.Job" Results="@Ui.Status?.Results"
+                    PrimaryJoint="@Virtual?.PrimaryJoint" Simple="false" />
+        <div class="bench-facts"><span>Virtual</span><b>@(_replayActive ? $"Replay {ReplayTimeLabel}" : TeleLine(Virtual))</b></div>
+
+        <details class="ops-details">
+            <summary>Command &amp; duration (@($"{_duration:0} s · [{F(_cmd[0], "0.##")}, {F(_cmd[1], "0.##")}, {F(_cmd[2], "0.##")}]"))</summary>
+            <div class="bench-cmd" style="margin-top:6px">
+                @foreach (var axis in Axes)
+                {
+                    var i = Array.IndexOf(Axes, axis);
+                    <label>@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
+                }
+                <label>seconds <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="2" Max="120" @bind-Value="_duration" aria-label="Stage duration in seconds" /></label>
+            </div>
+        </details>
+        @if (_stage != "supine")
+        {
+            <details class="ops-details" open="@_useBalanceHold">
+                <summary>Balance-Hold → Skill → Balance-Hold@(_useBalanceHold && SelectedBalanceBrain is { } bbal ? $" ({BehaviourCatalog.FriendlyName(bbal)} · {_balanceHoldS:0} s)" : " (off)")</summary>
+                <div class="rc-actions" style="margin-top:6px">
+                    @if (StandingBalanceOptions.Any())
+                    {
+                        <label class="po-muted rc-ghost">
+                            <RadzenCheckBox TValue="bool" Value="@_useBalanceHold" Change="ToggleBalanceHold" Disabled="@(Busy || _preparing)" />
+                            Hold standing balance before &amp; after skill in one 50 Hz loop (zero torque gap)
+                        </label>
+                        @if (_useBalanceHold)
                         {
-                            <div class="ready-joints__row">
-                                <span>@j.DisplayLabel</span>
-                                <b>@($"{vq[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
+                            <div class="bench-cmd">
+                                <RadzenDropDown TValue="string" class="assist-input" style="flex:1;min-width:160px" Data="@StandingBalanceOptions"
+                                                TextProperty="Text" ValueProperty="Value" Value="@_balanceBrainPath" Change="@(v => SelectBalanceBrain(v as string))"
+                                                aria-label="Standing balance brain" Placeholder="Pick standing balance brain" />
+                                <label>hold s <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="1" Max="15" Step="0.5" @bind-Value="_balanceHoldS" aria-label="Balance hold seconds" /></label>
                             </div>
+                            <div class="po-muted">Flow: <b>3s Ramp → Balance Hold → 0.25s Blend → @BrainTitle → 0.25s Blend → Balance Hold</b> (auto-recovers to balance if tilt &gt; 18°).</div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="po-muted">No <code>standing</code> balance brain installed yet. Export one Complete standing/walk brain (e.g. <code>r1_stand</code>) from <code>PoPunkouterSoftware</code> into <code>unite/brains/</code> to enable zero-gap Balance-Hold → Skill → Balance-Hold handoff.</div>
+                    }
+                </div>
+            </details>
+        }
+        <details class="ops-details ready-joints">
+            <summary>Virtual joint positions &amp; job log</summary>
+            @if (Virtual?.QDeg is { Length: >= 26 } vq)
+            {
+                <div class="ready-joints__grid" style="margin-bottom:6px">
+                    @foreach (var grp in RobotJointCatalog.GroupOrder)
+                    {
+                        var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
+                        <div class="ready-joints__grp">
+                            <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
+                            @foreach (var j in items)
+                            {
+                                <div class="ready-joints__row">
+                                    <span>@j.DisplayLabel</span>
+                                    <b>@($"{vq[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
+        </details>
+    </div>
+
+    <div class="col-foot rc-actions">
+        <div class="rc-act">
+            <RadzenButton class="@($"po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big {(NextIsPreview ? "po-next" : string.Empty)}")" Disabled="@(!HaveStage || Busy || _preparing)" Click="RehearseAsync">
+                @(IsJob("stage_sim") ? $"Previewing {BrainTitle}…" : $"▶ Preview {BrainTitle} ({_stage ?? "stage"})")
+            </RadzenButton>
+            <RadzenButton class="po-plain vstop__btn" Disabled="@(!VirtualBusy)" Click="StopVirtualAsync" aria-label="Stop virtual preview"><span aria-hidden="true">■</span> Stop</RadzenButton>
+            <RadzenButton class="po-plain po-chip" Disabled="@Busy" title="Snap the virtual 3D display back to neutral pose" Click="ResetVirtualPoseAsync">Neutral</RadzenButton>
+            <span class="rc-act__why">@(HaveStage ? "Same stage, gain scale, and duration the R1 will run. Nothing physical moves." : "Choose a brain first.")</span>
+        </div>
+        @if (_msg is not null && !_msgReal)
+        {
+            <div class="po-toast rc-toast rc-toast--virtual @(_msgOk ? string.Empty : "why")" role="status"><b>VIRTUAL:</b> @_msg</div>
+        }
+    </div>
+</section>
+
+<section class="po-card bench-col hs-col hs-col--real @(Ui.RealConnected ? string.Empty : "hs-col--locked")" aria-label="Physical robot activation and control">
+    <div class="sec-hdr">
+        <span class="sub-title sub-title--real">3 · PHYSICAL ROBOT · DEPLOY &amp; RUN</span>
+        <span class="po-muted">@(RealBusy ? JobText : string.Empty)</span>
+    </div>
+    <div class="col-body">
+        <ol class="rc-steps" aria-label="What the real R1 needs before activation">
+            @foreach (var (label, done, now) in Steps)
+            {
+                <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
+                    <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                </li>
+            }
+        </ol>
+
+        @if (_gateError is not null)
+        {
+            <div class="why">@_gateError</div>
+        }
+        @if (_gate is { } g2)
+        {
+            @if (_stage is not null && g2.Stages?.GetValueOrDefault(_stage) is { Allowed: false, Passed: false } blocked)
+            {
+                <div class="why">@StageLabel(_stage) is not allowed yet: @string.Join("; ", blocked.Why ?? [])</div>
+            }
+            <details class="ops-details" open="@(!StageAllowed)">
+                <summary>Deploy gate checks (@(StageAllowed ? "✓ allowed" : "blocked"))</summary>
+                <div class="bench-rows" style="margin-top:6px">
+                    @foreach (var c in g2.Checks ?? [])
+                    {
+                        @if (MeasuredByFirstRun(g2, c.Key, c.Value.Ok))
+                        {
+                            <div class="bench-row" title="@c.Key"><span class="po-pill po-pill--blue">NEXT</span> @CheckLabel(c.Key)</div>
+                            <div class="po-muted bench-why">Measured by this first run: compare with the virtual preview after running.</div>
+                        }
+                        else
+                        {
+                            <div class="bench-row" title="@c.Key"><span class="po-pill @(c.Value.Ok ? "po-pill--ok" : "po-pill--bad")">@(c.Value.Ok ? "OK" : "NO")</span> @CheckLabel(c.Key)</div>
+                            @if (!c.Value.Ok && c.Value.Why is { Count: > 0 } why)
+                            {
+                                <div class="po-muted bench-why">@string.Join("; ", why)</div>
+                            }
+                        }
+                    }
+                </div>
+            </details>
+        }
+
+        @if (Ui.RealConnected || _replayActive)
+        {
+            <Twin3DView Actual="@RealDisplayQ" Sim="@RealGhostQ" Temps="@(_replayActive ? null : Real?.TempsC)" WantReal="true" RealConnected="@(Ui.RealConnected || _replayActive)" Camera="iso" Environment="@Environment" Job="@Ui.Status?.Job"
+                        Results="@Ui.Status?.Results" PrimaryJoint="@Real?.PrimaryJoint" Simple="false" />
+            <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: overlay virtual target over real R1 (purple = differs &gt; 2°)</label>
+            <div class="bench-facts"><span>R1</span><b>@(_replayActive ? $"Replay {ReplayTimeLabel} (real + virtual ghost)" : TeleLine(Real))</b></div>
+            @if (Real?.QDeg is { Length: >= 26 } rq && Virtual?.QDeg is { Length: >= 26 } previewQ)
+            {
+                <div class="tracking-card" aria-label="Commanded joints target versus measured">
+                    <div class="tracking-card__hdr">
+                        <b>Target vs measured</b>
+                        <span>@ActiveJointSummary</span>
+                    </div>
+                    @foreach (var j in ActiveSpecs)
+                    {
+                        var target = previewQ[j.PolicyIndex];
+                        var actual = rq[j.PolicyIndex];
+                        var error = target - actual;
+                        <div class="tracking-card__row">
+                            <span>@j.DisplayLabel</span>
+                            <span>target <b>@($"{target:+0.0;-0.0;0.0}°")</b></span>
+                            <span>measured <b>@($"{actual:+0.0;-0.0;0.0}°")</b></span>
+                            <span class="@(Math.Abs(error) >= 5 ? "tracking-card__error" : string.Empty)">error <b>@($"{error:+0.0;-0.0;0.0}°")</b></span>
+                        </div>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <p class="hs-off">Connect and verify the R1 in Step 1 to copy and run <b>@(Brain is { } b2 ? BehaviourCatalog.FriendlyName(b2) : "a brain")</b> on the physical robot.</p>
+        }
+
+        <details class="ops-details" open="@_reviewOpen">
+            <summary>After the run · Compare &amp; record@(_report?.Fidelity is { } fs ? $" ({fs.Score}/100 · {fs.Grade})" : _report is { Outcome: { } oc } ? $" ({oc})" : _report?.SimRealDiff is { } sd ? $" (gap {F(sd.MaxDeg, "0.0")}°)" : string.Empty)</summary>
+            <div class="rc-actions" style="margin-top:6px">
+                <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_autoFetchCompare" /> Auto-fetch &amp; compare right after a real R1 run</label>
+                <div class="btn-row">
+                    <RadzenButton class="po-plain po-btn po-btn--teal" style="flex:1" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)"
+                                  title="@(!HaveStage ? "Pick a brain first" : Ui.RealConnected ? $"Copies the newest {_stage} run of this brain back from the R1 and compares it with the virtual twin" : NotConnected)"
+                                  Click="FetchAndCompareAsync">Fetch &amp; Compare</RadzenButton>
+                    <RadzenButton class="po-plain po-btn" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" Click="FetchAsync">Fetch log only</RadzenButton>
+                </div>
+                @if (LogOptions.Any())
+                {
+                    <RadzenDropDown TValue="string" class="assist-input" Data="@LogOptions" TextProperty="Text" ValueProperty="Value" @bind-Value="_log" aria-label="Robot log of the stage" Placeholder="Pick the log from the R1" />
+                    <RadzenTextBox class="assist-input" @bind-Value="_note" MaxLength="200" aria-label="Note for the record" Placeholder="Note (optional)" />
+                    <div class="btn-row">
+                        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!CanReport)" title="Compare with the virtual robot, then record the stage as passed (refused if they differ by 5° or more)" Click="@(() => ReportAsync("pass"))">Pass</RadzenButton>
+                        <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!CanReport)" title="Record the stage as failed" Click="@(() => ReportAsync("fail"))">Fail</RadzenButton>
+                        <RadzenButton class="po-plain po-btn" Disabled="@(!CanReport)" title="Compare with the virtual robot only; nothing is recorded" Click="@(() => ReportAsync(null))">Compare only</RadzenButton>
+                    </div>
+                }
+                else
+                {
+                    <div class="po-muted">No real R1 log fetched yet — run the stage above and click <b>Fetch &amp; Compare</b>.</div>
+                }
+                @if (_reportMsg is not null)
+                {
+                    <div class="@(_reportOk ? "po-muted" : "why")" role="status">@_reportMsg</div>
+                }
+                @if (_report is { } r)
+                {
+                    <div class="scorecard @(r.SimRealDiff?.Ok == true && !r.Tripped ? "scorecard--ok" : "scorecard--warn")">
+                        <div class="scorecard__hdr">
+                            <b>SIM-TO-REAL SCORECARD</b>
+                            <span class="scorecard__pills">
+                                @if (r.Fidelity is { } fHdr)
+                                {
+                                    <span class="po-pill @FidelityPillClass(fHdr.Score)">@($"{fHdr.Score}/100 · {fHdr.Grade}")</span>
+                                }
+                                <span class="po-pill @(r.SimRealDiff?.Ok == true && !r.Tripped ? "po-pill--ok" : "po-pill--warn")">
+                                    @(r.Tripped ? "SAFETY STOP" : r.SimRealDiff?.Ok == true ? "GATE <5° ✓" : "GATE >5°")
+                                </span>
+                            </span>
+                        </div>
+                        @if (r.Fidelity is { } fid)
+                        {
+                            <div class="fidelity-verdict">@fid.Verdict</div>
+                            <div class="fidelity-grid">
+                                <div class="fidelity-stat">
+                                    <span>Shape (r)</span>
+                                    <b>@F(fid.ShapeCorr, "0.00")</b>
+                                </div>
+                                <div class="fidelity-stat">
+                                    <span>Amplitude</span>
+                                    <b>@($"{fid.AmplitudeRatio * 100:0}%")</b>
+                                </div>
+                                <div class="fidelity-stat">
+                                    <span>Timing lag</span>
+                                    <b>@($"{fid.LagMs:+0;-0;0} ms")</b>
+                                </div>
+                                <div class="fidelity-stat">
+                                    <span>Active RMS</span>
+                                    <b>@($"{fid.LagAdjustedRmsDeg:0.0}° adj")</b>
+                                    <span class="po-muted">@($"{fid.ActiveRmsDeg:0.0}° raw · {fid.PassiveRmsDeg:0.0}° idle")</span>
+                                </div>
+                            </div>
+                            @if (fid.Replay is { T.Count: >= 2, SimQDeg.Count: >= 2, RealQDeg.Count: >= 2 } rep)
+                            {
+                                <div class="replay-bar">
+                                    <div class="btn-row">
+                                        <RadzenButton class="@($"po-plain po-chip {(_replayPlaying ? "active" : string.Empty)}")"
+                                                      title="Play or pause synchronized 3D replay of recorded Real R1 vs Virtual Ghost"
+                                                      Click="ToggleReplayPlayAsync">
+                                            @(_replayPlaying ? "⏸ Pause replay" : _replayActive ? "▶ Resume replay" : "▶ 3D Replay (Real vs Virtual)")
+                                        </RadzenButton>
+                                        @if (_replayActive)
+                                        {
+                                            <RadzenButton class="po-plain po-chip" Click="StopReplay">Exit replay</RadzenButton>
+                                        }
+                                        <span class="po-muted replay-bar__time">@ReplayTimeLabel</span>
+                                    </div>
+                                    <RadzenSlider TValue="int" Min="0" Max="@(rep.T.Count - 1)" Value="@_replayFrame"
+                                                  Change="OnReplayScrub" aria-label="3D replay time scrubber" style="width:100%" />
+                                    @if (Math.Abs(fid.LagMs) >= 25.0)
+                                    {
+                                        <label class="po-muted rc-ghost">
+                                            <RadzenCheckBox TValue="bool" @bind-Value="_replayAlignLag" />
+                                            Align @($"{fid.LagMs:+0;-0;0} ms") lag in 3D replay (compare pure motion shape)
+                                        </label>
+                                    }
+                                </div>
+                            }
+                            @if (fid.TopJoints is { Count: > 0 })
+                            {
+                                <div class="fidelity-joints">
+                                    @foreach (var j in fid.TopJoints.Take(5))
+                                    {
+                                        <div class="fidelity-jrow">
+                                            <span class="fidelity-jrow__name" title="@j.Name">@PrettyJoint(j.Name)</span>
+                                            <span class="po-muted">@($"{j.RmsDeg:0.0}° rms · {j.MaxDeg:0.0}° max")</span>
+                                            <span class="po-muted">@($"r={j.Corr:0.00}")</span>
+                                            <span class="po-pill @CausePillClass(j.Cause)">@j.Cause</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        }
+                        <div class="bench-facts">
+                            <span>Result</span><b>@(r.Outcome ?? "compared (not recorded)")@(r.Tripped ? " (safety stop during the run)" : string.Empty)</b>
+                            <span>R1 vs virtual</span><b>@(r.SimRealDiff is { } d ? $"largest gap {F(d.MaxDeg, "0.00")}° ({d.WorstJoint}): {(d.Ok ? "within" : "over")} 5°" : r.SimRealDiffError)</b>
+                            <span>Next stage</span><b>@(r.NextStage is { } n ? StageLabel(n) : "none: all passed")</b>
+                        </div>
+                    </div>
+                    @if (r.RecordError is not null)
+                    {
+                        <div class="why">@r.RecordError</div>
+                    }
+                    <div class="po-muted">measured.json (R51), from the folder above both repos:</div>
+                    <code class="bench-code">@r.MeasuredJsonCommand</code>
+                }
+                @if (_reports is { Reports.Count: > 0 })
+                {
+                    <div class="sub-title" style="margin-top:4px">EARLIER RESULTS</div>
+                    <div class="bench-list bench-list--short">
+                        @foreach (var x in _reports.Reports)
+                        {
+                            <div class="bench-row"><span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span> @x.Stage · @x.Posture · @x.WrittenAt</div>
                         }
                     </div>
                 }
             </div>
-        }
-        <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
-    </details>
-    <div class="col-foot rc-actions">
-        <div class="rc-act">
-            <RadzenButton class="po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big" Disabled="@(!HaveStage || Busy)" Click="RehearseAsync">@(IsJob("stage_sim") ? "Playing on the virtual robot…" : $"▶ Play {_stage ?? "it"} on the virtual robot")</RadzenButton>
-            <span class="rc-act__why">@(HaveStage ? "The same stage and duration as the R1 will run. Nothing physical moves." : "Choose a brain first.")</span>
-        </div>
-        <div class="rc-act">
-            <RadzenButton class="po-plain po-btn po-btn--orange-soft rc-act__btn" data-test="copy-to-robot"
-                          Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" title="@CopyWhy" Click="PushAsync">
-                @(Copied ? $"COPY TO ROBOT ✓ ({_stage}) →" : "COPY TO ROBOT →")
-            </RadzenButton>
-            <span class="rc-act__why">@CopyWhy</span>
-        </div>
-    </div>
-    @if (_msg is not null && !_msgReal)
-    {
-        <div class="po-toast rc-toast rc-toast--virtual @(_msgOk ? string.Empty : "why")" role="status"><b>VIRTUAL:</b> @_msg</div>
-    }
-</section>
+        </details>
 
-<section class="po-card bench-col hs-col hs-col--real" aria-label="Physical robot activation and control">
-    <div class="sec-hdr"><span class="sub-title sub-title--real">3 · PHYSICAL ROBOT · ACTIVATE &amp; CONTROL</span><span class="po-muted">@(RealBusy ? JobText : string.Empty)</span></div>
-    @if (_gateError is not null)
-    {
-        <div class="why">@_gateError</div>
-    }
-    @if (Brain is { } fb && BehaviourCatalog.GroupOf(fb) == BehaviourCatalog.Field)
-    {
-        <div class="po-muted bench-why">Open field: the R1 reaches the floor in order, gantry and low_gain on the stand, then supported_floor (held), then free. Each stage unlocks only when the one before it passed.</div>
-    }
-    @if (_gate is { } g2)
-    {
-        <div class="bench-rows">
-            @foreach (var c in g2.Checks ?? [])
+        <details class="ops-details ready-joints" open="@(Joint is { Length: > 0 })">
+            <summary>Manual joint control (26 joints)</summary>
+            <div class="btn-row" style="margin:6px 0">
+                <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px" Disabled="@(Busy || !Ui.RealConnected)"
+                              title="Streams 20 Hz joint telemetry for 30 s (no motor power). Idle joints also update automatically." Click="LiveRealAsync">
+                    @(IsJob("monitor") ? "Live view running…" : "High-rate live view (30 s)")
+                </RadzenButton>
+                @if (IsJob("monitor"))
+                {
+                    <RadzenButton class="po-plain vstop__btn" Click="StopReadOnlyAsync">■ Stop view</RadzenButton>
+                }
+            </div>
+            <JointTelemetryPanel Status="Ui.Status" IsIdle="@(!Busy && Ui.Online)" PracticeActive="false" Compact="true"
+                                 OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint" Simple="false" />
+        </details>
+    </div>
+
+    <div class="col-foot rc-actions">
+        @if (IsJob("stage_real"))
+        {
+            var elapsed = Real?.T ?? 0.0;
+            var totalTarget = _useBalanceHold ? _duration + 2.0 * _balanceHoldS + 0.5 : _duration;
+            var pct = Math.Clamp(elapsed / Math.Max(1.0, totalTarget) * 100.0, 4, 100);
+            <div class="run-hud @(!_lastObserve ? "run-hud--real" : string.Empty)" role="status">
+                <div class="run-hud__top">
+                    <span>@(_lastObserve ? $"NO-POWER CHECK · {BrainTitle.ToUpperInvariant()}" : $"RUNNING {BrainTitle.ToUpperInvariant()} · {PhaseLabel(Real?.Phase)}")</span>
+                    <b>@($"{elapsed:0.0} / {totalTarget:0} s")</b>
+                </div>
+                <div class="run-hud__bar"><div class="run-hud__fill" style="width:@pct.ToString("0", CultureInfo.InvariantCulture)%"></div></div>
+                <RadzenButton class="po-plain vstop__btn vstop__btn--real" Click="EmergencyStopFromStep3Async" aria-label="Stop physical robot now">
+                    <span aria-hidden="true">■</span> Stop R1 now (Esc)
+                </RadzenButton>
+            </div>
+        }
+        @if (_preparing)
+        {
+            <div class="prep-bar" role="status">
+                <span>@_prepareNote</span>
+                <RadzenButton class="po-plain po-chip" Click="CancelPrepare">Cancel</RadzenButton>
+            </div>
+        }
+        else if (CanPrepare)
+        {
+            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(Busy || !HaveStage)"
+                          title="Automatically runs all non-powered gates (3D Preview → Copy to R1 → No-power check) and stops before physical activation."
+                          Click="PreparePipelineAsync">
+                ⚡ Prepare for R1 (Preview → Copy → Check)
+            </RadzenButton>
+        }
+        <div class="btn-row">
+            <RadzenButton class="@($"po-plain po-btn po-btn--orange-soft {(NextIsCopy ? "po-next" : string.Empty)}")" style="flex:1" data-test="copy-to-robot"
+                          Disabled="@(!HaveStage || Busy || _preparing || !Ui.RealConnected || !_previewedOk)" title="@CopyWhy" Click="PushAsync">
+                @(Copied ? $"1 · Copied ({_stage}) ✓" : "1 · Copy to R1")
+            </RadzenButton>
+            <RadzenButton class="@($"po-plain po-btn po-btn--teal {(NextIsObserve ? "po-next" : string.Empty)}")" style="flex:1"
+                          Disabled="@(!HaveStage || Busy || _preparing || !Ui.RealConnected || !_previewedOk || !Copied)" title="@ObserveWhy" Click="CheckObserveAsync">
+                @(IsJob("stage_real") && _lastObserve ? "Checking…" : ObservedValid ? $"2 · Checked ✓ ({CheckSecondsLeft}s)" : "2 · Check (no power)")
+            </RadzenButton>
+            @if (IsJob("stage_real") && _lastObserve)
             {
-                @if (MeasuredByFirstRun(g2, c.Key, c.Value.Ok))
-                {
-                    @* the first stage is where this is measured: not a failure yet, the stage may start without it *@
-                    <div class="bench-row" title="@c.Key"><span class="po-pill po-pill--blue">NEXT</span> @CheckLabel(c.Key)</div>
-                    <div class="po-muted bench-why">Measured by the first run: run @FirstStage(g2) on the R1, then Pass compares it with the virtual robot. It counts as passed only if they agree within 5°.</div>
-                }
-                else
-                {
-                    <div class="bench-row" title="@c.Key"><span class="po-pill @(c.Value.Ok ? "po-pill--ok" : "po-pill--bad")">@(c.Value.Ok ? "OK" : "NO")</span> @CheckLabel(c.Key)</div>
-                    @if (!c.Value.Ok && c.Value.Why is { Count: > 0 } why)
-                    {
-                        <div class="po-muted bench-why">@string.Join("; ", why)</div>
-                    }
-                }
+                <RadzenButton class="po-plain vstop__btn" Click="StopReadOnlyAsync">■ Stop</RadzenButton>
             }
         </div>
-        @if (_stage is not null && g2.Stages?.GetValueOrDefault(_stage) is { Allowed: false, Passed: false } blocked)
-        {
-            <div class="why">@StageLabel(_stage) is not allowed yet: @string.Join("; ", blocked.Why ?? [])</div>
-        }
-    }
-
-    @if (Ui.RealConnected)
-    {
-        <Twin3DView Actual="@Real?.QDeg" Temps="@Real?.TempsC" WantReal="true" RealConnected="true" Camera="iso" Environment="@Environment" Job="@Ui.Status?.Job"
-                    Results="@Ui.Status?.Results" PrimaryJoint="@Real?.PrimaryJoint" Simple="false" />
-        <div class="bench-facts"><span>R1</span><b>@TeleLine(Real)</b></div>
-    }
-    else
-    {
-        <p class="hs-off">The R1 is not connected. Connect and verify it in step 1 to copy and activate <b>@(Brain?.Skill ?? "a brain")</b> on the physical robot.</p>
-    }
-
-    <div class="rc-actions">
         <div class="rc-act">
-            <span class="rc-act__why">Type <b>@(_stage ?? "the stage name")</b> to activate on the R1:</span>
-            <RadzenTextBox class="assist-input" @bind-Value="_confirm" Immediate="true" aria-label="Type the stage name to confirm" />
-            <RadzenButton class="po-plain po-btn po-btn--orange rc-act__btn rc-act__btn--big" Disabled="@(!HaveStage || Busy || !Ui.RealConnected || !Copied || _confirm?.Trim() != _stage)"
-                          Click="StartRealAsync">@(IsJob("stage_real") ? "Activating on the R1…" : $"▶ Activate {_stage ?? "it"} on R1")</RadzenButton>
+            <RadzenTextBox class="assist-input" style="max-width:140px" @bind-Value="_confirm" Immediate="true"
+                           Placeholder="@($"Type '{_stage ?? "stage"}'")" aria-label="Type the stage name to confirm" />
+            <RadzenButton class="@($"po-plain po-btn po-btn--orange rc-act__btn rc-act__btn--big {(NextIsActivate ? "po-next" : string.Empty)}")"
+                          Disabled="@(!HaveStage || Busy || _preparing || !Ui.RealConnected || !Copied || !ObservedValid || _confirm?.Trim() != _stage)"
+                          Click="StartRealAsync">
+                @(IsJob("stage_real") && !_lastObserve ? $"Running {BrainTitle}…" : $"3 · ▶ Activate {BrainTitle} ({_stage ?? "stage"})")
+            </RadzenButton>
             <span class="rc-act__why">@PlayWhy</span>
         </div>
-    </div>
-    @if (_msg is not null && _msgReal)
-    {
-        <div class="po-toast rc-toast rc-toast--real @(_msgOk ? string.Empty : "why")" role="status"><b>REAL R1:</b> @_msg</div>
-    }
-
-    <div class="sub-title">AFTER THE RUN · COMPARE &amp; RECORD</div>
-    <RadzenButton class="po-plain po-btn" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" title="@(!HaveStage ? "Pick a brain first" : Ui.RealConnected ? $"Copies the newest {_stage} run of this brain back from the R1" : NotConnected)" Click="FetchAsync">Fetch this run's log from the R1</RadzenButton>
-    <RadzenDropDown TValue="string" class="assist-input" Data="@LogOptions" TextProperty="Text" ValueProperty="Value" @bind-Value="_log" aria-label="Robot log of the stage" Placeholder="@(LogOptions.Any() ? "Pick the log from the R1" : "No log from the R1 yet: fetch it first")" />
-    <RadzenTextBox class="assist-input" @bind-Value="_note" MaxLength="200" aria-label="Note for the record" Placeholder="Note (optional)" />
-    <div class="btn-row">
-        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!CanReport)" title="Compare with the virtual robot, then record the stage as passed (refused if they differ by 5° or more)" Click="@(() => ReportAsync("pass"))">Pass</RadzenButton>
-        <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!CanReport)" title="Record the stage as failed" Click="@(() => ReportAsync("fail"))">Fail</RadzenButton>
-        <RadzenButton class="po-plain po-btn" Disabled="@(!CanReport)" title="Compare with the virtual robot only; nothing is recorded" Click="@(() => ReportAsync(null))">Compare only</RadzenButton>
-    </div>
-    @if (_reportMsg is not null)
-    {
-        <div class="@(_reportOk ? "po-muted" : "why")" role="status">@_reportMsg</div>
-    }
-    @if (_report is { } r)
-    {
-        <div class="bench-facts">
-            <span>Result</span><b>@(r.Outcome ?? "not recorded")@(r.Tripped ? " (safety stop during the run)" : string.Empty)</b>
-            <span>R1 vs virtual</span><b>@(r.SimRealDiff is { } d ? $"largest gap {F(d.MaxDeg, "0.00")}° ({d.WorstJoint}): {(d.Ok ? "within" : "over")} the 5° limit" : r.SimRealDiffError)</b>
-            <span>Next stage</span><b>@(r.NextStage is { } n ? StageLabel(n) : "none: all passed")</b>
-            <span>Summary file</span><b>@r.SummaryFile</b>
-        </div>
-        @if (r.RecordError is not null)
+        @if (LastFailureAdvice is { } advice)
         {
-            <div class="why">@r.RecordError</div>
+            <div class="tracking-help" role="status">
+                <b>Why it stopped</b>
+                <span>@advice</span>
+            </div>
         }
-        <div class="po-muted">measured.json (R51), from the folder above both repos:</div>
-        <code class="bench-code">@r.MeasuredJsonCommand</code>
-    }
-    <div class="sub-title">EARLIER RESULTS</div>
-    <div class="bench-list bench-list--short">
-        @foreach (var x in _reports?.Reports ?? [])
+        @if (_msg is not null && _msgReal)
         {
-            <div class="bench-row"><span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span> @x.Stage · @x.Posture · @x.WrittenAt</div>
-        }
-        @if (_reports is { Reports.Count: 0 })
-        {
-            <div class="po-muted">No stage has been run on the R1 yet.</div>
+            <div class="po-toast rc-toast rc-toast--real @(_msgOk ? string.Empty : "why")" role="status"><b>REAL R1:</b> @_msg</div>
         }
     </div>
-    <details class="ops-details ready-joints" open="@(Joint is { Length: > 0 })">
-        <summary>Manual joint control (26 joints &amp; live view)</summary>
-        <div class="btn-row" style="margin:6px 0">
-            <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px" Disabled="@(Busy || !Ui.RealConnected)"
-                          title="Follows the physical robot's measured joints for 30 s. No motor power." Click="LiveRealAsync">
-                @(IsJob("monitor") ? "Live view on…" : "Live view (30 s)")
-            </RadzenButton>
-        </div>
-        <JointTelemetryPanel Status="Ui.Status" IsIdle="@(!Busy && Ui.Online)" PracticeActive="false" Compact="true"
-                             OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint" Simple="false" />
-    </details>
 </section>
 
 @code {
@@ -211,14 +469,16 @@
     /// <summary>Virtual 3D environment: "stand", "lying" (supine), or "field".</summary>
     [Parameter] public string Environment { get; set; } = BehaviourCatalog.Stand;
 
-    /// <summary>Optional joint to highlight inside Card 3's manual joint controls.</summary>
+    /// <summary>Optional joint to highlight inside Step 3's manual joint controls.</summary>
     [Parameter] public string? Joint { get; set; }
 
-    /// <summary>The Run page's grouped behaviour dropdown, drawn at the top of step 2.</summary>
+    /// <summary>The Run page's grouped behaviour dropdown, drawn at the top of Step 2.</summary>
     [Parameter] public RenderFragment? Picker { get; set; }
 
     private static readonly string[] Axes = ["vx", "vy", "wz"];
+    private static readonly double[] GainScales = [0.25, 0.50, 0.75, 1.00];
 
+    private Twin3DView? _virtualTwin;
     private UniteLibraryDto? _lib;
     private GateStatusDto? _gate;
     private UniteRunsDto? _runs;
@@ -233,13 +493,61 @@
     private string? _msg;
     private bool _msgOk = true;
     private bool _msgReal;
-    private string? _copied; // "path|stage" copied to the R1 from this page (the robot checks the ticket itself)
+    private string? _copied;
+    private bool _previewedOk;
+    private bool _observedOk;
+    private bool _reviewOpen;
+    private bool _ghost;
+    private bool _autoFetchCompare = true;
+    private bool _replayActive;
+    private bool _replayPlaying;
+    private bool _replayAlignLag;
+    private int _replayFrame;
+    private CancellationTokenSource? _replayCts;
+    private bool _preparing;
+    private string _prepareNote = string.Empty;
+    private CancellationTokenSource? _prepareCts;
     private string? _reportMsg;
     private bool _reportOk = true;
     private bool _busy;
+    private bool _lastObserve;
+    private DateTimeOffset? _observedAt;
+    private string _scope = "all";
+    private double _gainScale = 1.0;
+    private bool _useBalanceHold;
+    private string? _balanceBrainPath;
+    private double _balanceHoldS = 3.0;
     private string? _prevJob;
     private readonly double[] _cmd = [0, 0, 0];
     private double _duration = 10;
+
+    private string BrainTitle => Brain is { } b ? BehaviourCatalog.FriendlyName(b) : "brain";
+    private bool CanPrepare => Ui.RealConnected && HaveStage && StageAllowed && (!_previewedOk || !Copied || !ObservedValid);
+    private IEnumerable<Option> StandingBalanceOptions =>
+        (_lib?.Brains ?? [])
+            .Where(b => b.Playable && b.Posture == "standing")
+            .OrderBy(b => BehaviourCatalog.FriendlyName(b), StringComparer.OrdinalIgnoreCase)
+            .Select(b => new Option($"{BehaviourCatalog.FriendlyName(b)} ({b.Name})", b.Path));
+    private UniteBrainDto? SelectedBalanceBrain => _lib?.Brains?.FirstOrDefault(x => x.Path == _balanceBrainPath);
+    private string? ActiveBalancePath => _useBalanceHold && _stage != "supine" && !string.IsNullOrWhiteSpace(_balanceBrainPath) ? _balanceBrainPath : null;
+
+    private static string PhaseLabel(string? phase) => phase switch
+    {
+        "balance_pre" => "BALANCE HOLD (PRE)",
+        "blend_in" => "BLENDING TO SKILL",
+        "skill" => "SKILL ACTIVE",
+        "blend_out" => "BLENDING TO BALANCE",
+        "balance_post" => "BALANCE HOLD (POST)",
+        _ => "ON R1",
+    };
+
+    private static readonly (string Id, string Label, string Detail)[] ScopePresets =
+    [
+        ("all", "All 26 joints", "The complete UNITE policy output"),
+        ("left-arm", "Left arm only", "Only the five left-arm joints receive policy targets"),
+        ("right-arm", "Right arm only", "Only the five right-arm joints receive policy targets"),
+        ("arms", "Both arms", "Only the ten arm joints receive policy targets"),
+    ];
 
     private static RobotJsonContext Ctx => RobotJsonContext.Default;
 
@@ -247,16 +555,66 @@
 
     private sealed record Option(string Text, string Value);
 
-    private static string PostureText(string posture) => posture switch
+    private static string PostureBadge(string posture) => posture switch
     {
-        "gantry" => "on the stand",
-        "supine" => "lying flat",
-        _ => "standing free on the floor",
+        "gantry" => "On stand",
+        "supine" => "Lying down",
+        _ => "Hold standing",
     };
 
     private TelemetryReadoutDto? Virtual => Ui.Status?.Telemetry?.GetValueOrDefault("virtual");
 
     private TelemetryReadoutDto? Real => Ui.Status?.Telemetry?.GetValueOrDefault("real");
+
+    private FidelityReplayDto? ActiveReplay => _report?.Fidelity?.Replay;
+
+    private int ReplayRealIndex
+    {
+        get
+        {
+            if (ActiveReplay?.T is not { Count: >= 2 } times)
+            {
+                return 0;
+            }
+            var idx = Math.Clamp(_replayFrame, 0, times.Count - 1);
+            if (!_replayAlignLag || _report?.Fidelity is not { } fid || Math.Abs(fid.LagMs) < 1.0)
+            {
+                return idx;
+            }
+            var dtS = (times[^1] - times[0]) / Math.Max(1, times.Count - 1);
+            var shift = dtS > 1e-4 ? (int)Math.Round(fid.LagMs / 1000.0 / dtS) : 0;
+            return Math.Clamp(idx + shift, 0, times.Count - 1);
+        }
+    }
+
+    private double[]? VirtualDisplayQ => _replayActive && ActiveReplay?.SimQDeg is { Count: > 0 } sim && _replayFrame < sim.Count
+        ? sim[_replayFrame]
+        : Virtual?.QDeg;
+
+    private double[]? RealDisplayQ => _replayActive && ActiveReplay?.RealQDeg is { Count: > 0 } real && ReplayRealIndex < real.Count
+        ? real[ReplayRealIndex]
+        : Real?.QDeg;
+
+    private double[]? RealGhostQ => _replayActive && ActiveReplay?.SimQDeg is { Count: > 0 } sim && _replayFrame < sim.Count
+        ? sim[_replayFrame]
+        : (_ghost ? Virtual?.QDeg : null);
+
+    private string ReplayTimeLabel => ActiveReplay?.T is { Count: > 0 } ts
+        ? $"{F(ts[Math.Clamp(_replayFrame, 0, ts.Count - 1)], "0.00")} s / {F(ts[^1], "0.00")} s"
+        : "0.00 s";
+
+    private static string FidelityPillClass(int score) => score >= 80 ? "po-pill--ok" : score >= 65 ? "po-pill--warn" : "po-pill--bad";
+
+    private static string CausePillClass(string cause) => cause switch
+    {
+        "good" => "po-pill--ok",
+        "phase lag" => "po-pill--blue",
+        "undershoot" or "overshoot" or "static offset" => "po-pill--warn",
+        _ => "po-pill--bad",
+    };
+
+    private static string PrettyJoint(string name) =>
+        CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name.Replace("_joint", string.Empty).Replace('_', ' ').ToLowerInvariant());
 
     private bool IsJob(string j) => string.Equals(Ui.Status?.Job, j, StringComparison.OrdinalIgnoreCase);
 
@@ -264,24 +622,57 @@
 
     private bool RealBusy => Ui.Status?.Job is { Length: > 0 } && !VirtualBusy;
 
-    private bool Copied => HaveStage && _copied == $"{_path}|{_stage}";
+    private bool Copied => HaveStage && _copied == ScopeRunKey;
+
+    private bool StageAllowed => _stage is not null && (_gate?.Stages?.GetValueOrDefault(_stage)?.Allowed == true || _gate?.Stages?.GetValueOrDefault(_stage)?.Passed == true);
+
+    private IEnumerable<(string Label, bool Done, bool Now)> Steps
+    {
+        get
+        {
+            var steps = new (string Label, bool Done)[]
+            {
+                ("Step 1 ready", Ui.RealConnected && _gate?.Preflight?.Complete == true),
+                ("Previewed in 3D", _previewedOk),
+                ("Copied to R1", Copied),
+                ("No-power check", ObservedValid),
+            };
+            var first = Array.FindIndex(steps, s => !s.Done);
+            return steps.Select((s, i) => (s.Label, s.Done, i == first));
+        }
+    }
+
+    private bool NextIsPreview => HaveStage && !Busy && !_previewedOk;
+    private bool NextIsCopy => HaveStage && !Busy && Ui.RealConnected && _previewedOk && !Copied;
+    private bool NextIsObserve => HaveStage && !Busy && Ui.RealConnected && Copied && !ObservedValid;
+    private bool NextIsActivate => HaveStage && !Busy && Ui.RealConnected && Copied && ObservedValid && _confirm?.Trim() == _stage;
 
     private string CopyWhy => !Ui.RealConnected ? NotConnected
         : !HaveStage ? "Choose a brain first."
-        : Copied ? $"Copied with a {_stage} permit — ready in step 3. Click again to re-copy."
-        : $"Copies the brain onto the physical R1 with a {_stage} permit (valid 2 hours) and prepares step 3. Nothing moves.";
+        : !_previewedOk ? "Preview it in Step 2 first."
+        : Copied ? $"Copied with a {_stage} permit (valid 2 h). Click again to re-copy."
+        : $"Copies the brain onto the R1 with a {_stage} permit (valid 2 h). Nothing moves.";
+
+    private string ObserveWhy => !Ui.RealConnected ? NotConnected
+        : !HaveStage ? "Choose a brain first."
+        : !_previewedOk ? "Preview it in Step 2 first."
+        : !Copied ? "Click 1 · Copy to R1 first."
+        : ObservedValid ? $"Checked with this scope; valid for {CheckSecondsLeft} more seconds."
+        : "Reads live R1 state and runs the ONNX policy in shadow mode; nothing is sent to the motors.";
 
     private string PlayWhy => !Ui.RealConnected ? NotConnected
         : !HaveStage ? "Choose a brain first."
-        : !Copied ? "Press COPY TO ROBOT → in step 2 first."
-        : "Pre-flight and the gate check it again, then it plays. STOP is in step 1.";
+        : !_previewedOk ? "Preview it in Step 2 first."
+        : !Copied ? "Click 1 · Copy to R1 first."
+        : !ObservedValid ? $"Run 2 · Check (no power); the last check is {(CheckAgeSeconds < double.PositiveInfinity ? "expired" : "missing")}."
+        : _confirm?.Trim() != _stage ? $"Type '{_stage}' in the box to enable activation ({ActiveJointSummary}, {_gainScale * 100:0}% gain)."
+        : $"Ready: {BrainTitle} · {ActiveJointSummary} · {_gainScale * 100:0}% gain · {_duration:0} s.";
 
-    // only logs that came from a powered run on the robot: a rehearsal compared with itself proves nothing
     private IEnumerable<Option> LogOptions => (_runs?.Logs ?? []).Where(l => l.Real).Select(l => new Option(l.Name, l.File));
 
     private UniteBrainDto? Brain => _lib?.Brains?.FirstOrDefault(x => x.Path == _path);
 
-    private const string NotConnected = "Connect the R1 first (step 1)";
+    private const string NotConnected = "Connect and verify the R1 in Step 1 first";
 
     private bool Busy => _busy || Ui.Status?.Job is not null;
 
@@ -289,42 +680,71 @@
 
     private bool CanReport => HaveStage && _log is not null && !Busy;
 
+    private string ScopeRunKey => $"{_path}|{_stage}|{_scope}|{ActiveBalancePath ?? "none"}";
+    private IEnumerable<JointSpec> ActiveSpecs => RobotJointCatalog.All.Where(IsActiveJoint);
+    private string[] ActiveJointNames => ActiveSpecs.Select(j => j.Name).ToArray();
+    private string ActiveJointSummary => _scope == "all"
+        ? "all 26 joints"
+        : $"{ActiveSpecs.Count()} joints · {ScopePresets.First(p => p.Id == _scope).Label.ToLowerInvariant()}";
+    private double CheckAgeSeconds => _observedAt is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : double.PositiveInfinity;
+    private bool ObservedValid => _observedOk && CheckAgeSeconds < 300.0;
+    private int CheckSecondsLeft => Math.Max(0, 300 - (int)Math.Floor(CheckAgeSeconds));
+    private string? LastFailureAdvice
+    {
+        get
+        {
+            var reason = Ui.Status?.Results.GetValueOrDefault("stage_real") is { Ok: false } r ? r.Reason : null;
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                return null;
+            }
+            if (reason.Contains("tracking error", StringComparison.OrdinalIgnoreCase))
+            {
+                return "A measured joint did not reach the command. Check for binding, limit contact, command direction, or a pose-sign calibration mismatch. The policy is now unpowered; rerun only the no-power check after inspection.";
+            }
+            if (reason.Contains("timed out", StringComparison.OrdinalIgnoreCase) || reason.Contains("stale", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Live robot telemetry was not current enough for a safe run. Confirm the connection before repeating the no-power check.";
+            }
+            return reason;
+        }
+    }
+
     private string JobText => Ui.Status?.Job switch
     {
-        "stage_sim" => "rehearsing…",
-        "stage_real" => "running on the R1…",
+        "stage_sim" => "previewing…",
+        "stage_real" => _lastObserve ? "checking (no power)…" : "running on R1…",
         null or "" => string.Empty,
         var j => $"busy: {j}",
     };
 
     private static string? FirstStage(GateStatusDto g) => g.StageList?.FirstOrDefault();
 
-    // The first stage may start before any R1-vs-virtual comparison exists, because that run is what produces it.
     private static bool MeasuredByFirstRun(GateStatusDto g, string key, bool ok) =>
         key == "sim_real_diff" && !ok && FirstStage(g) is { } first
         && g.Stages?.GetValueOrDefault(first) is { Allowed: true, Passed: false };
 
     private static string CheckLabel(string key) => key switch
     {
-        "portable" or "posture_portable" => "Passed its simulation tests",
-        "calibration" => "Virtual robot calibrated against the R1",
-        "sim_real_diff" => "R1 run matches the rehearsal (within 5°)",
+        "portable" or "posture_portable" => "Passed simulation tests",
+        "calibration" => "Virtual robot calibrated against R1",
+        "sim_real_diff" => "R1 run matches preview (within 5°)",
         "robot_ready" => "Robot-ready",
         _ => key,
     };
 
     private static string StageLabel(string stage) => stage switch
     {
-        "gantry" => "gantry (on the stand)",
-        "low_gain" => "low_gain (stand, soft)",
+        "gantry" => "gantry (stand)",
+        "low_gain" => "low_gain (soft)",
         "supported_floor" => "supported_floor (held)",
-        "free" => "free (on the floor)",
-        "supine" => "supine (lying flat)",
+        "free" => "free (floor)",
+        "supine" => "supine (lying)",
         _ => stage,
     };
 
     private static string TeleLine(TelemetryReadoutDto? t) =>
-        t is null ? "—" : $"{F(t.T ?? 0, "0.0")} s · {t.Phase ?? "—"} · read {UiFormat.Age(t.AgeS)}";
+        t is null ? "—" : $"{F(t.T ?? 0, "0.0")} s · {t.Phase ?? "—"} · {UiFormat.Age(t.AgeS)}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -338,30 +758,59 @@
     {
         if (BrainPath != _path)
         {
-            _msg = null; // another brain: start clean
+            _msg = null;
             await SelectAsync(BrainPath);
         }
     }
 
     private void OnChanged()
     {
-        // say how a rehearsal or a stage ended instead of leaving "Rehearsing…" on the page
+        var prevJob = _prevJob;
         var job = Ui.Status?.Job;
-        if (_prevJob is "stage_sim" or "stage_real" && string.IsNullOrEmpty(job) && Ui.Status?.Results.GetValueOrDefault(_prevJob) is { } done)
+        _prevJob = job; // update BEFORE Ui.RecordRun (which fires Ui.Changed synchronously)
+        if (prevJob is "stage_sim" or "stage_real" && string.IsNullOrEmpty(job) && Ui.Status?.Results.GetValueOrDefault(prevJob) is { } done)
         {
-            var what = _prevJob == "stage_sim" ? "Rehearsal on the virtual robot" : "The stage on the R1";
+            if (prevJob == "stage_sim" && done.Ok)
+            {
+                _previewedOk = true;
+            }
+            if (prevJob == "stage_real" && done.Ok && _lastObserve)
+            {
+                _observedOk = true;
+                _observedAt = DateTimeOffset.UtcNow;
+            }
+            var targetLabel = prevJob == "stage_sim" ? "virtual" : _lastObserve ? "no-power check" : "real R1";
+            Ui.RecordRun($"{BrainTitle} ({_stage})", targetLabel, done.Ok, done.Reason ?? "finished");
+            var shouldAutoCompare = prevJob == "stage_real" && !_lastObserve && done.Ok && _autoFetchCompare && Ui.RealConnected && HaveStage;
+            if (prevJob == "stage_real" && !_lastObserve)
+            {
+                _reviewOpen = true; // auto-open Compare & Record once a powered real run finishes
+            }
+            var what = prevJob == "stage_sim"
+                ? "Virtual preview"
+                : (_lastObserve ? "No-power check on R1" : "Real R1 stage");
             _msgOk = done.Ok;
-            _msgReal = _prevJob == "stage_real";
+            _msgReal = prevJob == "stage_real";
             _msg = done.Ok
-                ? what + (_prevJob == "stage_sim" ? " finished with no safety stop. Press COPY TO ROBOT → below, then play in step 3." : " finished. Now fetch its log below and record Pass or Fail.")
+                ? what + (prevJob == "stage_sim"
+                    ? " finished cleanly — continue in Step 3."
+                    : (_lastObserve
+                        ? $" finished with no safety stop. Type '{_stage}' below when ready to activate."
+                        : (shouldAutoCompare
+                            ? " finished — auto-fetching log & comparing against virtual preview…"
+                            : " finished. Open After the run above and click Fetch & Compare.")))
                 : $"{what} stopped: {done.Reason}";
+            if (shouldAutoCompare)
+            {
+                _ = InvokeAsync(FetchAndCompareAsync);
+            }
         }
-        _prevJob = job;
         InvokeAsync(StateHasChanged);
     }
 
     private async Task SelectAsync(string? path)
     {
+        StopReplay();
         _path = path;
         _gate = null;
         _gateError = null;
@@ -370,6 +819,10 @@
         _reportMsg = null;
         _log = null;
         _confirm = null;
+        _previewedOk = false;
+        _observedOk = false;
+        _observedAt = null;
+        _reviewOpen = false;
         if (path is null)
         {
             return;
@@ -389,29 +842,49 @@
     {
         _msgReal = real;
         _msgOk = err is null && res is { Ok: true };
-        _msg = _msgOk ? okText : (res?.NeedsRobot == true ? "Connect the R1 first (step 1). " : string.Empty) + (err ?? res?.Error);
+        _msg = _msgOk ? okText : (res?.NeedsRobot == true ? "Connect the R1 in Step 1 first. " : string.Empty) + (err ?? res?.Error);
     }
 
     private async Task RehearseAsync()
     {
+        StopReplay();
         _busy = true;
-        var (res, err) = await Api.PostAsync("unite/stage/start", new StageStartRequest(_path!, _stage!, "sim", [.. _cmd], null, _duration), Ctx.StageStartRequest, Ctx.BenchResultDto);
-        Show(res, err, $"Playing {_stage} on the virtual robot…", false);
+        var (res, err) = await Api.PostAsync("unite/stage/start",
+            StageRequest("sim", Observe: false), Ctx.StageStartRequest, Ctx.BenchResultDto);
+        Show(res, err, $"Previewing {_stage} in 3D…", false);
         _busy = false;
+    }
+
+    private async Task StopVirtualAsync()
+    {
+        var res = await Api.StopAsync();
+        _msgReal = false;
+        _msgOk = res.Ok;
+        _msg = res.Ok ? "Stopped the virtual preview." : res.Error;
+    }
+
+    private async Task StopReadOnlyAsync()
+    {
+        var res = await Api.StopAsync();
+        _msgReal = true;
+        _msgOk = res.Ok;
+        _msg = res.Ok ? "Stopped the no-power action." : res.Error;
     }
 
     private async Task PushAsync()
     {
         _busy = true;
         _msgOk = true;
-        _msgReal = false;
+        _msgReal = true;
         _msg = "Copying the brain to the physical R1…";
         StateHasChanged();
-        var (res, err) = await Api.PostAsync("unite/gate/push", new BrainStageRequest(_path!, _stage!), Ctx.BrainStageRequest, Ctx.BenchResultDto);
-        Show(res, err, $"Copied to the R1 with a {_stage} permit ({res?.TicketHours:0.#} h) — ready in step 3.", false);
+        var (res, err) = await Api.PostAsync("unite/gate/push", new BrainStageRequest(_path!, _stage!, ActiveBalancePath), Ctx.BrainStageRequest, Ctx.BenchResultDto);
+        Show(res, err, $"Copied with a {_stage} permit ({res?.TicketHours:0.#} h) — click 2 · Check (no power) next.", true);
         if (_msgOk)
         {
-            _copied = $"{_path}|{_stage}";
+            _copied = ScopeRunKey;
+            _observedOk = false;
+            _observedAt = null;
             if (_path is not null)
             {
                 _gate = (await Api.GetAsync("unite/gate?path=" + Uri.EscapeDataString(_path), Ctx.GateStatusDto)).Value ?? _gate;
@@ -420,48 +893,244 @@
         _busy = false;
     }
 
-    private async Task StartRealAsync()
+    private async Task CheckObserveAsync()
     {
         _busy = true;
-        var (res, err) = await Api.PostAsync("unite/stage/start", new StageStartRequest(_path!, _stage!, "real", [.. _cmd], _confirm, _duration), Ctx.StageStartRequest, Ctx.BenchResultDto);
-        Show(res, err, $"{_stage} is playing on the R1. STOP is in step 1.", true);
+        _lastObserve = true;
+        var (res, err) = await Api.PostAsync("unite/stage/start",
+            StageRequest("real", Observe: true), Ctx.StageStartRequest, Ctx.BenchResultDto);
+        Show(res, err, $"Checking {_stage} on the R1 (no motor power)…", true);
+        _busy = false;
+    }
+
+    private async Task StartRealAsync()
+    {
+        StopReplay();
+        _busy = true;
+        _lastObserve = false;
+        var (res, err) = await Api.PostAsync("unite/stage/start",
+            StageRequest("real"), Ctx.StageStartRequest, Ctx.BenchResultDto);
+        Show(res, err, $"{_stage} is running on the R1. STOP is in Step 1.", true);
         _confirm = null;
         _busy = false;
+    }
+
+    private bool IsActiveJoint(JointSpec joint) => _scope switch
+    {
+        "left-arm" => joint.Group == JointGroup.LeftArm,
+        "right-arm" => joint.Group == JointGroup.RightArm,
+        "arms" => joint.Group is JointGroup.LeftArm or JointGroup.RightArm,
+        _ => true,
+    };
+
+    private void SelectScope(string scope)
+    {
+        if (_scope == scope)
+        {
+            return;
+        }
+        _scope = scope;
+        _copied = null;
+        _previewedOk = false;
+        _observedOk = false;
+        _observedAt = null;
+        _confirm = null;
+        _msgReal = false;
+        _msgOk = true;
+        _msg = $"Virtual and physical scope changed to {ActiveJointSummary}. Preview again before deployment.";
+    }
+
+    private void SelectGainScale(double gs)
+    {
+        if (Math.Abs(_gainScale - gs) < 0.01)
+        {
+            return;
+        }
+        _gainScale = gs;
+        _previewedOk = false;
+        _observedOk = false;
+        _observedAt = null;
+        _confirm = null;
+        _msgReal = false;
+        _msgOk = true;
+        _msg = $"Gain scale set to {gs * 100:0}%. Preview in 3D before deploying to R1.";
+    }
+
+    private void ToggleBalanceHold(bool on)
+    {
+        _useBalanceHold = on;
+        if (on && string.IsNullOrWhiteSpace(_balanceBrainPath))
+        {
+            _balanceBrainPath = StandingBalanceOptions.FirstOrDefault()?.Value;
+        }
+        _copied = null;
+        _previewedOk = false;
+        _observedOk = false;
+        _observedAt = null;
+        _confirm = null;
+    }
+
+    private void SelectBalanceBrain(string? path)
+    {
+        if (_balanceBrainPath == path)
+        {
+            return;
+        }
+        _balanceBrainPath = path;
+        _copied = null;
+        _previewedOk = false;
+        _observedOk = false;
+        _observedAt = null;
+        _confirm = null;
+    }
+
+    private StageStartRequest StageRequest(string target, bool Observe = false) =>
+        new(_path!, _stage!, target, [.. _cmd], target == "real" && !Observe ? _confirm : null, _duration, Observe, ActiveJointNames, _gainScale, ActiveBalancePath, ActiveBalancePath is not null ? _balanceHoldS : null);
+
+    private Task ResetVirtualPoseAsync() => _virtualTwin is not null ? _virtualTwin.ResetNeutralAsync() : Task.CompletedTask;
+
+    private async Task EmergencyStopFromStep3Async()
+    {
+        var (res, err) = await Api.EstopAsync();
+        _msgReal = true;
+        _msgOk = res?.Ok == true;
+        _msg = res?.Ok == true ? "STOP sent to real R1 — motors released." : $"STOP error: {res?.Error ?? err ?? "use remote L2+B"}";
+        await Ui.RefreshNowAsync();
+    }
+
+    private void CancelPrepare() => _prepareCts?.Cancel();
+
+    private async Task<bool> WaitJobDoneAsync(string expectedJob, CancellationToken ct)
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            await Task.Delay(350, ct);
+            await Ui.RefreshNowAsync(ct);
+            if (string.IsNullOrEmpty(Ui.Status?.Job))
+            {
+                return Ui.Status?.Results.GetValueOrDefault(expectedJob)?.Ok == true;
+            }
+        }
+        return false;
+    }
+
+    private async Task PreparePipelineAsync()
+    {
+        _prepareCts?.Cancel();
+        _prepareCts?.Dispose();
+        _prepareCts = new CancellationTokenSource();
+        var ct = _prepareCts.Token;
+        _preparing = true;
+        try
+        {
+            if (!_previewedOk)
+            {
+                _prepareNote = $"Preparing (1/3): Previewing {BrainTitle} in 3D…";
+                StateHasChanged();
+                await RehearseAsync();
+                if (!_msgOk || !await WaitJobDoneAsync("stage_sim", ct))
+                {
+                    return;
+                }
+                _previewedOk = true;
+            }
+            if (!Copied)
+            {
+                _prepareNote = $"Preparing (2/3): Copying {BrainTitle} to R1…";
+                StateHasChanged();
+                await PushAsync();
+                if (!_msgOk || !Copied)
+                {
+                    return;
+                }
+            }
+            if (!ObservedValid)
+            {
+                _prepareNote = $"Preparing (3/3): Running no-power check on R1…";
+                StateHasChanged();
+                await CheckObserveAsync();
+                if (!_msgOk || !await WaitJobDoneAsync("stage_real", ct))
+                {
+                    return;
+                }
+                _observedOk = true;
+                _observedAt = DateTimeOffset.UtcNow;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _msgReal = true;
+            _msgOk = true;
+            _msg = "Prepare cancelled.";
+        }
+        finally
+        {
+            _preparing = false;
+            _prepareNote = string.Empty;
+            StateHasChanged();
+        }
     }
 
     private async Task FetchAsync()
     {
         _busy = true;
+        await FetchCoreAsync();
+        _busy = false;
+    }
+
+    private async Task FetchAndCompareAsync()
+    {
+        _busy = true;
+        if (await FetchCoreAsync() && _log is not null)
+        {
+            await ReportCoreAsync(null);
+            if (_report is { SimRealDiff: { } sd })
+            {
+                _msgReal = true;
+                _msgOk = sd.Ok;
+                _msg = $"Compared against virtual preview: largest gap {F(sd.MaxDeg, "0.00")}° ({sd.WorstJoint}) — click Pass or Fail above to record.";
+            }
+        }
+        _busy = false;
+    }
+
+    private async Task<bool> FetchCoreAsync()
+    {
         _reportOk = true;
         _reportMsg = "Copying the log from the R1…";
         StateHasChanged();
         var (res, err) = await Api.PostAsync("unite/stage/fetch_log", new BrainStageRequest(_path!, _stage!), Ctx.BrainStageRequest, Ctx.BenchResultDto);
         _reportOk = err is null && res is { Ok: true };
-        _reportMsg = _reportOk ? $"Copied {Path.GetFileName(res!.RealLog)}." : (res?.NeedsRobot == true ? "Connect the R1 first (step 1). " : string.Empty) + (err ?? res?.Error);
+        _reportMsg = _reportOk ? $"Copied {Path.GetFileName(res!.RealLog)}." : (res?.NeedsRobot == true ? "Connect the R1 first (Step 1). " : string.Empty) + (err ?? res?.Error);
         _runs = (await Api.GetAsync("unite/runs", Ctx.UniteRunsDto)).Value ?? _runs;
         if (res?.RealLog is { } l)
         {
             _log = _runs?.Logs?.FirstOrDefault(x => x.File.EndsWith(Path.GetFileName(l), StringComparison.Ordinal))?.File ?? _log;
         }
-        _busy = false;
+        return _reportOk;
     }
 
     private async Task ReportAsync(string? outcome)
     {
         _busy = true;
-        _reportMsg = "Rehearsing the same run on the virtual robot and comparing (up to a minute)…";
+        await ReportCoreAsync(outcome);
+        _busy = false;
+    }
+
+    private async Task ReportCoreAsync(string? outcome)
+    {
+        _reportMsg = "Comparing R1 log against virtual preview (up to a minute)…";
         _reportOk = true;
         StateHasChanged();
         var (res, err) = await Api.PostAsync("bringup/report", new BringupReportRequest(_path!, _stage!, _log!, outcome, _note ?? string.Empty), Ctx.BringupReportRequest, Ctx.BringupReportDto);
         _report = res is { Ok: true } ? res : null;
         _reportOk = err is null;
-        _reportMsg = err ?? (outcome is null ? "Compared; nothing recorded." : res?.Outcome is null ? "Compared, but not recorded:" : $"Recorded: {res.Outcome}.");
+        _reportMsg = err ?? (outcome is null ? "Comparison ready — click Pass or Fail to record." : res?.Outcome is null ? "Compared, but not recorded:" : $"Recorded: {res.Outcome}.");
         _reports = (await Api.GetAsync("bringup/reports", Ctx.BringupReportsDto)).Value ?? _reports;
         if (_path is not null && outcome is not null)
         {
             _gate = (await Api.GetAsync("unite/gate?path=" + Uri.EscapeDataString(_path), Ctx.GateStatusDto)).Value ?? _gate;
         }
-        _busy = false;
     }
 
     private async Task ReadRealAsync()
@@ -478,7 +1147,7 @@
         var res = await Api.MonitorAsync(practice: false);
         _msgReal = true;
         _msgOk = res.Ok;
-        _msg = res.Ok ? "Live view: streaming the robot's measured joints for 30 s (no motor power)." : res.Error;
+        _msg = res.Ok ? "Streaming 20 Hz joint telemetry for 30 s (no motor power)." : res.Error;
         await Ui.RefreshNowAsync();
     }
 
@@ -491,5 +1160,76 @@
         await Ui.RefreshNowAsync();
     }
 
-    public void Dispose() => Ui.Changed -= OnChanged;
+    private void OnReplayScrub(int frame)
+    {
+        _replayActive = true;
+        _replayFrame = frame;
+        if (!_ghost)
+        {
+            _ghost = true;
+        }
+    }
+
+    private void StopReplay()
+    {
+        _replayCts?.Cancel();
+        _replayCts?.Dispose();
+        _replayCts = null;
+        _replayPlaying = false;
+        _replayActive = false;
+        _replayFrame = 0;
+    }
+
+    private Task ToggleReplayPlayAsync()
+    {
+        if (ActiveReplay?.T is not { Count: >= 2 } times)
+        {
+            return Task.CompletedTask;
+        }
+        if (_replayPlaying)
+        {
+            _replayCts?.Cancel();
+            _replayPlaying = false;
+            return Task.CompletedTask;
+        }
+        _replayActive = true;
+        _ghost = true;
+        _replayPlaying = true;
+        if (_replayFrame >= times.Count - 1)
+        {
+            _replayFrame = 0;
+        }
+        _replayCts?.Cancel();
+        _replayCts?.Dispose();
+        _replayCts = new CancellationTokenSource();
+        var ct = _replayCts.Token;
+        var frameMs = Math.Clamp((int)Math.Round((times[^1] - times[0]) * 1000.0 / Math.Max(1, times.Count - 1)), 50, 200);
+        _ = RunReplayLoopAsync(times.Count, frameMs, ct);
+        return Task.CompletedTask;
+    }
+
+    private async Task RunReplayLoopAsync(int totalFrames, int frameMs, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(frameMs, ct);
+                _replayFrame = (_replayFrame + 1) % totalFrames;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // paused or exited
+        }
+    }
+
+    public void Dispose()
+    {
+        Ui.Changed -= OnChanged;
+        StopReplay();
+        _prepareCts?.Cancel();
+        _prepareCts?.Dispose();
+    }
 }
