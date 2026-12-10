@@ -1,11 +1,13 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AspNetCoreVersion>10.0.15</AspNetCoreVersion>
+    <AspNetCoreVersion>10.0.16</AspNetCoreVersion>
   </PropertyGroup>
   <ItemGroup>
     <!-- API / OpenAPI / Observability -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="$(AspNetCoreVersion)" />
+    <!-- Direct pin over IdentityModel's 10.0.2 (GHSA-jhxf-6qff-p2jg); referenced by the Api project. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
