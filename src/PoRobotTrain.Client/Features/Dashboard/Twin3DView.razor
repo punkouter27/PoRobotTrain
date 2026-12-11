@@ -204,11 +204,11 @@
             try
             {
                 _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/twin/twin.js");
-                _twin = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, new Dictionary<string, object>
+                _twin = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, new Dictionary<string, string>
                 {
                     ["base"] = "twin/",
                     ["environment"] = Environment,
-                    ["syncCameras"] = Ui.SyncCameras,
+                    ["syncCameras"] = Ui.SyncCameras ? "true" : "false",
                 });
                 _lastEnv = Environment;
                 _lastSync = Ui.SyncCameras;

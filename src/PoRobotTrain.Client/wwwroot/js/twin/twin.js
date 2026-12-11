@@ -96,6 +96,7 @@ class Twin {
     this.base = opts.base ?? "twin/";
     this.mode = opts.mode === "walk" ? "walk" : "stand";
     this.environment = this._normEnv(opts.environment ?? (this.mode === "walk" ? "field" : "stand"));
+    this.syncEnabled = opts?.syncCameras !== false && opts?.syncCameras !== "false";
     this.walk = null; // walk mode: { rootPos, rootQuat, angles target, geometry key, ... }
     this.state = {};
     this.angles = null; // displayed (smoothed) angles
@@ -136,7 +137,6 @@ class Twin {
     this.controls.target.copy(mjToThree(LOOKAT_MJ));
     this._userCamAt = -Infinity;
     this._userCamActive = false;
-    this.syncEnabled = opts.syncCameras !== false;
     this._syncing = false;
     SYNC_TWINS.add(this);
     this.controls.addEventListener("start", () => {
