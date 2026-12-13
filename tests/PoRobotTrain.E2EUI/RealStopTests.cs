@@ -18,8 +18,8 @@ public sealed class RealStopTests(BrowserFixture fx)
         var (ctx, page, errors) = await fx.OpenAsync(width, height);
         try
         {
-            // every view of the Run page: a head skill, a brain, one joint, the lying-flat sweeps
-            foreach (var view in new[] { "/", "/?do=brain", "/?do=jog", "/?posture=lying&do=sweeps" })
+            // every view of the Run page: a head skill, a standing brain, a lying brain
+            foreach (var view in new[] { "/", "/?do=brain", "/?posture=lying" })
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + view, new() { WaitUntil = WaitUntilState.NetworkIdle });
                 var stop = page.Locator(".ready .estop__btn");

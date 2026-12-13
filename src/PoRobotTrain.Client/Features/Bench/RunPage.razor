@@ -14,7 +14,7 @@
        3 Open field), choose a behaviour, rehearse it in 3D, and press COPY TO ROBOT → to push it to the physical R1.
    3 · ACTIVATE ON PHYSICAL R1 — purely for checking & activating the heuristic move or ONNX behaviour on the real R1.
    Library opens head skills, stored sessions, benchmarks, promotion gates and whole-body brains right here.
-   One joint and Leg sweeps are Tools. Old addresses (/skills, /library, /brains, /r1, /stand, /bringup, /lying)
+   Old addresses (/skills, /library, /brains, /r1, /stand, /bringup, /lying)
    redirect here with the matching query parameters. *@
 <div class="bench-page">
     <section class="po-card bench-head r1-head">
@@ -25,19 +25,13 @@
             <span class="po-muted">@Blurb</span>
         </div>
         <div class="r1-switches">
-            <div class="size-row" role="group" aria-label="Views and tools">
+            <div class="size-row" role="group" aria-label="Views">
                 <RadzenButton class="@($"po-plain po-chip {(_tool is null ? "active" : string.Empty)}")" aria-pressed="@(_tool is null ? "true" : "false")"
                               title="Three-step Run view: 1 Physical robot & diagnostics, 2 Virtual 3D environment + Copy to robot, 3 Activate on R1"
                               Click="() => _tool = null">Run</RadzenButton>
                 <RadzenButton class="@($"po-plain po-chip {(_tool == "library" ? "active" : string.Empty)}")" aria-pressed="@(_tool == "library" ? "true" : "false")"
                               title="Browse all head skills, stored sessions, benchmarks, promotion gates and whole-body brains"
                               Click="ToggleLibrary">Library</RadzenButton>
-                <span class="ctrl-label">Tools</span>
-                @foreach (var (id, label, title) in Tools)
-                {
-                    <RadzenButton class="@($"po-plain po-chip {(_tool == id ? "active" : string.Empty)}")" aria-pressed="@(_tool == id ? "true" : "false")" title="@title"
-                                  Click="() => _tool = _tool == id ? null : id">@label</RadzenButton>
-                }
             </div>
         </div>
     </section>
@@ -75,15 +69,7 @@
             @* head skills are judged by the "skill" pre-flight (played on the virtual robot first); everything else by "bench" *@
             <ReadyPanel Scope="@(_tool is null && BehaviourCatalog.IsSkill(_pick) ? "skill" : "bench")"
                         StartPoseMode="@(BehaviourCatalog.IsSkill(_pick) ? "head" : "brain")" />
-            @if (_tool == "jog")
-            {
-                <JogPanel />
-            }
-            else if (_tool == "sweeps")
-            {
-                <SweepPanel />
-            }
-            else if (_pick is null)
+            @if (_pick is null)
             {
                 <section class="po-card bench-col hs-col hs-col--virtual" aria-label="Virtual robot">
                     <div class="sec-hdr">
@@ -124,12 +110,6 @@
 </div>
 
 @code {
-    private static readonly (string Id, string Label, string Title)[] Tools =
-    [
-        ("jog", "One joint", "On the stand: move one joint a few degrees, virtual or real"),
-        ("sweeps", "Leg sweeps", "Lying flat: sweep one leg joint at a time to tune the virtual robot's legs"),
-    ];
-
     private static readonly (string Id, string Label, string Title)[] Environments =
     [
         (BehaviourCatalog.Stand, "1 · On stand", "R1 hanging on its test stand, feet off the floor"),
@@ -137,7 +117,7 @@
         (BehaviourCatalog.Field, "3 · Hold standing", "Hold the R1 vertically standing on the floor (supported by strap/spotter through the 3 s ramp)"),
     ];
 
-    /// <summary>Old links: /stand → ?do=jog, /lying → ?posture=lying, /bringup → ?do=brain, /skills → ?do=library.</summary>
+    /// <summary>Old links: /stand → /, /lying → ?posture=lying, /bringup → ?do=brain, /skills → ?do=library.</summary>
     [SupplyParameterFromQuery(Name = "posture")] public string? PostureQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "do")] public string? DoQuery { get; set; }
@@ -190,8 +170,6 @@
     private string Blurb => _tool switch
     {
         "library" => "Everything the R1 can play, trained in PoPunkouterSoftware. Pick Use on any head skill or whole-body brain to load it in Run.",
-        "jog" => "The R1 hangs on its stand. Move one joint by a few degrees, on the virtual robot or the real one, and see its readings and camera.",
-        "sweeps" => "The R1 lies on its back on the floor. Sweep one leg joint at a time, slowly, to tune the virtual robot's legs.",
         _ => "1 Prepare & diagnose physical R1 · 2 Preview behaviour in 3D · 3 Deploy & run on physical R1.",
     };
 
@@ -229,8 +207,6 @@
 
     private string TargetSummary => _tool switch
     {
-        "jog" => "One selected joint; target shown in One joint",
-        "sweeps" => "One selected leg joint; virtual tool",
         "library" => "No motion selected",
         _ => TargetName(),
     };
@@ -290,7 +266,7 @@
     private void ReadAddress()
     {
         _lastUri = Nav.Uri;
-        _tool = DoQuery is "jog" or "sweeps" or "library" && BehaviourQuery is not { Length: > 0 } ? DoQuery : null;
+        _tool = DoQuery == "library" && BehaviourQuery is not { Length: > 0 } ? DoQuery : null;
         _libraryView = TypeQuery;
         _sessionVersion = VersionQuery;
         _autoPlay = PlayQuery == "1";

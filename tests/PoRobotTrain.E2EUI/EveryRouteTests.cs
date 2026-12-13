@@ -30,7 +30,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/?do=brain", "/?do=jog", "/?posture=lying", "/?posture=lying&do=sweeps", "/?do=library", "/?do=library&type=brains", "/system", "/diag", "/no-such-page" })
+        foreach (var route in new[] { "/", "/?do=brain", "/?posture=lying", "/?do=library", "/?do=library&type=brains", "/system", "/diag", "/no-such-page" })
         {
             data.Add(route);
         }
@@ -98,9 +98,8 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         {
             foreach (var (from, to) in new[] { ("/skills", "/?do=library"), ("/skills?type=brains", "/?do=library&type=brains"),
                 ("/library?x=1", "/?do=library&x=1"), ("/robot-health", "/system"), ("/walk", "/"), ("/lab", "/"), ("/motions", "/"),
-                ("/stand", "/?do=jog"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/?do=library&type=brains"),
-                ("/lab/compare", "/?do=brain"), ("/setup", "/system"), ("/r1", "/?do=brain"), ("/r1?do=jog", "/?do=jog"),
-                ("/r1?posture=lying&do=sweeps", "/?posture=lying&do=sweeps") })
+                ("/stand", "/"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/?do=library&type=brains"),
+                ("/lab/compare", "/?do=brain"), ("/setup", "/system"), ("/r1", "/?do=brain") })
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + from);
                 await page.WaitForURLAsync(BrowserFixture.BaseUrl + to, new() { Timeout = 30000 });

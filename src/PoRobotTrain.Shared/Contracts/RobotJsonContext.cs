@@ -89,14 +89,6 @@ namespace PoRobotTrain.Shared.Contracts;
 [JsonSerializable(typeof(BringupReportDto))]
 [JsonSerializable(typeof(BringupReportsDto))]
 [JsonSerializable(typeof(UniteRunsDto))]
-[JsonSerializable(typeof(SupinePlanDto))]
-[JsonSerializable(typeof(SupineRunRequest))]
-[JsonSerializable(typeof(SupineFitRequest))]
-[JsonSerializable(typeof(SupineDiffRequest))]
-[JsonSerializable(typeof(SupineDiffDto))]
-[JsonSerializable(typeof(JogRequest))]
-[JsonSerializable(typeof(JogResultDto))]
-[JsonSerializable(typeof(CameraStatusDto))]
 public sealed partial class RobotJsonContext : JsonSerializerContext;
 
 public sealed record EmptyBody;

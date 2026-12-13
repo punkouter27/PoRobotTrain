@@ -24,7 +24,6 @@ public sealed class RobotServiceTimeoutHandler : DelegatingHandler
         ["/unite/stage/start"] = TimeSpan.FromSeconds(30),
         ["/unite/stage/fetch_log"] = TimeSpan.FromSeconds(90),
         ["/bringup/report"] = TimeSpan.FromSeconds(90),
-        ["/supine/diff"] = TimeSpan.FromSeconds(60),
         ["/robot/kit"] = TimeSpan.FromSeconds(30),
         // Offscreen MuJoCo renders (OSMesa on CI runners can take > 5 s on first frame)
         ["/camera.png"] = TimeSpan.FromSeconds(30),
