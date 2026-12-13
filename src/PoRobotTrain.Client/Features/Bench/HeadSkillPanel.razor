@@ -76,6 +76,7 @@
                 <div class="po-muted">Press Play below to simulate and inspect all 26 virtual joint angles.</div>
             }
         </details>
+        @Library
     </div>
 
     <div class="col-foot rc-actions">
@@ -235,6 +236,9 @@
 
     /// <summary>The Run page's grouped behaviour dropdown, drawn at the top of Step 2.</summary>
     [Parameter] public RenderFragment? Picker { get; set; }
+
+    /// <summary>Embedded behaviour library (Head skills &amp; Whole-body brains) rendered inside Step 2.</summary>
+    [Parameter] public RenderFragment? Library { get; set; }
 
     /// <summary>This panel moved to another skill on its own (the one asked for cannot play).</summary>
     [Parameter] public EventCallback<string> BehaviourChanged { get; set; }

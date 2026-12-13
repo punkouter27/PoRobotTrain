@@ -20,16 +20,16 @@
 @code {
     private static readonly Dictionary<string, string> Moved = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["skills"] = "/?do=library",
-        ["library"] = "/?do=library",
+        ["skills"] = "/",
+        ["library"] = "/",
         ["robot-health"] = "/system",
         ["walk"] = "/",
         ["lab"] = "/",
         ["motions"] = "/",
-        // 2026-12-07: one Run page (/, including Library) and one System page
+        // One unified Run & Library page (/) and one System page (/system)
         ["r1"] = "/", // keeps ?posture= and ?do=; a bare /r1 was the brain view
         ["lab/compare"] = "/?do=brain",
-        ["brains"] = "/?do=library&type=brains",
+        ["brains"] = "/?type=brains",
         ["stand"] = "/",
         ["bringup"] = "/?do=brain",
         ["lying"] = "/?posture=lying",
@@ -47,15 +47,13 @@
         {
             to = "/?do=brain";
         }
-        // preserve extra query parameters on /skills and /library (e.g. /skills?type=brains -> /?do=library&type=brains)
-        if ((key.Equals("skills", StringComparison.OrdinalIgnoreCase) || key.Equals("library", StringComparison.OrdinalIgnoreCase))
-            && rest.StartsWith('?') && rest.Length > 1)
-        {
-            to = to + "&" + rest[1..];
-        }
-        else if (!to.Contains('?'))
+        if (!to.Contains('?'))
         {
             to += rest;
+        }
+        else if (rest.StartsWith('?') && rest.Length > 1)
+        {
+            to = to + "&" + rest[1..];
         }
         Nav.NavigateTo(to, replace: true);
     }

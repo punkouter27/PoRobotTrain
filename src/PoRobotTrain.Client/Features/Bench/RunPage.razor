@@ -6,33 +6,22 @@
 
 <PageTitle>Run — PoRobotTrain</PageTitle>
 
-@* RUN: the one page for everything the robot holds and does (2026-12-07: Library consolidated into Run).
+@* RUN & LIBRARY: the one page for everything the robot holds and does (Run bench on top, Library directly below).
    Three clear sections left to right:
    1 · PHYSICAL ROBOT · HARDWARE & JOINTS — connect, verify hardware, run diagnostics, read all 26 physical joint
        positions, live view, joints vs start, robot code, pre-flight, red STOP.
    2 · VIRTUAL ROBOT · 3D ENVIRONMENT — switch between 3 virtual environments (1 On the stand, 2 Lying on back,
        3 Open field), choose a behaviour, rehearse it in 3D, and press COPY TO ROBOT → to push it to the physical R1.
    3 · ACTIVATE ON PHYSICAL R1 — purely for checking & activating the heuristic move or ONNX behaviour on the real R1.
-   Library opens head skills, stored sessions, benchmarks, promotion gates and whole-body brains right here.
-   Old addresses (/skills, /library, /brains, /r1, /stand, /bringup, /lying)
-   redirect here with the matching query parameters. *@
+   Directly underneath, Library lists head skills, stored sessions, benchmarks, promotion gates and whole-body brains.
+   Old addresses (/skills, /library, /brains, /r1, /stand, /bringup, /lying) redirect here with matching query parameters. *@
 <div class="bench-page">
     <section class="po-card bench-head r1-head">
         <div>
             <div class="sp-title">
-                <h1 class="dash-h1">RUN</h1>
+                <h1 class="dash-h1">RUN &amp; LIBRARY</h1>
             </div>
-            <span class="po-muted">@Blurb</span>
-        </div>
-        <div class="r1-switches">
-            <div class="size-row" role="group" aria-label="Views">
-                <RadzenButton class="@($"po-plain po-chip {(_tool is null ? "active" : string.Empty)}")" aria-pressed="@(_tool is null ? "true" : "false")"
-                              title="Three-step Run view: 1 Physical robot & diagnostics, 2 Virtual 3D environment + Copy to robot, 3 Activate on R1"
-                              Click="() => _tool = null">Run</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_tool == "library" ? "active" : string.Empty)}")" aria-pressed="@(_tool == "library" ? "true" : "false")"
-                              title="Browse all head skills, stored sessions, benchmarks, promotion gates and whole-body brains"
-                              Click="ToggleLibrary">Library</RadzenButton>
-            </div>
+            <span class="po-muted">1 Prepare &amp; diagnose physical R1 · 2 Browse, preview in 3D &amp; copy to robot · 3 Deploy &amp; run on physical R1.</span>
         </div>
     </section>
 
@@ -59,53 +48,51 @@
         </div>
     </section>
 
-    @if (_tool == "library")
+    <div class="bench-grid bench-grid--stand">
+        @* head skills are judged by the "skill" pre-flight (played on the virtual robot first); everything else by "bench" *@
+        <ReadyPanel Scope="@(BehaviourCatalog.IsSkill(_pick) ? "skill" : "bench")"
+                    StartPoseMode="@(BehaviourCatalog.IsSkill(_pick) ? "head" : "brain")" />
+        @if (_pick is null)
+        {
+            <section class="po-card bench-col hs-col hs-col--virtual" aria-label="Virtual robot">
+                <div class="sec-hdr">
+                    <span class="sub-title sub-title--virtual">2 · VIRTUAL ROBOT · PREVIEW IN 3D</span>
+                    <span class="po-muted">empty</span>
+                </div>
+                <div class="col-body">
+                    @Picker
+                    <div class="why">
+                        No playable <b>@BehaviourCatalog.ShortOf(_env)</b> behaviours are installed yet. Export a completed
+                        <b>@(_env == BehaviourCatalog.Field ? "standing" : _env == BehaviourCatalog.Lying ? "supine" : "gantry")</b>
+                        brain from <code>PoPunkouterSoftware</code> into <code>unite/brains/</code>, or switch to another posture above.
+                    </div>
+                    <Twin3DView Actual="null" WantReal="false" RealConnected="false" Camera="iso" Environment="@_env" Simple="false" />
+                    @Library
+                </div>
+            </section>
+            <section class="po-card bench-col hs-col hs-col--real hs-col--locked" aria-label="Physical robot activation and control">
+                <div class="sec-hdr">
+                    <span class="sub-title sub-title--real">3 · PHYSICAL ROBOT · DEPLOY &amp; RUN</span>
+                    <span class="po-muted">no behaviour</span>
+                </div>
+                <div class="col-body">
+                    <p class="hs-off">Pick a posture with an installed behaviour in Step 2 to deploy and run it on the physical R1.</p>
+                </div>
+            </section>
+        }
+        else if (BehaviourCatalog.IsBrain(_pick))
+        {
+            <BrainStagePanel BrainPath="@BehaviourCatalog.IdOf(_pick)" Environment="@_env" Picker="@Picker" Library="@Library" Joint="@JointQuery" />
+        }
+        else
+        {
+            <HeadSkillPanel Behaviour="@BehaviourCatalog.IdOf(_pick)" FromLink="@_fromLink" Environment="@_env"
+                            BehaviourChanged="OnSkillFallback" Amp="@AmpQuery" Joint="@JointQuery" Version="@_sessionVersion" AutoPlay="@_autoPlay" Picker="@Picker" Library="@Library" />
+        }
+    </div>
+    @if (_modalBrain is not null || _modalSkillId is not null)
     {
-        <LibraryPanel InitialView="@_libraryView" OnUseSkill="UseSkillFromLibrary" OnUseBrain="UseBrainFromLibrary" />
-    }
-    else
-    {
-        <div class="bench-grid bench-grid--stand">
-            @* head skills are judged by the "skill" pre-flight (played on the virtual robot first); everything else by "bench" *@
-            <ReadyPanel Scope="@(_tool is null && BehaviourCatalog.IsSkill(_pick) ? "skill" : "bench")"
-                        StartPoseMode="@(BehaviourCatalog.IsSkill(_pick) ? "head" : "brain")" />
-            @if (_pick is null)
-            {
-                <section class="po-card bench-col hs-col hs-col--virtual" aria-label="Virtual robot">
-                    <div class="sec-hdr">
-                        <span class="sub-title sub-title--virtual">2 · VIRTUAL ROBOT · PREVIEW IN 3D</span>
-                        <span class="po-muted">empty</span>
-                    </div>
-                    <div class="col-body">
-                        @Picker
-                        <div class="why">
-                            No playable <b>@BehaviourCatalog.ShortOf(_env)</b> behaviours are installed yet. Export a completed
-                            <b>@(_env == BehaviourCatalog.Field ? "standing" : _env == BehaviourCatalog.Lying ? "supine" : "gantry")</b>
-                            brain from <code>PoPunkouterSoftware</code> into <code>unite/brains/</code>, or switch to another posture above.
-                        </div>
-                        <Twin3DView Actual="null" WantReal="false" RealConnected="false" Camera="iso" Environment="@_env" Simple="false" />
-                    </div>
-                </section>
-                <section class="po-card bench-col hs-col hs-col--real hs-col--locked" aria-label="Physical robot activation and control">
-                    <div class="sec-hdr">
-                        <span class="sub-title sub-title--real">3 · PHYSICAL ROBOT · DEPLOY &amp; RUN</span>
-                        <span class="po-muted">no behaviour</span>
-                    </div>
-                    <div class="col-body">
-                        <p class="hs-off">Pick a posture with an installed behaviour in Step 2 to deploy and run it on the physical R1.</p>
-                    </div>
-                </section>
-            }
-            else if (BehaviourCatalog.IsBrain(_pick))
-            {
-                <BrainStagePanel BrainPath="@BehaviourCatalog.IdOf(_pick)" Environment="@_env" Picker="@Picker" Joint="@JointQuery" />
-            }
-            else
-            {
-                <HeadSkillPanel Behaviour="@BehaviourCatalog.IdOf(_pick)" FromLink="@_fromLink" Environment="@_env"
-                                BehaviourChanged="OnSkillFallback" Amp="@AmpQuery" Joint="@JointQuery" Version="@_sessionVersion" AutoPlay="@_autoPlay" Picker="@Picker" />
-            }
-        </div>
+        <VirtualPreviewModal Brain="@_modalBrain" SkillId="@_modalSkillId" SkillVersion="@_modalSkillVersion" OnClose="CloseModal" />
     }
 </div>
 
@@ -117,7 +104,7 @@
         (BehaviourCatalog.Field, "3 · Hold standing", "Hold the R1 vertically standing on the floor (supported by strap/spotter through the 3 s ramp)"),
     ];
 
-    /// <summary>Old links: /stand → /, /lying → ?posture=lying, /bringup → ?do=brain, /skills → ?do=library.</summary>
+    /// <summary>Old links: /stand → /, /lying → ?posture=lying, /bringup → ?do=brain, /skills → /, /brains → ?type=brains.</summary>
     [SupplyParameterFromQuery(Name = "posture")] public string? PostureQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "do")] public string? DoQuery { get; set; }
@@ -141,7 +128,6 @@
 
     private string? _pick;
     private string _env = BehaviourCatalog.Stand;
-    private string? _tool;
     private string? _libraryView;
     private string? _wantGroup; // ?do=brain / ?posture=lying: the first brain of that group once the library loads
     private string? _lastUri;
@@ -150,6 +136,9 @@
     private bool _fromLink;
     private UniteLibraryDto? _lib;
     private IDisposable? _pollLease;
+    private UniteBrainDto? _modalBrain;
+    private string? _modalSkillId;
+    private int? _modalSkillVersion;
 
     private IReadOnlyList<UniteBrainDto> Brains => _lib?.Brains ?? [];
 
@@ -167,10 +156,15 @@
         <BehaviourPicker Value="@_pick" ValueChanged="Pick" Environment="@_env" Behaviours="@(Ui.Status?.Behaviours ?? [])" Brains="@Brains" Skills="@(Ui.Status?.Skills ?? [])" />
     };
 
-    private string Blurb => _tool switch
+    private RenderFragment Library => __builder =>
     {
-        "library" => "Everything the R1 can play, trained in PoPunkouterSoftware. Pick Use on any head skill or whole-body brain to load it in Run.",
-        _ => "1 Prepare & diagnose physical R1 · 2 Preview behaviour in 3D · 3 Deploy & run on physical R1.",
+        <div class="step2-lib">
+            <div class="sec-hdr">
+                <span class="sub-title">BEHAVIOUR LIBRARY</span>
+                <span class="po-muted">Load into 3D viewer or copy to R1</span>
+            </div>
+            <LibraryPanel Compact="true" InitialView="@_libraryView" Brains="@Brains" Store="@_lib?.Store" OnUseSkill="UseSkillFromLibrary" OnUseBrain="UseBrainFromLibrary" />
+        </div>
     };
 
     private bool IsPhysicalMotionActive => Ui.Status?.Job switch
@@ -205,11 +199,7 @@
         }
     }
 
-    private string TargetSummary => _tool switch
-    {
-        "library" => "No motion selected",
-        _ => TargetName(),
-    };
+    private string TargetSummary => TargetName();
 
     private string TargetName()
     {
@@ -266,7 +256,6 @@
     private void ReadAddress()
     {
         _lastUri = Nav.Uri;
-        _tool = DoQuery == "library" && BehaviourQuery is not { Length: > 0 } ? DoQuery : null;
         _libraryView = TypeQuery;
         _sessionVersion = VersionQuery;
         _autoPlay = PlayQuery == "1";
@@ -287,8 +276,6 @@
             _env = _wantGroup;
         }
     }
-
-    private void ToggleLibrary() => _tool = _tool == "library" ? null : "library";
 
     private void SelectEnv(string env)
     {
@@ -315,7 +302,6 @@
     {
         _pick = key;
         _env = BehaviourCatalog.GroupOf(key, Brains);
-        _tool = null;
         _sessionVersion = null;
         _autoPlay = false;
         _fromLink = false;
@@ -326,19 +312,31 @@
         _pick = BehaviourCatalog.SkillKey(pick.SkillId);
         _env = BehaviourCatalog.Stand;
         _sessionVersion = pick.Version;
-        _autoPlay = pick.AutoPlay;
+        _autoPlay = false;
         _fromLink = true;
-        _tool = null;
+        _modalBrain = null;
+        _modalSkillId = pick.SkillId;
+        _modalSkillVersion = pick.Version;
     }
 
     private void UseBrainFromLibrary(string path)
     {
         _pick = BehaviourCatalog.BrainKey(path);
         _env = BehaviourCatalog.GroupOf(_pick, Brains);
+        _libraryView = "brains";
         _sessionVersion = null;
         _autoPlay = false;
         _fromLink = false;
-        _tool = null;
+        _modalSkillId = null;
+        _modalSkillVersion = null;
+        _modalBrain = Brains.FirstOrDefault(b => b.Path == path);
+    }
+
+    private void CloseModal()
+    {
+        _modalBrain = null;
+        _modalSkillId = null;
+        _modalSkillVersion = null;
     }
 
     /// <summary>The head-skill panel moved off a skill that cannot play: show what it chose.</summary>

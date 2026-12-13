@@ -616,6 +616,32 @@ h1[tabindex="-1"]:focus { outline: none; }
   .lib-skill .lib-title { font-size: 19px; }
   .lib-skill .lib-actions .po-btn { min-height: 36px; }
 }
+.lib-cards--compact { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.step2-lib { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--po-border); }
+.lib-bar { display: flex; flex-direction: column; gap: 6px; }
+.lib-page--compact { gap: 8px; }
+.lib-page--compact .lib-skill { padding: 10px 12px; gap: 6px; }
+.lib-page--compact .lib-skill .lib-title { font-size: 14px; }
+.lib-page--compact .lib-skill .lib-actions .po-btn { padding: 6px 10px; font-size: 12px; min-height: 32px; }
+
+/* Centered Virtual 3D preview modal opened from Step 2 Behaviour Library (z-index under .estop 80) */
+.v3d-backdrop {
+  position: fixed; inset: 0; z-index: 75;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(6, 9, 15, 0.72); backdrop-filter: blur(4px);
+}
+.v3d-modal {
+  width: min(920px, 94vw); max-height: 90dvh; overflow: auto;
+  display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  border-color: rgba(110, 168, 255, 0.45);
+}
+.v3d-modal__head { padding-bottom: 8px; border-bottom: 1px solid var(--po-border); }
+.v3d-modal__title { margin: 0; font-size: 17px; }
+.v3d-modal__stage { display: flex; flex-direction: column; gap: 8px; }
+.v3d-modal__canvas { min-height: 440px; height: 54dvh; max-height: 560px; }
+.v3d-modal .twin-stage { min-height: 420px; height: 52dvh; max-height: 540px; }
+.v3d-modal__foot { padding-top: 8px; border-top: 1px solid var(--po-border); }
 .diag-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .diag-block { break-inside: avoid; }
 @media (min-width: 1200px) and (min-height: 600px) {

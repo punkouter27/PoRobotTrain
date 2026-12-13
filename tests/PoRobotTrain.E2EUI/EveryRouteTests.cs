@@ -30,7 +30,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
     public static TheoryData<string> Routes()
     {
         var data = new TheoryData<string>();
-        foreach (var route in new[] { "/", "/?do=brain", "/?posture=lying", "/?do=library", "/?do=library&type=brains", "/system", "/diag", "/no-such-page" })
+        foreach (var route in new[] { "/", "/?do=brain", "/?posture=lying", "/?type=brains", "/system", "/diag", "/no-such-page" })
         {
             data.Add(route);
         }
@@ -96,9 +96,9 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         var (ctx, page, errors) = await fx.OpenAsync(1366, 800);
         try
         {
-            foreach (var (from, to) in new[] { ("/skills", "/?do=library"), ("/skills?type=brains", "/?do=library&type=brains"),
-                ("/library?x=1", "/?do=library&x=1"), ("/robot-health", "/system"), ("/walk", "/"), ("/lab", "/"), ("/motions", "/"),
-                ("/stand", "/"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/?do=library&type=brains"),
+            foreach (var (from, to) in new[] { ("/skills", "/"), ("/skills?type=brains", "/?type=brains"),
+                ("/library?x=1", "/?x=1"), ("/robot-health", "/system"), ("/walk", "/"), ("/lab", "/"), ("/motions", "/"),
+                ("/stand", "/"), ("/bringup", "/?do=brain"), ("/lying", "/?posture=lying"), ("/brains", "/?type=brains"),
                 ("/lab/compare", "/?do=brain"), ("/setup", "/system"), ("/r1", "/?do=brain") })
             {
                 await page.GotoAsync(BrowserFixture.BaseUrl + from);

@@ -36,7 +36,7 @@ public sealed class RealStopTests(BrowserFixture fx)
             await page.Keyboard.PressAsync("Escape");
             await page.Locator(".ready .estop__toast").WaitForAsync(new() { Timeout = 10_000 });
 
-            await page.GotoAsync(BrowserFixture.BaseUrl + "/library", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            await page.GotoAsync(BrowserFixture.BaseUrl + "/system", new() { WaitUntil = WaitUntilState.NetworkIdle });
             await page.Locator(".po-main").WaitForAsync();
             Assert.Equal(0, await page.Locator(".estop__btn").CountAsync());
             Assert.True(errors.Count == 0, string.Join(" | ", errors));
