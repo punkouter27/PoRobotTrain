@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import sys
 from pathlib import Path
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK = ROOT / "contracts.lock.json"
@@ -22,8 +23,10 @@ CREATURE = "unitree_r1_a5"
 CONTRACT = ROOT / "unite" / "models" / CREATURE / "contract.json"  # the deployed copy (UNITE R26/R27)
 
 
-def build() -> dict:
-    c = json.loads(CONTRACT.read_text(encoding="utf-8"))
+def build(contract_path: Path = CONTRACT, existing_legacy: Optional[list] = None) -> dict:
+    c = json.loads(contract_path.read_text(encoding="utf-8"))
+    # UNITE v4 removed legacy_interfaces from contract.json; keep PoRobotTrain's grandfathered list in the lock (R22).
+    legacy = c["legacy_interfaces"] if "legacy_interfaces" in c else (existing_legacy or [])
     return {
         "_comment": "Pinned reference to the UNITE contract this repo's trainers and runtimes must match. "
         "The full contract is this repo's deployed copy at contract_path (brains.py deploy-model). "
@@ -38,7 +41,7 @@ def build() -> dict:
         "timestep": c["physics"]["timestep"],
         "mujoco": c["physics"]["mujoco"],
         "hashes": c["hashes"],
-        "legacy_interfaces": c.get("legacy_interfaces", []),
+        "legacy_interfaces": legacy,
         "hardware": {
             "owner_app": c["hardware"]["owner_app"],
             "policy_rate_hz": c["hardware"]["policy_rate_hz"],
@@ -51,14 +54,16 @@ def build() -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--contract", type=Path, default=CONTRACT, help="contract.json to pin from")
     a = ap.parse_args()
 
-    if not CONTRACT.exists():
-        print(f"no contract at {CONTRACT}; nothing to pin", file=sys.stderr)
+    contract_path = a.contract
+    if not contract_path.exists():
+        print(f"no contract at {contract_path}; nothing to pin", file=sys.stderr)
         return 2
 
-    new = build()
     old = json.loads(LOCK.read_text(encoding="utf-8")) if LOCK.exists() else None
+    new = build(contract_path, existing_legacy=old.get("legacy_interfaces") if old else None)
 
     if a.check:
         if old is None:

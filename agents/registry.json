@@ -4,7 +4,7 @@
     "creature": "unitree_r1_a5",
     "n_obs": 131,
     "n_action": 28,
-    "interface_sha256_16": "baa53c0e2ab34bc8"
+    "interface_sha256_16": "bc754c0dd849d42e"
   },
   "policies": [
     {
@@ -37,7 +37,7 @@
       "sidecars": [
         "RobotControl/models/head_skills/glance_around/versions/v2/deploy.json"
       ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
+      "note": "trained against an earlier UNITE contract; refused by the contract v4 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
     },
     {
       "name": "look_at",
@@ -69,7 +69,7 @@
       "sidecars": [
         "RobotControl/models/head_skills/look_at/versions/v2/deploy.json"
       ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
+      "note": "trained against an earlier UNITE contract; refused by the contract v4 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
     },
     {
       "name": "nod_yes",
@@ -86,7 +86,7 @@
         "RobotControl/models/head_skills/nod_yes/deploy.json",
         "RobotControl/models/head_skills/nod_yes/versions/v2/deploy.json"
       ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
+      "note": "trained against an earlier UNITE contract; refused by the contract v4 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
     },
     {
       "name": "v1",
@@ -133,7 +133,7 @@
       "sidecars": [
         "RobotControl/models/head_skills/shake_no/versions/v2/deploy.json"
       ],
-      "note": "trained against an earlier UNITE contract; refused by the contract v3 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
+      "note": "trained against an earlier UNITE contract; refused by the contract v4 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
     },
     {
       "name": "r1_level0_upperbody",
@@ -150,12 +150,207 @@
         "RobotControl/models/r1_level0_upperbody/deploy.yaml"
       ],
       "note": "not cross-compatible; do not reuse"
+    },
+    {
+      "name": "r1_air_kick_q1206c",
+      "sha256": "da085bd6d19a403a64c42153f94a99dbeaf461fbdb0503f291123d1acc9ccdfe",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_air_kick_q1206c/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_air_march_q1206c",
+      "sha256": "f5f37f2ad52e44ceefd6af377de19704006e6a1ee8afdffe766924682a209951",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_air_march_q1206c/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_air_squat_q1206c",
+      "sha256": "6737e0a03cbba0c63c61d135ff61e8ebfe0106c72dea243049ede7cc8ee955a1",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_air_squat_q1206c/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_air_step_q1206",
+      "sha256": "52faf4a4685ce116312fc8f91de64674a7ee121992961d312d0d829affb83e8e",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_air_step_q1206/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_ankle_flex_q1206b",
+      "sha256": "63cac3cc4f47759a8767833878c0b048bb100a9403f0e4886d2318c4d8373944",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_ankle_flex_q1206b/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_arm_wave_v1",
+      "sha256": "59afff1c55e47cc3e70b6675054ce5a77096b6b4e49dacdf37c815d582a84c4f",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_arm_wave_v1/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_elbow_curl_q1206b",
+      "sha256": "cc2a40313218bc851345026c6e302efc23fc74d29c4f28fe10b36cf0025aa60c",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_elbow_curl_q1206b/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_gantry_hold_q1206",
+      "sha256": "4adff9426f9c35680c3f72b81f0521b0bacb6a0921ce544da3c4ef9d6ff0a360",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_gantry_hold_q1206/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_head_look_q1206b",
+      "sha256": "88b2940c7996d035282a97889739e8e4d715f96f5abe889ed6ac9ff05ffc1394",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_head_look_q1206b/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_leg_swing_v1",
+      "sha256": "c6e1731cc2b37bc732febeb90d26ea80cfa9389b95c19ca57ae10fda73f5e7cf",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_leg_swing_v1/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_stand_v5_portable",
+      "sha256": "effa1edd71771c16d4608bc8ed1f90ccfa121035eccf0bc1e61986f3ff16c5cb",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_stand_v5_portable/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_supine_leg_cycle_v1",
+      "sha256": "821da724446d939b84834f9d7de824955a55fe2cffc588bb738fdbd8ac3fdd77",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_supine_leg_cycle_v1/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_waist_twist_q1206b",
+      "sha256": "55e16e13c49593d9ddc9b6262e73f4b211bce0f1a6db5f3bb23f8c4c7c49aeb1",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_waist_twist_q1206b/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_walk_v12_portable",
+      "sha256": "fc0157c672e545768b50109ca119f835e4b824293f40a4e0f493f3de6f0b164a",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_walk_v12_portable/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "r1_wrist_turn_q1206c",
+      "sha256": "4c1b4fd4feeddcbee3643da983ae846396a57c8dbfec5088be455dce27b31719",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/r1_wrist_turn_q1206c/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
     }
   ],
   "summary": {
-    "files_on_disk": 14,
-    "distinct_policies": 9,
-    "conforming": 0,
+    "files_on_disk": 29,
+    "distinct_policies": 24,
+    "conforming": 15,
     "legacy": 9,
     "foreign": 0
   }

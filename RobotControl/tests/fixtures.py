@@ -103,8 +103,9 @@ def make_unite_brain(
     eval_corners: Optional[dict] = None,
 ) -> Path:
     """A UNITE brain folder (policy.onnx + policy.json + policy.training.json) whose sidecar matches the pinned
-    contract: a zero-weight 131 -> 28 MLP (holds the default pose). ``posture`` makes it a v3.2 posture brain
-    (sidecar ``posture``, ``portable: false``, ``posture_portable``; card ``posture`` block). Returns the folder."""
+    contract: a zero-weight 131 -> 28 MLP (holds the default pose). ``posture`` makes it a v4 posture brain
+    (sidecar ``scope: "posture"``, ``posture``, ``ready``, ``portable: false``; card ``posture`` block). Returns the
+    folder."""
     import hashlib
     import json
 
@@ -127,9 +128,11 @@ def make_unite_brain(
                            "limits": {"max_joint_speed_rad_s": 3.0, "max_torque_frac": 0.5}}  # fmt: skip
     card_path = out_dir / "policy.training.json"
     card_path.write_text(json.dumps(card), encoding="utf-8")
+    ready = posture_portable if posture else True
     sc = {
         "policy_name": "policy",
         "creature": c.creature,
+        "contract_version": c.contract_version,
         "n_obs": c.n_obs,
         "n_action": c.n_action,
         **{k: c.hashes[k] for k in ("interface_sha256", "morphology_sha256", "physics_sha256")},
@@ -137,9 +140,13 @@ def make_unite_brain(
         "training_card": card_path.name,
         "tier": tier,
         "skill": skill,
-        "portable": posture is None,
+        "scope": "posture" if posture else "portable",
+        "ready": ready,
+        "not_ready_reasons": [] if ready else ["test draft"],
+        "portable": posture is None and ready,
+        "robot_ready": False,
     }
     if posture:
-        sc.update({"posture": posture, "posture_portable": posture_portable, "posture_robot_ready": False})
+        sc["posture"] = posture
     (out_dir / "policy.json").write_text(json.dumps(sc), encoding="utf-8")
     return out_dir

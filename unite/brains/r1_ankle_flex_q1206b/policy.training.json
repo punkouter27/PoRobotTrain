@@ -1,11 +1,11 @@
 {
   "card_version": 1,
-  "unite_version": "v3.2",
-  "envelope_version": 3,
-  "envelope_sha256": "0737a8a42619113cbb4d3d4271ba129b37c65a10988b81610b752490d053b20a",
+  "unite_version": "v4.0",
+  "envelope_version": 4,
+  "envelope_sha256": "67971e4d8bc3d4adb1743aaaa89b3772fba256a009c8e7ad4ee7268cfd988321",
   "creature": "unitree_r1_a5",
-  "interface_sha256": "baa53c0e2ab34bc8bf5b02ed6d4b7a068ecd28f399c12f9bf98358c23c0f5c6b",
-  "morphology_sha256": "b49bb36630232e25eebfd43e76bfb3f81b9d738fbd7f0bc7e48e4eb105a13ca3",
+  "interface_sha256": "bc754c0dd849d42ed1d5e71be2109c88e52c5044886a7a2b311e17a8d71a0b0d",
+  "morphology_sha256": "e3390c0543a0f42b7e24a4bf1b6872014af8f0c7b6b749955bb2bd85a7c00bde",
   "physics_sha256": "04910ad7bdb703e54af793cc61def6275c23f15a83b4cc36fd47ef6b506b694e",
   "skill": {
     "name": "ankle_flex",
@@ -278,7 +278,8 @@
         "pass": true
       }
     },
-    "rules_sha256": "0bd9edd6c897b6095a5db3edb653d589b9906d3019765ba5b4868abff0b121f8"
+    "rules_sha256": "aa721f84dfcc1a82004a4eb385bd7399928c4b9b49183f225c8203a8a0568f63",
+    "rechecked": "2026-12-11T18:31:16+00:00"
   },
   "benchmark": {
     "steps_per_s": 96113.0
@@ -286,7 +287,6 @@
   "posture": {
     "name": "gantry",
     "posture_version": 3,
-    "postures_sha256": "1c5e47a1cab1c1ebe60869ba9121e90458d9185986041b5c7b16e7e5489e178d",
     "skill": "ankle_flex",
     "skill_sha256": "50df6ff82c1e14e954d5a3e60407e35d74b932b4e792f0d9898678bdf40931bb",
     "command_meaning": {
@@ -323,5 +323,30 @@
       "terrain_rough_max_m",
       "terrain_slope_max_deg"
     ]
+  },
+  "migrated": {
+    "from": "v3.2",
+    "to": "v4.0",
+    "date": "2026-12-11T18:30:35+00:00",
+    "tool": "recheck_brains.py migrate",
+    "note": "v4 changed recipes and metadata only; the onnx is unchanged and was graded again on its corners",
+    "policy_sha256": "63cac3cc4f47759a8767833878c0b048bb100a9403f0e4886d2318c4d8373944",
+    "old_pins": {
+      "card morphology_sha256": "b49bb36630232e25eebfd43e76bfb3f81b9d738fbd7f0bc7e48e4eb105a13ca3",
+      "sidecar morphology_sha256": "b49bb36630232e25eebfd43e76bfb3f81b9d738fbd7f0bc7e48e4eb105a13ca3",
+      "card interface_sha256": "baa53c0e2ab34bc8bf5b02ed6d4b7a068ecd28f399c12f9bf98358c23c0f5c6b",
+      "sidecar interface_sha256": "baa53c0e2ab34bc8bf5b02ed6d4b7a068ecd28f399c12f9bf98358c23c0f5c6b",
+      "card envelope_version": 3,
+      "card envelope_sha256": "0737a8a42619113cbb4d3d4271ba129b37c65a10988b81610b752490d053b20a",
+      "sidecar envelope_version": 3,
+      "sidecar envelope_sha256_16": "0737a8a42619113c",
+      "card eval.rules_sha256": "0bd9edd6c897b6095a5db3edb653d589b9906d3019765ba5b4868abff0b121f8",
+      "card posture.postures_sha256": "1c5e47a1cab1c1ebe60869ba9121e90458d9185986041b5c7b16e7e5489e178d"
+    },
+    "v3_verdict": {
+      "passed": 5,
+      "total": 5,
+      "portable": false
+    }
   }
 }

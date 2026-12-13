@@ -100,6 +100,10 @@ class Contract:
         return None
 
     def motor_slot(self, joint_name: str) -> Optional[int]:
+        if self.full:
+            hw_slots = (self.full.get("hardware") or {}).get("motor_slot")
+            if isinstance(hw_slots, dict) and joint_name in hw_slots:
+                return int(hw_slots[joint_name])
         for j in self.joints:
             if j["name"] == joint_name:
                 return j.get("motor_slot")

@@ -250,6 +250,10 @@ def sidecar_problems(onnx_path: str | Path, contract: C.Contract, *, foreign: bo
         return [f"{path.name} has no sidecar ({sidecar.name}); R10 requires one beside every onnx"]
     sc = json.loads(sidecar.read_text(encoding="utf-8"))
     problems: List[str] = []
+    if sc.get("contract_version") is not None and int(sc["contract_version"]) != contract.contract_version:
+        problems.append(
+            f"sidecar contract_version = v{sc['contract_version']} != contract v{contract.contract_version} (R46)"
+        )
     for key in ("interface_sha256", "morphology_sha256", "physics_sha256", "policy_sha256"):
         if not sc.get(key):
             problems.append(f"sidecar is missing {key}")

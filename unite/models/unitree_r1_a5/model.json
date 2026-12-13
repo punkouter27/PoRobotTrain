@@ -1,14 +1,14 @@
 {
   "creature": "unitree_r1_a5",
-  "model_sha256": "1fcb72cbe06a0cd6e4b4fcdac923a7171902dee75e42fbdecef18ecd6416ea29",
-  "interface_sha256_16": "baa53c0e2ab34bc8",
-  "morphology_sha256_16": "b49bb36630232e25",
+  "model_sha256": "2817d4c9569620ce103ebe29e5f371ea6345e0baf4cad319cb8cd7ad54fc9b4f",
+  "interface_sha256_16": "bc754c0dd849d42e",
+  "morphology_sha256_16": "e3390c0543a0f42b",
   "physics_sha256_16": "04910ad7bdb703e5",
   "files": [
     {
       "path": "contract.json",
-      "sha256": "a675653453015ae0484b1e9bd76bba1065a7774d5af9c1d4a2c6a730e96c6de3",
-      "bytes": 59159
+      "sha256": "09f64ea550a9acbae4a9c90666b0bf5bf4a0b83cab78ad5b0ffa9ea23ad64915",
+      "bytes": 56699
     },
     {
       "path": "creature.xml",
@@ -17,7 +17,7 @@
     },
     {
       "path": "golden_role_obs.npz",
-      "sha256": "67f1a2ddd4850c764078b4e5216c17a97205b7eb97bff2fba440091e9eb453f5",
+      "sha256": "a2db2e43bd382275c2c3342d124d788c026af0b3b5167d3c94a785afcc2f1741",
       "bytes": 137062
     },
     {
@@ -187,8 +187,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "f0f55a50c7d1f495d186f72a00bd755009eb35783aa099fcaa91b73aff6ce2e7",
-      "bytes": 9237
+      "sha256": "bf67d975c8f3d535a8e88d409d5dd6daf0f9aea44dee3a11cd0c0daa66e11a0a",
+      "bytes": 8160
     },
     {
       "path": "role_map.json",
@@ -202,7 +202,7 @@
     },
     {
       "path": "skin.glb",
-      "sha256": "dc8a2b13fa19b77f96d8daac496b6d23ca20d68d2df6de8d3bb38a245400d678",
+      "sha256": "7246a70b047853e6c58f39599118bc479fd6dc0746df5a2bfb2064b5f0ae6863",
       "bytes": 4459820
     }
   ]

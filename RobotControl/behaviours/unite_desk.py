@@ -68,7 +68,10 @@ def needs_robot(extra: str = "") -> tuple:
 
 
 def is_complete(sidecar: dict) -> bool:
-    """Complete in PoPunkouterSoftware = its sidecar says ``portable: true`` (standing) or ``posture_portable: true``."""
+    """Complete in PoPunkouterSoftware = v4 ``ready: true`` (scope ``portable`` or ``posture``), or v3 ``portable`` /
+    ``posture_portable``."""
+    if "scope" in sidecar and "ready" in sidecar:
+        return bool(sidecar.get("ready")) and sidecar.get("scope") in ("portable", "posture")
     return bool(sidecar.get("portable") or sidecar.get("posture_portable"))
 
 
@@ -94,13 +97,27 @@ def brain_facts(onnx: Path, source: str = "local") -> dict:
         why_not = f"trained for {sc['creature']}, not the R1"
     elif int(sc.get("n_obs", -1)) != c.n_obs or int(sc.get("n_action", -1)) != c.n_action:
         why_not = f"not the UNITE {c.n_obs}/{c.n_action} interface"
+    elif sc.get("contract_version") is not None and int(sc["contract_version"]) != c.contract_version:
+        why_not = f"contract major v{sc['contract_version']} differs from contracts.lock.json (v{c.contract_version})"
     elif sc.get("interface_sha256") and sc.get("interface_sha256") != c.hashes["interface_sha256"]:
         why_not = "interface hash differs from contracts.lock.json"
+    elif sc.get("morphology_sha256") and sc.get("morphology_sha256") != c.hashes["morphology_sha256"]:
+        why_not = "morphology hash differs from contracts.lock.json"
     elif sc.get("physics_sha256") and sc.get("physics_sha256") != c.hashes["physics_sha256"]:
         why_not = "physics hash differs (trained on other physics: retrain in PoPunkouterSoftware)"
     elif sc.get("policy_sha256") and sc["policy_sha256"] != sha:
         why_not = "policy.onnx changed after its sidecar was written"
     ranges = P.command_ranges(card) if card else {k: (0.0, 0.0) for k in ("vx", "vy", "wz")}
+    scope = sc.get("scope") or ("posture" if posture != P.STANDING else "portable")
+    ready = bool(sc["ready"]) if "ready" in sc else is_complete(sc)
+    posture_ready = (
+        (bool(sc.get("ready")) if sc.get("scope") == "posture" else sc.get("posture_portable"))
+        if posture != P.STANDING
+        else None
+    )
+    not_ready = sc.get("not_ready_reasons")
+    if not_ready is None:
+        not_ready = sc.get("posture_not_portable_reasons") if posture != P.STANDING else sc.get("not_portable_reasons")
     return {
         "name": onnx.parent.name,
         "path": str(onnx),
@@ -111,14 +128,13 @@ def brain_facts(onnx: Path, source: str = "local") -> dict:
         "skill": sc.get("skill") or ((card.get("skill") or {}).get("name") if card else None),
         "tier": sc.get("tier") or card.get("tier"),
         "unite_version": sc.get("unite_version"),
+        "scope": scope,
+        "ready": ready,
         "portable": bool(sc.get("portable")),
         "posture": posture,
-        "posture_portable": sc.get("posture_portable") if posture != P.STANDING else None,
+        "posture_portable": posture_ready,
         "robot_ready": bool(sc.get("robot_ready") or sc.get("posture_robot_ready")),
-        "not_portable": (
-            sc.get("posture_not_portable_reasons") if posture != P.STANDING else sc.get("not_portable_reasons")
-        )
-        or [],  # fmt: skip
+        "not_portable": not_ready or [],
         "corners": {k: bool((v or {}).get("pass")) for k, v in corners.items() if isinstance(v, dict)},
         "command_ranges": {k: [float(v[0]), float(v[1])] for k, v in ranges.items()},
         "command_meaning": P.command_meaning(card) if card else {},

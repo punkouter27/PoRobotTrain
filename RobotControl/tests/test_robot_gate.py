@@ -221,7 +221,12 @@ def check_push_refuses_a_robot_running_older_code(brain, tmp_path, monkeypatch):
 
 
 def _make_posture(brain, posture):
-    (brain / "policy.json").write_text(json.dumps({"posture": posture, "posture_portable": True}), encoding="utf-8")
+    sc = (
+        {"scope": "portable", "ready": True, "portable": True}
+        if posture == "standing"
+        else {"scope": "posture", "posture": posture, "ready": True, "portable": False}
+    )
+    (brain / "policy.json").write_text(json.dumps(sc), encoding="utf-8")
 
 
 def check_a_posture_brain_has_its_own_short_stage_list(brain, tmp_path, monkeypatch):

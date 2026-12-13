@@ -27,7 +27,8 @@ def check_shape_and_rate_come_from_the_lock():
     assert c.control_dt == pytest.approx(0.02)
     assert c.decimation == 4
     assert c.timestep == pytest.approx(0.005)
-    assert c.hashes["interface_sha256_16"] == "baa53c0e2ab34bc8"
+    assert c.contract_version == 4
+    assert c.hashes["interface_sha256_16"] == "bc754c0dd849d42e"
 
 
 def check_assert_io_accepts_the_contract_width_and_rejects_everything_else():
