@@ -1,4 +1,4 @@
-"""Trained head skills: five RL policies (ONNX) that power ONLY the head joints, on the stand.
+"""Trained head skills: four grandfathered RL policies (ONNX) that power ONLY the head joints, on the stand.
 
 Each skill is trained in MuJoCo (``robotcontrol.training.train_head_skill``), exported to ONNX, and must pass
 ``robotcontrol.training.validate_head_skill`` before it can run anywhere. They plug into the same runner,
@@ -14,8 +14,7 @@ compatible because it runs on the R1 Jetson):
   legacy   : [q - default (k), dq (k), last_action (k), command (3)]           -> 3k + 3 floats (kept runnable)
   action   : target = default + action_scale * clip(a, -5, 5), clipped to the soft limits
   rate     : 50 Hz policy (POLICY_DT); the backends tick faster and hold the last target between steps
-  command  : hold_centre    [0, 0, 0]
-             look_at        [yaw_target_rad, pitch_target_rad, 0]
+  command  : look_at        [yaw_target_rad, pitch_target_rad, 0]
              nod / shake / glance   [sin(2 pi t / T), cos(2 pi t / T), size]   size = amplitude / max amplitude
 
 Policy files: ``RobotControl/models/head_skills/<id>/`` on the PC, ``~/porobot/head_skills/<id>/`` on the robot
@@ -52,7 +51,7 @@ SKILLS_SUBDIR = "head_skills"
 # robot (no contract file on the Jetson) packs the observation from the policy's own folder.
 #
 # Head skills run on the stand, so the skill takes no command: velocity_commands = 0 and gait_phase = 0 (the contract's
-# rule for |command| < 0.1). That is why only command-free skills (Hold Centre, taught poses) are UNITE-trainable: the
+# rule for |command| < 0.1). That is why only command-free skills (taught poses) are UNITE-trainable: the
 # contract has no slot for a Look At target or a nod/shake/glance phase (UNITE_TRAINABLE / unite_why_not).
 UNITE_SLOTS = (
     "joint_pos_rel",
@@ -223,7 +222,7 @@ def unite_why_not(skill_id: str) -> str:
     sk = SKILLS.get(skill_id)
     if sk is None:
         return f"{skill_id!r} is not a head skill"
-    if sk.id == "hold_centre" or sk.pose is not None:
+    if sk.pose is not None:
         return ""
     return (
         f"{sk.label} needs a command (a target or a rhythm) and the UNITE R1 contract has no input for one, so it "
@@ -245,22 +244,13 @@ class HeadSkill:
     yaw_range: float = 0.0
     pitch_range: float = 0.0
     size_lo: float = 0.3
-    # taught pose (behaviours/taught_poses.py): fixed (yaw, pitch) rad reference, command [0, 0, 0] like Hold Centre
+    # taught pose (behaviours/taught_poses.py): fixed (yaw, pitch) rad reference, command [0, 0, 0]
     pose: Optional[Tuple[float, float]] = None
 
 
 SKILLS: Dict[str, HeadSkill] = {
     s.id: s
     for s in (
-        HeadSkill(
-            "hold_centre",
-            "Hold Centre",
-            "Trained: holds the head still, facing forward. Head pitch + yaw only.",
-            (HEAD_PITCH, HEAD_YAW),
-            HEAD_YAW,
-            "HEAD YAW",
-            30.0,
-        ),
         HeadSkill(
             "look_at",
             "Look At",
@@ -323,8 +313,6 @@ def reference(skill: HeadSkill, cmd: np.ndarray, phase: Optional[np.ndarray] = N
     """
     cmd = np.atleast_2d(np.asarray(cmd, dtype=np.float64))
     n = cmd.shape[0]
-    if skill.id == "hold_centre":
-        return np.zeros((n, len(skill.powered)))
     if skill.pose is not None:
         want = {HEAD_YAW: np.full(n, skill.pose[0]), HEAD_PITCH: np.full(n, skill.pose[1])}
         return np.stack([want[j] for j in skill.powered], axis=1)
@@ -477,11 +465,11 @@ class TrainedHeadBehaviour:
 
     ``params.amplitude_deg`` is the size: the Look At reach, or the nod / shake / glance size (capped at the skill's
     max). ``params.duration_s`` is how long the skill runs (periodic skills round up to whole cycles so the head ends
-    near centre). Hold Centre ignores the size.
+    near centre).
     """
 
-    skill: HeadSkill = SKILLS["hold_centre"]
-    name = "hold_centre"
+    skill: HeadSkill = SKILLS["look_at"]
+    name = "look_at"
     powered: Sequence[str] = ()
 
     def __init__(self, joint_map, params: SweepParams, check_tracking: bool = True, policy=None, version=None):
@@ -562,7 +550,7 @@ class TrainedHeadBehaviour:
 
     def command_at(self, t: float) -> np.ndarray:
         sk = self.skill
-        if t >= self.run_s or sk.id == "hold_centre" or sk.pose is not None:
+        if t >= self.run_s or sk.pose is not None:
             return np.zeros(NUM_CMD)
         if sk.id == "look_at":
             yaw, pitch = look_at_script(t, self.amp_deg)
@@ -634,7 +622,7 @@ class TrainedHeadBehaviour:
 
     def describe(self) -> str:
         sk = self.skill
-        size = "" if sk.id == "hold_centre" or sk.pose is not None else f" size {self.amp_deg:.0f} deg"
+        size = "" if sk.pose is not None else f" size {self.amp_deg:.0f} deg"
         return f"trained skill {sk.label}{size} for {self.run_s:.0f} s (+{self.settle_s:.0f} s settle), ONNX policy"
 
 

@@ -73,26 +73,25 @@ def svc(tmp_path, monkeypatch):
     for fn in ("record_of", "record_physical", "verify", "reject"):  # default path was bound at import
         real = getattr(P, fn)
         monkeypatch.setattr(P, fn, lambda *a, _f=real, **k: _f(*a, **{**k, "path": tmp_path / "promotion.json"}))
-    monkeypatch.setattr(S, "robot_copies", lambda: {"hold_centre": {"version": 5, "sha256": SHA}})
+    monkeypatch.setattr(S, "robot_copies", lambda: {"nod_yes": {"version": 5, "sha256": SHA}})
     return S.Service()
 
 
 def check_a_stand_run_records_the_physical_gate_for_the_copy_the_robot_ran(svc):
-    svc._record_stand_run("hold_centre", GOOD, True, "")
-    assert P.record_of("hold_centre", SHA)["physical"]["passed"]
+    svc._record_stand_run("nod_yes", GOOD, True, "")
+    assert P.record_of("nod_yes", SHA)["physical"]["passed"]
     svc._record_stand_run("look_at", GOOD, True, "")  # no copy record for it: nothing stored, nothing raised
     assert P.record_of("look_at", SHA) == {}
 
 
 def check_verify_and_reject_endpoints_refuse_bad_input(svc, monkeypatch):
-    # a stored session (the checked-in hold_centre brains were UNITE v2 and were removed with the v3 move)
     session = {"version": 5, "active": True, "passed": True, "sha256": SHA}
-    monkeypatch.setattr(S.skill_versions, "list_versions", lambda sid: [session] if sid == "hold_centre" else [])
+    monkeypatch.setattr(S.skill_versions, "list_versions", lambda sid: [session] if sid == "nod_yes" else [])
     assert svc.verify_skill({"behaviour": "nope", "version": 1})["_code"] == 400
-    assert svc.verify_skill({"behaviour": "hold_centre", "version": "x"})["_code"] == 400
-    assert svc.verify_skill({"behaviour": "hold_centre", "version": 999})["_code"] == 400
+    assert svc.verify_skill({"behaviour": "nod_yes", "version": "x"})["_code"] == 400
+    assert svc.verify_skill({"behaviour": "nod_yes", "version": 999})["_code"] == 400
     # a stored session with no stand run yet: gate 2 is missing
-    res = svc.verify_skill({"behaviour": "hold_centre", "version": 5})
+    res = svc.verify_skill({"behaviour": "nod_yes", "version": 5})
     assert res["ok"] is False and "real robot" in res["error"]
 
 
@@ -116,13 +115,13 @@ def check_replacing_a_stand_proven_active_version_needs_a_confirm(monkeypatch):
         lambda sid, sha, *a, **k: {"physical": {"passed": True}, "verified": {"at": "x"}} if sha in proven else {},
     )
     why = S.Service._replaces_proven
-    assert "v5 is stand-proven and v6 is not" in why("hold_centre", {"version": 6})
-    assert why("hold_centre", {"version": 6, "replace_proven": True}) == ""  # the owner confirmed
-    assert why("hold_centre", {"version": 5}) == ""  # re-activating the active one
+    assert "v5 is stand-proven and v6 is not" in why("nod_yes", {"version": 6})
+    assert why("nod_yes", {"version": 6, "replace_proven": True}) == ""  # the owner confirmed
+    assert why("nod_yes", {"version": 5}) == ""  # re-activating the active one
     proven.add("b" * 64)
-    assert why("hold_centre", {"version": 6}) == ""  # proven -> proven needs no confirm
+    assert why("nod_yes", {"version": 6}) == ""  # proven -> proven needs no confirm
     proven.clear()
-    assert why("hold_centre", {"version": 6}) == ""  # nothing proven to protect
+    assert why("nod_yes", {"version": 6}) == ""  # nothing proven to protect
 
 
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures

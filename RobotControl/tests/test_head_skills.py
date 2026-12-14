@@ -43,9 +43,9 @@ def _beh(skill_id, amp=10.0, dur=4.0, a=0.0, check_tracking=True):
     return jm, beh, pol
 
 
-def check_five_trained_skills_are_registered_and_head_only():
+def check_four_trained_skills_are_registered_and_head_only():
     trained = {k for k, s in BEHAVIOUR_SPECS.items() if s.kind == "trained"}
-    assert trained == {"hold_centre", "look_at", "nod_yes", "shake_no", "glance_around"}
+    assert trained == {"look_at", "nod_yes", "shake_no", "glance_around"}
     for sid in trained:
         sk = hs.SKILLS[sid]
         assert set(sk.powered) <= HEAD and sk.powered  # stand phase: head motors only
@@ -367,9 +367,9 @@ def check_brain_kind_of_an_empty_folder(tmp_path):
     ],
 )
 def check_share_refuses_all_but_portable_world_brains(tmp_path, monkeypatch, deploy, sidecar, why):
-    folder = _brain(tmp_path / "hold_centre", deploy, sidecar)
+    folder = _brain(tmp_path / "look_at", deploy, sidecar)
     monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "ready", "reason": "", "dir": str(folder)})
-    res = S.Service().share_skill({"behaviour": "hold_centre"})
+    res = S.Service().share_skill({"behaviour": "look_at"})
     assert res["ok"] is False and res["_code"] == 400 and why in res["error"]
 
 
@@ -388,7 +388,7 @@ def check_skills_report_labels_every_skill_and_version():
 def test_skill_registry_and_references(checks):
     """Registered skills, their reference trajectories and observation layout."""
     checks(
-        check_five_trained_skills_are_registered_and_head_only,
+        check_four_trained_skills_are_registered_and_head_only,
         check_periodic_reference_starts_and_ends_at_centre_within_size,
         check_reference_recovers_phase_from_command,
         check_look_at_reference_and_demo_targets,

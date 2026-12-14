@@ -95,11 +95,11 @@ def check_preflight_checks_the_selected_brain_not_level0(tmp_path, monkeypatch):
     assert c._selected_brain_check() == (False, "play the behaviour on the virtual robot first")
     svc.previewed = {"behaviour": "neck_turn", "amplitude": 10.0}
     assert c._selected_brain_check()[0] is True  # coded move: no brain
-    svc.previewed = {"behaviour": "hold_centre", "amplitude": 10.0}
+    svc.previewed = {"behaviour": "look_at", "amplitude": 10.0}
     ok, detail = c._selected_brain_check()
-    assert ok is (hs.skill_status("hold_centre")["state"] == "ready") and "Hold Centre" in detail
+    assert ok is (hs.skill_status("look_at")["state"] == "ready") and "Look At" in detail
     monkeypatch.setattr(hs, "skill_status", lambda *a, **k: {"state": "failed", "reason": "validation failed: x"})
-    assert c._selected_brain_check() == (False, "Hold Centre: validation failed: x")
+    assert c._selected_brain_check() == (False, "Look At: validation failed: x")
     # The joint-map hash ignores line endings: CI and the robot check out LF, Windows CRLF (CI failure 2026-12-01).
     from robotcontrol.configs.joint_map import joint_map_digest, joint_map_matches
 

@@ -75,7 +75,6 @@ def check_a_v2_onehot_table_is_refused():
 
 
 def check_only_command_free_skills_train_as_unite():
-    assert hs.unite_why_not("hold_centre") == ""
     for sid in ("look_at", "nod_yes", "shake_no", "glance_around"):
         assert hs.unite_why_not(sid)
 

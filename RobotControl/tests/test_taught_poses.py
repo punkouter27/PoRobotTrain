@@ -15,7 +15,7 @@ from robotcontrol.configs.joint_map import JointMap
 
 pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
-BUILTIN = ["hold_centre", "look_at", "nod_yes", "shake_no", "glance_around"]
+BUILTIN = ["look_at", "nod_yes", "shake_no", "glance_around"]
 
 
 def store(tmp_path, monkeypatch):
@@ -30,7 +30,6 @@ def store(tmp_path, monkeypatch):
 def check_builtin_skills_unchanged(store):
     assert list(hs.SKILLS)[:5] == BUILTIN and all(hs.SKILLS[s].pose is None for s in BUILTIN)
     assert hs.BUILTIN_SKILLS == tuple(BUILTIN)
-    np.testing.assert_allclose(hs.reference(hs.SKILLS["hold_centre"], np.zeros((1, 3))), [[0.0, 0.0]])
 
 
 def check_add_list_delete_and_registry(store):

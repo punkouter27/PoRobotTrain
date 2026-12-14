@@ -88,7 +88,7 @@ public static class BehaviourCatalog
     {
         var rows = new List<Item>();
         var skillMap = (skills ?? []).ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
-        var heads = behaviours.Where(b => b.Kind == "trained" || UiFormat.CodedHeadSkills.Contains(b.Id)).ToList();
+        var heads = behaviours.Where(b => (b.Kind == "trained" && b.Ready) || UiFormat.CodedHeadSkills.Contains(b.Id)).ToList();
         var targetGroups = string.IsNullOrEmpty(environment)
             ? Groups
             : Groups.Where(g => g.Id == environment).ToArray();

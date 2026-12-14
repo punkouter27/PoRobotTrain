@@ -355,7 +355,8 @@
         _ => "No brain installed yet. Brains are trained in PoPunkouterSoftware.",
     };
 
-    private IReadOnlyList<SkillInfoDto> Skills => Ui.Status?.Skills ?? [];
+    private IReadOnlyList<SkillInfoDto> Skills =>
+        [.. (Ui.Status?.Skills ?? []).Where(s => !string.Equals(s.State, "untrained", StringComparison.OrdinalIgnoreCase))];
 
     // docs/prd.md F3: a skill is listed under every kind it has a session of (Hold Centre can hold stand and world sessions)
     private static readonly (string Id, string Label)[] KindFilters =

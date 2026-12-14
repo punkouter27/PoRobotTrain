@@ -440,7 +440,7 @@
     {
         get
         {
-            if (_behaviour == "hold_centre" || Info is null)
+            if (Info is null || Info.MaxDeg <= 0)
             {
                 return [];
             }
