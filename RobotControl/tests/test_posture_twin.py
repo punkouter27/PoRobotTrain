@@ -276,6 +276,7 @@ def check_robot_paths_say_needs_robot_and_open_no_connection(desk):
     code, res = desk.console.handle_post("/unite/stage/start", {"path": sup["path"], "stage": "supine",
                                                                 "target": "sim"})  # fmt: skip
     assert code == 200 and desk.started[-1][0] == "stage_sim" and "--telemetry-lines" in desk.started[-1][1]
+    assert "--realistic" in desk.started[-1][1]  # the app rehearses on the calibrated twin
     desk.job = None
     arm = ["left_shoulder_pitch_joint", "left_elbow_joint", "left_wrist_roll_joint"]
     code, res = desk.console.handle_post(

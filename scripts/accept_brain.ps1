@@ -12,10 +12,14 @@
      mismatch (R14); the brain stands for -Seconds with a 0.5 m/s base push every 5 s.
   2. The same on the calibrated twin (--realistic: sim_calibration.yaml armature, friction, latency, noise).
   3. verify_policy.py --verify-sidecar --require-portable (R41), inside unite_play.py.
-  4. Prints ONE JSON line (the verdict the pipeline reads):
+  4. Rehearses every bring-up stage the brain's posture allows through the robot's own loop (PolicyRunner +
+     SafetyGuard) on the calibrated twin: RobotControl/tools/rehearse_brain.py, the same margins as
+     tests/test_deployed_brains.py (no trip, the guard steps in on <= 1% of ticks, torque <= 80% of rated effort).
+     Needs policy.training.json next to the brain; -SkipRehearsal leaves it out (reported, never accepted silently).
+  5. Prints ONE JSON line (the verdict the pipeline reads):
      {"app":"PoRobotTrain","accepted":bool,"refused":null|"<reason>","portable":bool,"twin":{falls,...},
       "twin_realistic":{falls,...},"brain":"<path>","evidence":"<folder>"}
-  accepted = loaded unchanged, portable, and no fall on the ground twin. Falls on the calibrated twin are reported,
+  accepted = loaded unchanged, portable, no fall on the ground twin, and every rehearsed stage passed. Falls on the calibrated twin are reported,
   not judged, until sim_calibration.yaml has last_calibrated_at (docs/unite_r1_robot_path.md step 3).
 
   Posture brains (UNITE v3.2, R49-R50; the sidecar says "posture": gantry | supine) are accepted on their own
@@ -31,7 +35,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Brain,
     [double]$Seconds = 30,
-    [ValidateSet('', 'standing', 'gantry', 'supine')][string]$RequirePosture = ''
+    [ValidateSet('', 'standing', 'gantry', 'supine')][string]$RequirePosture = '',
+    [switch]$SkipRehearsal
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -89,8 +94,19 @@ function Get-Summary($r) {
     if ($null -eq $r) { return $null }
     [ordered]@{ falls = $r.falls; standing_at_end = $r.standing_at_end; worst_tilt_deg = $r.worst_tilt_deg; drift_m = $r.drift_m; scene = $r.scene; track_rms_rad = $r.track_rms_rad }
 }
+# the robot's own loop, stage by stage, on the calibrated twin (rehearse_brain.py prints one JSON line)
+$Rehearsal = $null
+if (-not $SkipRehearsal) {
+    $rehErr = Join-Path $Evidence 'rehearsal.stderr.txt'
+    Push-Location $Root
+    try {
+        $rehLine = & $Py -m robotcontrol.tools.rehearse_brain (Split-Path $BrainPath -Parent) --json (Join-Path $Evidence 'rehearsal.json') 2> $rehErr
+    } finally { Pop-Location }
+    try { $Rehearsal = ($rehLine | Select-Object -Last 1) | ConvertFrom-Json } catch { $Rehearsal = [pscustomobject]@{ ok = $false; error = "no rehearsal result: $rehLine" } }
+}
+$rehearsalOk = $SkipRehearsal -or ($null -ne $Rehearsal -and $Rehearsal.ok -eq $true)
 $portable = ($nominal.res.verify_portable.exit -eq 0)
-$accepted = $portable -and ($nominal.res.falls -eq 0) -and (-not $nominal.res.foreign)
+$accepted = $portable -and ($nominal.res.falls -eq 0) -and (-not $nominal.res.foreign) -and $rehearsalOk
 $verdict = [ordered]@{
     app            = 'PoRobotTrain'
     accepted       = $accepted
@@ -105,6 +121,7 @@ $verdict = [ordered]@{
     seconds        = $Seconds
     twin           = Get-Summary $nominal.res
     twin_realistic = Get-Summary $realistic.res
+    rehearsal      = $(if ($SkipRehearsal) { 'skipped' } else { $Rehearsal })
     brain          = $BrainPath
     evidence       = $Evidence
 }

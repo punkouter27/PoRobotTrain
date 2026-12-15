@@ -523,6 +523,7 @@ class UniteDesk:
                         stage,
                         "--target",
                         "sim",
+                        "--realistic",  # rehearse on the calibrated twin: the closest the twin gets to the R1
                         "--telemetry-lines",
                         *cargs,
                         *sim_extra,

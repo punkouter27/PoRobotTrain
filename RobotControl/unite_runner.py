@@ -2,6 +2,8 @@
 
     # rehearse a stage on the twin (no gate needed): the same runner, gains and limits as on the robot
     python -m RobotControl.unite_runner unite/brains/r1_stand --stage gantry --target sim
+    # ... on the calibrated twin (sim_calibration.yaml: armature, friction, latency, noise): closest to the R1
+    python -m RobotControl.unite_runner unite/brains/r1_stand --stage gantry --target sim --realistic
     # shadow run on the robot: reads the live state, runs the brain, publishes NOTHING
     python -m RobotControl.unite_runner unite/brains/r1_stand --stage gantry --target real --observe
     # the real stage: only when `robot_gate allow <brain_dir> <stage>` passes
@@ -197,6 +199,7 @@ def build_runner(
     dry_run: bool = False,
     iface: Optional[str] = None,
     render: bool = False,
+    realistic: bool = False,
     realtime: bool = True,
     log_dir: Optional[Path] = LOGS_DIR / "unite_runs",
     max_tilt_deg: float = 25.0,
@@ -237,6 +240,8 @@ def build_runner(
     deploy = unite_deploy_config(brain_dir, contract)
     policy = OnnxPolicy(f["onnx"])
     extra = {"observe_only": True} if target == "real" and observe else {}
+    if target == "sim" and realistic:
+        extra["realistic"] = True  # the calibrated twin (sim_calibration.yaml)
     scene = stage_scene(stage, posture)
     itf = build_interface(
         target, jm, scene=scene, iface=iface, dry_run=dry_run, render=render, policy_dt=deploy.step_dt, **extra
@@ -336,6 +341,7 @@ def run_stage(a) -> int:
         dry_run=a.dry_run,
         iface=a.iface,
         render=a.render,
+        realistic=a.realistic,
         realtime=not a.no_realtime,
         log_dir=Path(a.log_dir),
         telemetry_lines=a.telemetry_lines,
@@ -418,6 +424,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--vy", type=float, default=0.0)
     ap.add_argument("--wz", type=float, default=0.0)
     ap.add_argument("--render", action="store_true", help="sim: MuJoCo viewer")
+    ap.add_argument(
+        "--realistic",
+        action="store_true",
+        help="sim: the calibrated twin (sim_calibration.yaml armature, friction, latency, noise)",
+    )
     ap.add_argument("--no-realtime", action="store_true", help="sim: as fast as possible")
     ap.add_argument("--log-dir", default=str(LOGS_DIR / "unite_runs"))
     ap.add_argument("--record", choices=["pass", "fail"], help="real: record the outcome without asking")
