@@ -55,7 +55,7 @@ STAGES = STANDING_STAGES + ("supine",)  # every stage name the CLI and the runne
 PRE_CARD = ("gantry", "low_gain")  # the stages R43 requires before the card can be tier robot
 CALIBRATION = PROJECT_ROOT / "RobotControl" / "configs" / "sim_calibration.yaml"
 GATE_DIR = PROJECT_ROOT / "logs" / "robot_gate"
-UNITE = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
+UNITE = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "unite"
 VERIFY = UNITE / "tools" / "verify_policy.py"
 ENVELOPE = PROJECT_ROOT / "unite" / "data" / "training-envelope.json"  # deployed copy (UNITE R26)
 CREATURE = "unitree_r1_a5"
@@ -105,7 +105,7 @@ def save_record(onnx: Path, rec: dict) -> None:
 
 def _verify(onnx: Path, flag: str) -> dict:
     if not VERIFY.is_file():
-        return {"ok": False, "why": [f"{VERIFY} is absent (no PoPunkouterSoftware/docs/unite next to this repo)"]}
+        return {"ok": False, "why": [f"{VERIFY} is absent (no PoPunkouterSoftware/unite next to this repo)"]}
     r = subprocess.run(
         [sys.executable, str(VERIFY), str(onnx), "--creature", CREATURE, "--verify-sidecar", flag],
         capture_output=True,
@@ -163,7 +163,7 @@ def status(brain_dir: Path) -> dict:
     posture = P.brain_posture(brain_dir)
     stage_list = stages_for(posture)
     if not ENVELOPE.is_file():
-        # Fail closed when PoPunkouterSoftware/docs/unite is absent (e.g. CI fresh clone): never hard-code limits
+        # Fail closed when PoPunkouterSoftware/unite is absent (e.g. CI fresh clone): never hard-code limits
         absent = f"{ENVELOPE} is absent (deploy the model: brains.py deploy-model)"
         load_name = "portable" if posture == P.STANDING else "posture_portable"
         return {

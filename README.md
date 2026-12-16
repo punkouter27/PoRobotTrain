@@ -5,7 +5,7 @@ console's WebGPU 3D viewer, diagnose the real robot, move parts heuristically on
 file and the same controller code** on the real robot through Unitree SDK2.
 
 **No training here.** Brains are trained and evaluated in the sibling repo `PoPunkouterSoftware`
-(`docs/unite/tools/unite_train.py`, `unite_eval.py`); this repo only observes, diagnoses and deploys them.
+(`unite/tools/unite_train.py`, `unite_eval.py`); this repo only observes, diagnoses and deploys them.
 
 ```
 RobotControl/configs/r1_joint_map.yaml    <- single source of truth: joint order, motor slots, limits, gains

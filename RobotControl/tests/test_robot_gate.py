@@ -166,7 +166,7 @@ def check_the_runner_keeps_commands_inside_the_stage_and_the_trained_range():
     assert U.STAGE_PROFILES["low_gain"].kp_scale < 1.0 and list(U.STAGE_PROFILES) == list(G.STAGES)
 
 
-@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/unite not present")
 def check_the_robot_kit_ships_the_contract_and_the_robot_loads_only_a_matching_copy(tmp_path, monkeypatch):
     from robotcontrol.tools import robot_kit
 

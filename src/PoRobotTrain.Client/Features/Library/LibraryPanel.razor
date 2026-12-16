@@ -321,7 +321,7 @@
 
     /// <summary>The outcome of the last Share press, once the "share" job has finished.</summary>
     private string? ShareOutcome => _shareAt is double at && !IsJob("share") && Ui.Status?.Results.GetValueOrDefault("share") is { } r && r.At > at
-        ? (r.Ok ? "Shared: the brain is in the UNITE brain store. Other apps fetch it with brains.py fetch; commit PoPunkouterSoftware/docs/unite/brains.json so they can see it."
+        ? (r.Ok ? "Shared: the brain is in the UNITE brain store. Other apps fetch it with brains.py fetch; commit PoPunkouterSoftware/unite/brains.json so they can see it."
                 : $"Not shared: {r.Reason}")
         : null;
 
@@ -534,7 +534,7 @@
         _shareAt = Ui.Status?.Results.GetValueOrDefault("share")?.At ?? 0;
         var res = await Api.ShareSkillAsync(id);
         _toast = res.Ok
-            ? "Publishing to the UNITE brain store (uploads the brain, then lists it in PoPunkouterSoftware/docs/unite/brains.json)…"
+            ? "Publishing to the UNITE brain store (uploads the brain, then lists it in PoPunkouterSoftware/unite/brains.json)…"
             : res.Error;
     }
 

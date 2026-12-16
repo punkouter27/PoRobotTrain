@@ -126,7 +126,7 @@ public sealed class EveryRouteTests(BrowserFixture fx)
             await page.EvaluateAsync("""
                 () => {
                   const main = document.querySelector('.po-main');
-                  const path = '/home/runner/work/PoRobotTrain/PoPunkouterSoftware/docs/unite/training-envelope.json is absent (no PoPunkouterSoftware/docs/unite next to this repo)';
+                  const path = '/home/runner/work/PoRobotTrain/PoPunkouterSoftware/unite/training-envelope.json is absent (no PoPunkouterSoftware/unite next to this repo)';
                   const why = document.createElement('div');
                   why.className = 'why';
                   why.textContent = path;

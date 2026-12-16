@@ -43,7 +43,7 @@ from ..interfaces.base_interface import projected_gravity_from_quat
 from ..interfaces.mujoco_interface import MujocoInterface
 from .role_interface import DEFAULT_GAIT_PERIOD_S, for_policy
 
-VERIFY = Path(__file__).resolve().parents[3] / "PoPunkouterSoftware" / "docs" / "unite" / "tools" / "verify_policy.py"
+VERIFY = Path(__file__).resolve().parents[3] / "PoPunkouterSoftware" / "unite" / "tools" / "verify_policy.py"
 PUSHES = ((0.0, 0.5), (0.5, 0.0), (0.0, -0.5), (-0.5, 0.0))  # base velocity kicks, m/s, every 5 s
 SCENES = ("stand", "ground", "gantry", "supine")
 DEFAULT_SCENE = {P.STANDING: "ground", "gantry": "gantry", "supine": "supine"}

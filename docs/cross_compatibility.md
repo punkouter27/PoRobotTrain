@@ -1,7 +1,7 @@
 # Cross-compatibility: the pinned contract, the guard, the registry
 
 PoRobotTrain is one of several Po apps whose policies are meant to be interchangeable. This file records
-the three pieces that make that checkable here. The rules themselves live in `PoPunkouterSoftware/docs/unite/RULES.md`;
+the three pieces that make that checkable here. The rules themselves live in `PoPunkouterSoftware/unite/RULES.md`;
 this is the local implementation and its current state.
 
 ## 1. `contracts.lock.json` — the pin
@@ -10,7 +10,7 @@ A copy of the numbers that must not drift: `n_obs`, `n_action`, `control_dt`, `d
 the MuJoCo version, the three contract hashes, and the list of **legacy interfaces** that already exist
 in the wild.
 
-It carries enough for CI to check shapes without `PoPunkouterSoftware/docs/unite` on disk, which matters because
+It carries enough for CI to check shapes without `PoPunkouterSoftware/unite` on disk, which matters because
 `global/` is not a repo and never appears in a fresh clone.
 
 ```powershell
@@ -31,11 +31,11 @@ from robotcontrol.configs import contract as C
 c = C.load()  # 131 / 28, 50 Hz, 4-step decimation
 c.assert_io(env.num_obs, env.num_actions)  # raises ContractMismatch on a wrong width
 c.describe_io(23, 7)  # "legacy"
-c.role_of("left_hip_pitch_joint")  # "hip_pitch_l"  (needs PoPunkouterSoftware/docs/unite present)
+c.role_of("left_hip_pitch_joint")  # "hip_pitch_l"  (needs PoPunkouterSoftware/unite present)
 ```
 
 Two modes: **lock-only** (always available, used by CI) and **full** (adds roles, joint table, motor
-slots when `PoPunkouterSoftware/docs/unite/creatures/unitree_r1_a5/contract.json` is present, and refuses to load if its
+slots when `PoPunkouterSoftware/unite/creatures/unitree_r1_a5/contract.json` is present, and refuses to load if its
 hashes disagree with the lock).
 
 ## 3. The export gate lives in PoPunkouterSoftware
@@ -73,7 +73,7 @@ only be retrained, never ported.
 The v2 head skills are the right shape but the **wrong layout**. They were exported on 2026-11-27
 against the retired `GLOBAL/rl_training/standards/unite` contract (`526e01aa`: root velocity 0..2,
 gravity 6..8, joints from 9). The lock was re-pinned on 2026-11-28 to
-`PoPunkouterSoftware/docs/unite` (`94377eba`: joints from 0). The registry detects this by the
+`PoPunkouterSoftware/unite` (`94377eba`: joints from 0). The registry detects this by the
 `interface_sha256` in each `policy.unite.json`, not by shape. They keep running (robot and virtual
 robot) through `behaviours/head_skills.pack_legacy_526e01aa_obs`, used only for a 131-wide brain whose
 `deploy.yaml` has no `unite` table. Nothing new is ever exported with it.
@@ -124,7 +124,7 @@ must reproduce it, not a copy of the reference.
 
 ## What is still missing
 
-- **`PoPunkouterSoftware/docs/unite/tools/check_cross_app.py` lists this repo as the first app that can produce the 131
+- **`PoPunkouterSoftware/unite/tools/check_cross_app.py` lists this repo as the first app that can produce the 131
   floats.** It scans for a builder that names all nine slots; `RobotControl/execution/role_interface.py`
   does, and `tests/test_role_interface.py` proves it against `golden_role_obs.npz` to 1e-5.
 - **No conforming (UNITE v3) example brain exists.** The v2 one (`ppo-r1-edu-stand`, run with

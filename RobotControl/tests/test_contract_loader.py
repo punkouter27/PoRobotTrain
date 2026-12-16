@@ -54,7 +54,7 @@ def check_every_existing_interface_is_classified():
 def check_full_contract_exposes_roles_and_motor_slots():
     c = C.load()
     if not c.has_full:
-        pytest.skip("PoPunkouterSoftware/docs/unite not present in this checkout (lock-only mode)")
+        pytest.skip("PoPunkouterSoftware/unite not present in this checkout (lock-only mode)")
     assert len(c.roles) == 28
     assert sum(c.mask) == 26
     assert len(c.joints) == 26
@@ -64,7 +64,7 @@ def check_full_contract_exposes_roles_and_motor_slots():
 
 
 def check_lock_only_mode_still_answers_shapes(monkeypatch):
-    """CI has no PoPunkouterSoftware/docs/unite, so the lock alone must be enough for the guards."""
+    """CI has no PoPunkouterSoftware/unite, so the lock alone must be enough for the guards."""
     monkeypatch.setattr(C, "_model_contract_path", lambda pinned: Path("Z:/definitely/absent.json"))
     c = C.load()
     assert c.has_full is False

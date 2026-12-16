@@ -40,7 +40,7 @@ def check_profiles_start_and_end_at_rest():
     assert P.profile("plateau", 0.5) == 1.0 and abs(P.profile("bump", 0.5) - 1.0) < 1e-12
 
 
-@pytest.mark.skipif(not HAVE_DEFS, reason="PoPunkouterSoftware/docs/unite/postures.json is not next to this repo")
+@pytest.mark.skipif(not HAVE_DEFS, reason="PoPunkouterSoftware/unite/postures.json is not next to this repo")
 def check_the_reference_and_card_facts_come_from_postures_json():
     defs = P.load()
     assert set(defs["postures"]) == {"standing", "gantry", "supine"}

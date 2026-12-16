@@ -35,7 +35,7 @@ from .. import LOGS_DIR, PACKAGE_DIR, PROJECT_ROOT
 from ..configs import postures as P
 from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, remote_quote, sha256_file
 
-UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
+UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "unite"
 STORE_INDEX = UNITE_DIR / "brains.json"
 # The only library folder (owner decisions 2026-12-03, "Complete brains only", and 2026-12-06, one UNITE folder per repo,
 # UNITE R52): unite/brains is where PoPunkouterSoftware Step 6 "Export to repo" and ``brains.py fetch`` put brains,
@@ -233,7 +233,7 @@ class UniteDesk:
                 "sha16": sha16,
                 "published": e.get("published"),
                 "local_path": (local.get(sha16) or {}).get("path"),
-                "fetch_command": (f"python ../PoPunkouterSoftware/docs/unite/tools/brains.py fetch {e.get('name')} "
+                "fetch_command": (f"python ../PoPunkouterSoftware/unite/tools/brains.py fetch {e.get('name')} "
                                   "--out unite/brains"),  # fmt: skip
             })  # fmt: skip
         return {

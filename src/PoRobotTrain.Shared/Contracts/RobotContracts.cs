@@ -79,7 +79,7 @@ public sealed record SkillInfoDto(
     [property: JsonPropertyName("robot")] SkillRobotCopyDto? Robot = null,
     // "unite" | "legacy" | null: the interface of the brain that runs now
     [property: JsonPropertyName("interface")] string? Interface = null,
-    // the active version is in the UNITE brain store (PoPunkouterSoftware/docs/unite/brains.json)
+    // the active version is in the UNITE brain store (PoPunkouterSoftware/unite/brains.json)
     [property: JsonPropertyName("shared")] bool Shared = false,
     // docs/prd.md: "stand" | "world" | "legacy" | null (no brain) for the active version, and whether it is portable
     [property: JsonPropertyName("kind")] string? Kind = null,

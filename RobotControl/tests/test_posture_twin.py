@@ -42,7 +42,7 @@ def check_the_twin_starts_gantry_and_supine_the_way_postures_json_says():
     assert np.allclose(s.data.qpos, q0)  # the settled start is reused
 
 
-@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/unite not present")
 def check_the_player_feeds_the_skill_command_and_clock(tmp_path):
     from robotcontrol.execution.unite_play import BrainPlayer, run
 
@@ -73,7 +73,7 @@ def check_the_player_feeds_the_skill_command_and_clock(tmp_path):
     assert res["posture"] == "standing" and "scene_stand" in res["scene"]
 
 
-@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/unite not present")
 def check_a_supine_stage_runs_on_the_twin_with_trained_gains(tmp_path):
     from robotcontrol import unite_runner as U
 
@@ -125,7 +125,7 @@ def check_the_lying_check_refuses_a_robot_that_is_not_flat():
     assert S.lying_check(St()) is None
 
 
-@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/unite not present")
 def check_the_bringup_report_diffs_records_and_writes_a_summary(tmp_path, monkeypatch):
     from robotcontrol.tools import bringup_report as BR
     from robotcontrol.tools import robot_gate as G
@@ -227,7 +227,7 @@ def check_the_library_never_reads_popunkoutersoftware_training_folders():
     assert not any("PoPunkouterSoftware" in str(d) for d in D.DEFAULT_DIRS)
 
 
-@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/docs/unite not present")
+@pytest.mark.skipif(not C.load().has_full, reason="PoPunkouterSoftware/unite not present")
 def check_the_viewer_plays_a_posture_brain_and_takes_commands(desk):
     code, lib = desk.console.handle_get("/unite/brains")
     sup = next(b for b in lib["brains"] if b["name"] == "r1_supine_hold")

@@ -1,7 +1,7 @@
 # From a portable UNITE brain to the physical R1
 
 The owner's only robot is a Unitree R1 (UNITE creature `unitree_r1_a5`). A UNITE brain reaches it only when it meets
-rule R43 in `../PoPunkouterSoftware/docs/unite/RULES.md`, and `verify_policy.py --require-robot-ready` refuses
+rule R43 in `../PoPunkouterSoftware/unite/RULES.md`, and `verify_policy.py --require-robot-ready` refuses
 anything less. This page is the checklist, in order, with the tools that already exist here. Tick a box only with the
 evidence named beside it.
 
@@ -22,12 +22,12 @@ everything needs the robot. `RobotControl/configs/sim_calibration.yaml` was firs
 - [ ] **Complete brains only** (owner decision 2026-12-03): mark it Complete on PoPunkouterSoftware Step 5, then Step 6
   "Export to repo" puts it in this repo's `unite/brains/<name>/` (UNITE R52) (`brains.py fetch`: hash and sidecar re-checked). The
   Library > Whole-body brains (`/skills?type=brains`) lists only `unite/brains` (Step 6 exports and brain store fetches)
-  and the store index `../PoPunkouterSoftware/docs/unite/brains.json`. It never reads PoPunkouterSoftware's training
+  and the store index `../PoPunkouterSoftware/unite/brains.json`. It never reads PoPunkouterSoftware's training
   folders and has no way to add another folder. A brain there whose sidecar has neither `portable: true` nor
   `posture_portable: true` shows as not playable, "not Complete in PoPunkouterSoftware", and the service refuses to
   play, accept or stage it.
 - [ ] Sidecar says `portable: true` (all 10 corners, tier `release`, R40/R41). Evidence: `policy.json`, `eval.json`.
-- [ ] Published to the brain store (`docs/unite/tools/brains.py publish`, R44) and accepted unchanged by this app
+- [ ] Published to the brain store (`unite/tools/brains.py publish`, R44) and accepted unchanged by this app
   (`scripts/accept_brain.ps1 -Brain <onnx>`: the deploy-path runtime on the ground twin and the calibrated twin, plus
   `--require-portable`; the pipeline runs it for consumer `PoRobotTrain`) and another (PoBoxUnreal
   `Scripts/accept_brain.ps1`).
@@ -132,7 +132,7 @@ It is never `portable`; its evidence is `posture_portable`. It gets its own shor
 - `scripts\accept_brain.ps1 -Brain <policy.onnx> -RequirePosture gantry|supine` accepts a posture brain on its own
   scene; without the flag a posture brain is refused, and a standing brain is refused with the flag.
 - `unite_play.py --scene gantry|supine --command VX VY WZ` plays one on the twin: the start comes from
-  `../PoPunkouterSoftware/docs/unite/postures.json` (read as data by `configs/postures.py`, never imported): gantry =
+  `../PoPunkouterSoftware/unite/postures.json` (read as data by `configs/postures.py`, never imported): gantry =
   pelvis welded 0.18 m (the real stand: feet ~7 in off the floor) above the standing keyframe; supine = the keyframe turned onto its back, dropped and settled
   for 1.5 s. The skill command is clamped to the card's `command_ranges` and the cycle clock advances at `vx` Hz and
   takes a new command only at a cycle boundary.
@@ -187,5 +187,5 @@ always a fail) and writes `logs/bringup/<sha16>_<stage>_<time>.json` + `.md` wit
 calibration into PoPunkouterSoftware's `creatures/unitree_r1_a5/measured.json`:
 
 ```
-uv run PoPunkouterSoftware/docs/unite/tools/build_creatures.py --measured-from PoRobotTrain/RobotControl/configs/sim_calibration.yaml --robot-log <real log> unitree_r1_a5
+uv run PoPunkouterSoftware/unite/tools/build_creatures.py --measured-from PoRobotTrain/RobotControl/configs/sim_calibration.yaml --robot-log <real log> unitree_r1_a5
 ```

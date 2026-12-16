@@ -3,7 +3,7 @@
 ``behaviours/head_skills.UniteLayout`` (training env, robot runtime) is compared, state for state, against
 ``execution/role_interface.RoleObs`` -- the reference builder proven against the UNITE goldens in
 ``test_role_interface.py``. If they agree, a head-skill brain trained here reads the same 131 floats in every UNITE app.
-Needs the full contract (PoPunkouterSoftware/docs/unite); skipped on a lock-only clone.
+Needs the full contract (PoPunkouterSoftware/unite); skipped on a lock-only clone.
 """
 
 import numpy as np
@@ -18,7 +18,7 @@ from robotcontrol.interfaces.base_interface import LowStateData
 pytestmark = pytest.mark.integration  # MuJoCo, physics, an HTTP server or subprocesses
 
 if not C.load().has_full:
-    pytest.skip("needs the full UNITE contract (PoPunkouterSoftware/docs/unite)", allow_module_level=True)
+    pytest.skip("needs the full UNITE contract (PoPunkouterSoftware/unite)", allow_module_level=True)
 
 
 def _quat(rng):

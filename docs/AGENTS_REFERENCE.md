@@ -1,6 +1,6 @@
 # Agent Reference — PoRobotTrain
 
-Detailed agent guidance moved from root `AGENTS.md` (which stays under 300 words). See also `docs/agent_reference.md` for full coding standards, deliberate deviations, and §3 exact verification commands, plus `README.md` and `../PoPunkouterSoftware/docs/unite/docs/AGENTS-SECTION.md`.
+Detailed agent guidance moved from root `AGENTS.md` (which stays under 300 words). See also `docs/agent_reference.md` for full coding standards, deliberate deviations, and §3 exact verification commands, plus `README.md` and `../PoPunkouterSoftware/unite/docs/AGENTS-SECTION.md`.
 
 ## All training starts and ends in PoPunkouterSoftware (owner rule 2026-12-03)
 - Every training run, for every creature and app, starts and ends in PoPunkouterSoftware. Start it from the site's
@@ -14,7 +14,7 @@ Detailed agent guidance moved from root `AGENTS.md` (which stays under 300 words
 
 ## No training here (owner decision 2026-12-03)
 - **This repo does not train or evaluate brains.** All RL training and the certified evaluation live in
-  `../PoPunkouterSoftware` (`docs/unite/tools/unite_train.py`, `unite_eval.py`). Brains come from there.
+  `../PoPunkouterSoftware` (`unite/tools/unite_train.py`, `unite_eval.py`). Brains come from there.
 - PoRobotTrain has four jobs:
   1. Observe a brain on the virtual R1 (`RobotControl/execution/unite_play.py`, `scripts/accept_brain.ps1`, the Blazor 3D viewer).
   2. Test and diagnose the physical R1 (preflight, gap check, calibration, sim-vs-real diff).
@@ -24,7 +24,7 @@ Detailed agent guidance moved from root `AGENTS.md` (which stays under 300 words
 
 ## Core Contracts & UNITE
 - **Joint truth:** `RobotControl/configs/r1_joint_map.yaml`. Never reorder observations, actions, or motor slots.
-- **UNITE brains:** Every brain this repo runs or deploys follows `../PoPunkouterSoftware/docs/unite/RULES.md`
+- **UNITE brains:** Every brain this repo runs or deploys follows `../PoPunkouterSoftware/unite/RULES.md`
   (131-obs / 28-act role-ordered interface from `RobotControl/configs/contract.py`, plain-MLP ONNX with no in-graph
   normalisation and a `policy.json` sidecar, pinned in `contracts.lock.json`). Deployed models and brains are
   copied into this repo (`unite/models/<id>/`, `unite/brains/<brain>/`) by Step 6 and run from there, never from

@@ -2,7 +2,7 @@
 
 PoRobotTrain is the Unitree R1 digital twin and robot console. It does not train or evaluate brains (owner
 decision 2026-12-03): all RL training and the certified evaluation live in `../PoPunkouterSoftware`
-(`docs/unite/tools/unite_train.py`, `unite_eval.py`), and brains come from there. This repo has four jobs: observe a
+(`unite/tools/unite_train.py`, `unite_eval.py`), and brains come from there. This repo has four jobs: observe a
 brain on the virtual R1, test and diagnose the physical R1, move parts heuristically on the stand, and deploy a
 finished ONNX to the robot.
 Read `README.md` and the relevant procedure in `docs/` before changing the
@@ -28,7 +28,7 @@ The guide has three parts: **1. Coding standard** (project contracts, the .NET c
 ### Cross-app agent format (every brain this repo runs)
 
 PoRobotTrain is one app in a family that shares agents. The rules live in
-`PoPunkouterSoftware/docs/unite/RULES.md`; this repo is the first to conform. Four things decide whether a brain can be used
+`PoPunkouterSoftware/unite/RULES.md`; this repo is the first to conform. Four things decide whether a brain can be used
 anywhere else, and all four are enforced, not documented:
 
 - **One interface for every creature.** Role-ordered, not joint-ordered: **131 observations**
@@ -36,7 +36,7 @@ anywhere else, and all four are enforced, not documented:
   `velocity_commands` 3, `gait_phase` 2, `role_mask` 28, `morphology_onehot` 8) and **28 actions**
   (`clip(default + a*action_scale, soft_lo, hi)`). Roles this creature lacks are zero-filled and
   PD-held at nominal. Get the numbers from `RobotControl/configs/contract.py`, never from a literal.
-- **The observation is shared data, the builder is not.** `PoPunkouterSoftware/docs/unite/tools/role_obs.py` writes
+- **The observation is shared data, the builder is not.** `PoPunkouterSoftware/unite/tools/role_obs.py` writes
   `golden_role_obs.npz` (100 states per creature). Any runtime that builds the 131 floats — Python runner,
   web twin, a Unity plugin — must reproduce that golden to 1e-5. Two implementations agreeing is
   evidence; one library imported from two places is not.
@@ -55,9 +55,9 @@ Where each piece lives:
 | the 131-float builder + action map | `RobotControl/execution/role_interface.py` (proved against the goldens in `tests/test_role_interface.py`) |
 | watch a brain on the virtual R1 | `RobotControl/execution/unite_play.py` (`scripts/accept_brain.ps1` wraps it) |
 | the policy inventory | `agents/registry.json` (`scripts/agent_registry.py`) |
-| the reference builder + goldens | `PoPunkouterSoftware/docs/unite/tools/role_obs.py`, `PoPunkouterSoftware/docs/unite/creatures/*/golden_role_obs.npz` |
-| one env for every creature | `PoPunkouterSoftware/docs/unite/tools/role_env.py` |
-| training + certified eval (not here) | `PoPunkouterSoftware/docs/unite/tools/unite_train.py`, `unite_eval.py` |
+| the reference builder + goldens | `PoPunkouterSoftware/unite/tools/role_obs.py`, `PoPunkouterSoftware/unite/creatures/*/golden_role_obs.npz` |
+| one env for every creature | `PoPunkouterSoftware/unite/tools/role_env.py` |
+| training + certified eval (not here) | `PoPunkouterSoftware/unite/tools/unite_train.py`, `unite_eval.py` |
 
 New brains are trained and exported in PoPunkouterSoftware, never here. Never hand-write an interface constant,
 reorder an observation to make an old brain load, or invent a creature contract: stop and report instead.
@@ -257,12 +257,12 @@ removed on 2026-12-07 with the other 3D-view extras.
 
 ## Reinforcement-learning training lives in PoPunkouterSoftware
 
-Owner rules (2026-11-29, 2026-12-03). Every Po RL brain uses the UNITE framework at `../PoPunkouterSoftware/docs/unite`,
+Owner rules (2026-11-29, 2026-12-03). Every Po RL brain uses the UNITE framework at `../PoPunkouterSoftware/unite`,
 and for this repo all training and the certified evaluation run there, not here.
 
 - **No trainers here.** Do not add PPO code, environments, reward configs, benchmark kits, robustness sweeps or
   duel evaluators to this repo. Ask for a brain to be trained in PoPunkouterSoftware.
-- **Brains follow the creature's contract.** `docs/unite/creatures/<creature>/contract.json` fixes the 131-observation /
+- **Brains follow the creature's contract.** `unite/creatures/<creature>/contract.json` fixes the 131-observation /
   28-action role-ordered interface. If the body has no contract there, stop and report. Do not invent one.
 - **Run UNITE from the deployed copy (owner, 2026-12-08).** A Complete model and brain are physically deployed into
   this repo by PoPunkouterSoftware Step 6: the model in `unite/models/<id>/`, the brain in `unite/brains/<brain>/`,

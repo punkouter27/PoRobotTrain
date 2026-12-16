@@ -45,7 +45,7 @@ NUM_CMD = 3
 SKILLS_SUBDIR = "head_skills"
 
 # ----------------------------------------------------------------------------- UNITE role-ordered interface
-# Every head skill trained here is a UNITE brain (PoPunkouterSoftware/docs/unite/RULES.md R6-R9): obs[131] -> action[28],
+# Every head skill trained here is a UNITE brain (PoPunkouterSoftware/unite/RULES.md R6-R9): obs[131] -> action[28],
 # role-ordered, exactly the pinned contract's slot table. Nothing is hand-copied: UniteLayout.from_contract() reads
 # RobotControl/configs/contract.py at training time, and the same table is written into deploy.yaml ("unite") so the
 # robot (no contract file on the Jetson) packs the observation from the policy's own folder.
@@ -104,13 +104,13 @@ class UniteLayout:
 
     @classmethod
     def from_contract(cls) -> UniteLayout:
-        """The pinned contract (needs the full contract.json from PoPunkouterSoftware/docs/unite: training only)."""
+        """The pinned contract (needs the full contract.json from PoPunkouterSoftware/unite: training only)."""
         from ..configs import contract as C
 
         c = C.load()
         if not c.has_full:
             raise C.ContractMismatch(
-                "the full UNITE contract is not on this machine (PoPunkouterSoftware/docs/unite); a UNITE brain "
+                "the full UNITE contract is not on this machine (PoPunkouterSoftware/unite); a UNITE brain "
                 "cannot be trained from the lock alone"
             )
         f = c.full

@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
-# No training here: brains are trained in PoPunkouterSoftware (docs/unite/tools/unite_train.py), so no torch.
+# No training here: brains are trained in PoPunkouterSoftware (unite/tools/unite_train.py), so no torch.
 
 # The RobotControl/ directory *is* the `robotcontrol` package; the existing
 # sub-folders are its sub-packages.  `uv pip install -e RobotControl`.

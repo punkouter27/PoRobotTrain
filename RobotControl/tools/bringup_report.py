@@ -13,7 +13,7 @@ On the laptop, once the stage's telemetry log is back from the robot (``scp`` it
    table's worst joints, the gate's next stage, and the R51 command that turns this repo's calibration into
    PoPunkouterSoftware's ``creatures/unitree_r1_a5/measured.json``:
 
-       uv run PoPunkouterSoftware/docs/unite/tools/build_creatures.py \\
+       uv run PoPunkouterSoftware/unite/tools/build_creatures.py \\
            --measured-from PoRobotTrain/RobotControl/configs/sim_calibration.yaml --robot-log <real log> unitree_r1_a5
 
    (run in PoPunkouterSoftware; review measured.json before rebuilding: every brain of the creature retrains, R17).
@@ -42,7 +42,7 @@ def measured_command(real_log: Optional[Path]) -> str:
     cal = "PoRobotTrain/RobotControl/configs/sim_calibration.yaml"
     log = str(real_log) if real_log else "<robot log the calibration was fitted on>"
     return (
-        "uv run PoPunkouterSoftware/docs/unite/tools/build_creatures.py "
+        "uv run PoPunkouterSoftware/unite/tools/build_creatures.py "
         f'--measured-from {cal} --robot-log "{log}" {CREATURE}'
     )
 

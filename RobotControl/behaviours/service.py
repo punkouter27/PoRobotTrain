@@ -23,7 +23,7 @@ Endpoints (JSON):
   store, calibration, network, pre-flight, docs, chat): behaviours/console.py
   Contract for the last four groups: docs/service_api.md
 params: {"behaviour": "neck_turn", "amplitude": deg, "freq": Hz, "duration": s}
-No training here: brains are trained and evaluated in PoPunkouterSoftware (docs/unite/tools/unite_train.py,
+No training here: brains are trained and evaluated in PoPunkouterSoftware (unite/tools/unite_train.py,
 unite_eval.py) and only installed, played, checked and copied to the robot by this app.
 A trained head skill (kind "trained") is refused everywhere until its validation passed for its exact ONNX file; its
 read-only /check first copies that file to the robot (behaviours/skill_push.py).
@@ -79,7 +79,7 @@ REAL_POSE_FRESH_S = 60.0  # a virtual play copies the real R1's pose only from a
 KEEP_FRESH_S = 20.0  # while connected and watched, re-read the R1 (read-only) when its last reading is this old
 WATCHED_S = 15.0  # "watched": a page polled /status this recently
 # the UNITE brain store (RULES.md R44): read by path, never imported or copied (R26/R27)
-UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "docs" / "unite"
+UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "unite"
 UNITE_BRAINS_TOOL = UNITE_DIR / "tools" / "brains.py"
 UNITE_BRAINS_INDEX = UNITE_DIR / "brains.json"
 ROBOT_COPIES = (
@@ -241,7 +241,7 @@ def skills_report() -> list:
 
 
 def unite_store_shas() -> set:
-    """policy_sha256 of every brain in the UNITE store index (PoPunkouterSoftware/docs/unite/brains.json, R44)."""
+    """policy_sha256 of every brain in the UNITE store index (PoPunkouterSoftware/unite/brains.json, R44)."""
     try:
         ix = json.loads(UNITE_BRAINS_INDEX.read_text(encoding="utf-8"))
         return {b.get("policy_sha256") for b in ix.get("brains", [])}
@@ -1084,7 +1084,7 @@ class Service:
 
     def share_skill(self, body: dict) -> dict:
         """Publish the active version to the UNITE brain store (RULES.md R44) with UNITE's own tool, so other apps can
-        fetch it: blob stpobrains/brains/<creature>/<sha256>/ + an entry in PoPunkouterSoftware/docs/unite/brains.json.
+        fetch it: blob stpobrains/brains/<creature>/<sha256>/ + an entry in PoPunkouterSoftware/unite/brains.json.
         UNITE brains only; a legacy brain stays in this repo (R22). Moves nothing."""
         sid = str(body.get("behaviour") or "")
         why = trained_why_not(sid) if sid in head_skills.SKILLS else f"{sid!r} is not a trained skill"
