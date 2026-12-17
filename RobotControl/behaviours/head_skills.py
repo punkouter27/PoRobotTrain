@@ -632,46 +632,4 @@ def _make_class(sk: HeadSkill) -> type:
 
 
 SKILL_CLASSES: Dict[str, type] = {k: _make_class(s) for k, s in SKILLS.items()}
-
-
-# ----------------------------------------------------------------------------- taught poses (pose_<id> skills)
 BUILTIN_SKILLS = tuple(SKILLS)
-
-
-def pose_skill(pose: dict) -> HeadSkill:
-    """HeadSkill for a taught pose {"id", "name", "yaw_deg", "pitch_deg"} (behaviours/taught_poses.py)."""
-    y, p = float(pose["yaw_deg"]), float(pose["pitch_deg"])
-    return HeadSkill(
-        "pose_" + str(pose["id"]),
-        f"Pose: {pose['name']}",
-        f"Taught pose: holds the head at yaw {y:+.0f} deg, pitch {p:+.0f} deg. Head pitch + yaw only.",
-        (HEAD_PITCH, HEAD_YAW),
-        HEAD_YAW,
-        "HEAD YAW",
-        30.0,
-        pose=(math.radians(y), math.radians(p)),
-    )
-
-
-def sync_taught_poses(poses: Optional[List[dict]] = None) -> None:
-    """Make the pose_<id> entries of SKILLS / SKILL_CLASSES match the stored poses (built-in skills untouched)."""
-    if poses is None:
-        from .taught_poses import load_poses
-
-        poses = load_poses()
-    want = {}
-    for p in poses:
-        sk = pose_skill(p)
-        want[sk.id] = sk
-    for sid in [s for s in SKILLS if s not in BUILTIN_SKILLS and s not in want]:
-        del SKILLS[sid]
-        SKILL_CLASSES.pop(sid, None)
-    for sid, sk in want.items():
-        if sid in BUILTIN_SKILLS:
-            continue
-        if SKILLS.get(sid) != sk:
-            SKILLS[sid] = sk
-            SKILL_CLASSES[sid] = _make_class(sk)
-
-
-sync_taught_poses()

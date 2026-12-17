@@ -120,11 +120,11 @@ class EventLog:
             ]
         return out[-max(1, min(int(limit), 1000)) :][::-1]  # newest first
 
-    def counts(self, since: float = 0.0) -> dict:
+    def counts(self, since: float = 0.0, source: Optional[str] = None) -> dict:
         with self._lock:
             c = {lv: 0 for lv in LEVELS}
             for e in self.events:
-                if e["at"] > since:
+                if e["at"] > since and (source is None or e.get("source") == source):
                     c[e["level"]] += 1
         return c
 

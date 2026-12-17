@@ -9,66 +9,20 @@ public sealed class FormValidatorTests
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
-    private static readonly List<KeyframeDto> OneKeyframe = [new KeyframeDto(0, new Dictionary<string, double> { ["head_yaw_joint"] = 0 })];
-
     [Fact]
-    public void MotionNameFollowsTheServiceRule()
+    public void VerifyAndRejectSkillValidatorsFollowServiceRules()
     {
-        // table-driven (one test per rule keeps Unit under its cap as cases grow)
-        (string name, bool valid)[] cases =
-        [
-            ("wave_hello", true),
-            ("a", true),
-            ("Bad Name", false),
-            ("_lead", false),
-            ("", false),
-            ("x23456789012345678901234567890123456789012", false),
-        ];
-        foreach (var (name, valid) in cases)
-        {
-            try
-            {
-                var result = new MotionClipValidator().Validate(new MotionClipDto(name, OneKeyframe));
-                Assert.Equal(valid, result.IsValid);
-            }
-            catch (Xunit.Sdk.XunitException e)
-            {
-                throw new Xunit.Sdk.XunitException($"case ({name}, {valid}): {e.Message}");
-            }
-        }
-    }
+        var verify = new VerifySkillRequestValidator();
+        Assert.True(verify.Validate(new VerifySkillRequest("look_at", 1, "watched on stand")).IsValid);
+        Assert.False(verify.Validate(new VerifySkillRequest("", 1)).IsValid);
+        Assert.False(verify.Validate(new VerifySkillRequest("look_at", 0)).IsValid);
+        Assert.False(verify.Validate(new VerifySkillRequest("look_at", 1, new string('x', 301))).IsValid);
 
-    [Fact]
-    public void MotionNeedsAKeyframe()
-    {
-        var result = new MotionClipValidator().Validate(new MotionClipDto("ok", []));
-        Assert.Contains(result.Errors, e => e.PropertyName == "Keyframes");
-    }
-
-    [Fact]
-    public void ConnectionProfileFollowsTheServiceRule()
-    {
-        // table-driven (one test per rule keeps Unit under its cap as cases grow)
-        (string name, string target, string host, int port, bool valid)[] cases =
-        [
-            ("lab", "real", "192.168.123.164", 22, true),
-            ("lab", "real", "bad host!", 22, false),
-            ("lab", "real", "10.0.0.2", 70000, false),
-            ("lab", "moon", "10.0.0.2", 22, false),
-            ("", "sim", "127.0.0.1", 8765, false),
-        ];
-        foreach (var (name, target, host, port, valid) in cases)
-        {
-            try
-            {
-                var result = new ConnectionProfileValidator().Validate(new ConnectionProfileDto(name, target, host, port));
-                Assert.Equal(valid, result.IsValid);
-            }
-            catch (Xunit.Sdk.XunitException e)
-            {
-                throw new Xunit.Sdk.XunitException($"case ({name}, {target}, {host}, {port}, {valid}): {e.Message}");
-            }
-        }
+        var reject = new RejectSkillRequestValidator();
+        Assert.True(reject.Validate(new RejectSkillRequest("look_at", 1, "jitters on pitch")).IsValid);
+        Assert.False(reject.Validate(new RejectSkillRequest("look_at", 1, "  ")).IsValid);
+        Assert.False(reject.Validate(new RejectSkillRequest("look_at", 1, "ab")).IsValid);
+        Assert.False(reject.Validate(new RejectSkillRequest("look_at", 1, new string('x', 301))).IsValid);
     }
 
     [Fact]

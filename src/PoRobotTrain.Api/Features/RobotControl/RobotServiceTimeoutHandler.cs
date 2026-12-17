@@ -1,9 +1,8 @@
 namespace PoRobotTrain.Api.Features.RobotControl;
 
 /// <summary>
-/// Per-request timeout for calls to the behaviour service. Most endpoints answer at once (5 s, as before); the gap
-/// check of docs/sim_features.md reads and compares run logs first, so it gets longer. The HttpClient's own timeout is
-/// the ceiling (Program.cs).
+/// Per-request timeout for calls to the behaviour service. Most endpoints answer at once (5 s); UNITE bench and
+/// offscreen MuJoCo renders get longer. The HttpClient's own timeout is the ceiling (Program.cs).
 /// </summary>
 public sealed class RobotServiceTimeoutHandler : DelegatingHandler
 {
@@ -14,8 +13,7 @@ public sealed class RobotServiceTimeoutHandler : DelegatingHandler
 
     private static readonly Dictionary<string, TimeSpan> Slow = new(StringComparer.Ordinal)
     {
-        ["/gap"] = TimeSpan.FromSeconds(60),
-        // UNITE bench (docs/service_api.md section 9): a library scan hashes every brain; a player start compiles the
+        // UNITE bench (docs/service_api.md): a library scan hashes every brain; a player start compiles the
         // twin and settles its posture; push and fetch_log copy over ssh; a report rehearses the stage on the twin.
         ["/unite/brains"] = TimeSpan.FromSeconds(30),
         ["/unite/gate"] = TimeSpan.FromSeconds(30),

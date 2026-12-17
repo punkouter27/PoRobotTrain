@@ -45,14 +45,6 @@ public sealed class RobotControlHttpClient(HttpClient http) : IRobotControlClien
         return http.GetByteArrayAsync($"/robot_view.png{qs}", ct);
     }
 
-    public async Task<AssistantInterpretResponse> InterpretAsync(AssistantInterpretRequest request, CancellationToken ct = default)
-    {
-        using var resp = await http.PostAsync("/assistant/interpret", JsonBody(request), ct);
-        resp.EnsureSuccessStatusCode(); // the contract always answers 200; anything else is a missing/old service
-        var result = await resp.Content.ReadFromJsonAsync<AssistantInterpretResponse>(cancellationToken: ct);
-        return result ?? new AssistantInterpretResponse(false, "unknown", Note: $"HTTP {(int)resp.StatusCode}");
-    }
-
     public async Task<ForwardResult> ForwardAsync(HttpMethod method, string pathAndQuery, byte[]? body, CancellationToken ct = default)
     {
         using var req = new HttpRequestMessage(method, pathAndQuery);

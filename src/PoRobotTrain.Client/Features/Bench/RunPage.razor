@@ -1,8 +1,9 @@
 @page "/"
-@implements IDisposable
+@implements IAsyncDisposable
 @inject UiState Ui
 @inject RobotApiClient Api
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <PageTitle>Run — PoRobotTrain</PageTitle>
 
@@ -25,7 +26,7 @@
         </div>
     </section>
 
-    <section class="run-safety-bar @(IsPhysicalMotionActive ? "run-safety-bar--live" : string.Empty)" aria-label="Current robot mode and emergency status">
+    <section class="run-safety-bar @(IsPhysicalMotionActive ? "run-safety-bar--live" : string.Empty)" aria-label="Current robot mode and target">
         <div class="run-safety-bar__mode">
             <span class="run-safety-bar__label">CURRENT MODE</span>
             <b>@LifecycleText</b>
@@ -37,14 +38,6 @@
         <div>
             <span class="run-safety-bar__label">PHYSICAL MOTORS</span>
             <b>@(Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors?.ToString() ?? "—")/26</b>
-        </div>
-        <div>
-            <span class="run-safety-bar__label">CONNECTION</span>
-            <b>@(Ui.RealConnected ? "R1 connected" : "Not connected")</b>
-        </div>
-        <div class="run-safety-bar__stop">
-            <span class="run-safety-bar__label">EMERGENCY</span>
-            <b>Esc or remote L2 + B (hold 5 s)</b>
         </div>
     </section>
 
@@ -66,7 +59,7 @@
                         <b>@(_env == BehaviourCatalog.Field ? "standing" : _env == BehaviourCatalog.Lying ? "supine" : "gantry")</b>
                         brain from <code>PoPunkouterSoftware</code> into <code>unite/brains/</code>, or switch to another posture above.
                     </div>
-                    <Twin3DView Actual="null" WantReal="false" RealConnected="false" Camera="iso" Environment="@_env" Simple="false" />
+                    <Twin3DView Actual="null" WantReal="false" RealConnected="false" Camera="iso" Environment="@_env" />
                     @Library
                 </div>
             </section>
@@ -82,18 +75,17 @@
         }
         else if (BehaviourCatalog.IsBrain(_pick))
         {
-            <BrainStagePanel BrainPath="@BehaviourCatalog.IdOf(_pick)" Environment="@_env" Picker="@Picker" Library="@Library" Joint="@JointQuery" />
+            <BrainStagePanel BrainPath="@BehaviourCatalog.IdOf(_pick)" Environment="@_env" Picker="@Picker" Library="@Library" Joint="@JointQuery"
+                             CopiedBrainPath="@_copiedBrainPath" CopiedBrainStage="@_copiedBrainStage" CopiedBrainSeq="@_copiedBrainSeq"
+                             OnStageChanged="@(s => _activeBrainStage = s)" />
         }
         else
         {
             <HeadSkillPanel Behaviour="@BehaviourCatalog.IdOf(_pick)" FromLink="@_fromLink" Environment="@_env"
-                            BehaviourChanged="OnSkillFallback" Amp="@AmpQuery" Joint="@JointQuery" Version="@_sessionVersion" AutoPlay="@_autoPlay" Picker="@Picker" Library="@Library" />
+                            BehaviourChanged="OnSkillFallback" Amp="@AmpQuery" Joint="@JointQuery" Version="@_sessionVersion"
+                            AutoPlay="@_autoPlay" PlayRequestId="@_playRequestId" Picker="@Picker" Library="@Library" />
         }
     </div>
-    @if (_modalBrain is not null || _modalSkillId is not null)
-    {
-        <VirtualPreviewModal Brain="@_modalBrain" SkillId="@_modalSkillId" SkillVersion="@_modalSkillVersion" OnClose="CloseModal" />
-    }
 </div>
 
 @code {
@@ -133,12 +125,15 @@
     private string? _lastUri;
     private int? _sessionVersion;
     private bool _autoPlay;
+    private int _playRequestId;
     private bool _fromLink;
+    private string? _activeBrainStage;
+    private string? _copiedBrainPath;
+    private string? _copiedBrainStage;
+    private int _copiedBrainSeq;
     private UniteLibraryDto? _lib;
     private IDisposable? _pollLease;
-    private UniteBrainDto? _modalBrain;
-    private string? _modalSkillId;
-    private int? _modalSkillVersion;
+    private IJSObjectReference? _consoleJs;
 
     private IReadOnlyList<UniteBrainDto> Brains => _lib?.Brains ?? [];
 
@@ -163,7 +158,11 @@
                 <span class="sub-title">BEHAVIOUR LIBRARY</span>
                 <span class="po-muted">Load into 3D viewer or copy to R1</span>
             </div>
-            <LibraryPanel Compact="true" InitialView="@_libraryView" Brains="@Brains" Store="@_lib?.Store" OnUseSkill="UseSkillFromLibrary" OnUseBrain="UseBrainFromLibrary" />
+            <LibraryPanel InitialView="@_libraryView" Brains="@Brains" Store="@_lib?.Store"
+                          ActiveBrainPath="@(BehaviourCatalog.IsBrain(_pick) ? BehaviourCatalog.IdOf(_pick) : null)"
+                          ActiveBrainStage="@_activeBrainStage"
+                          OnUseSkill="UseSkillFromLibraryAsync" OnUseBrain="UseBrainFromLibraryAsync"
+                          OnBrainCopied="OnBrainCopiedFromLibrary" />
         </div>
     };
 
@@ -307,19 +306,21 @@
         _fromLink = false;
     }
 
-    private void UseSkillFromLibrary(LibraryPanel.SkillPick pick)
+    private async Task UseSkillFromLibraryAsync(LibraryPanel.SkillPick pick)
     {
         _pick = BehaviourCatalog.SkillKey(pick.SkillId);
         _env = BehaviourCatalog.Stand;
         _sessionVersion = pick.Version;
-        _autoPlay = false;
+        _autoPlay = pick.AutoPlay;
+        if (pick.AutoPlay)
+        {
+            _playRequestId++;
+        }
         _fromLink = true;
-        _modalBrain = null;
-        _modalSkillId = pick.SkillId;
-        _modalSkillVersion = pick.Version;
+        await ScrollStep2TopAsync();
     }
 
-    private void UseBrainFromLibrary(string path)
+    private async Task UseBrainFromLibraryAsync(string path)
     {
         _pick = BehaviourCatalog.BrainKey(path);
         _env = BehaviourCatalog.GroupOf(_pick, Brains);
@@ -327,16 +328,31 @@
         _sessionVersion = null;
         _autoPlay = false;
         _fromLink = false;
-        _modalSkillId = null;
-        _modalSkillVersion = null;
-        _modalBrain = Brains.FirstOrDefault(b => b.Path == path);
+        await ScrollStep2TopAsync();
     }
 
-    private void CloseModal()
+    private void OnBrainCopiedFromLibrary(LibraryPanel.BrainCopyNotice notice)
     {
-        _modalBrain = null;
-        _modalSkillId = null;
-        _modalSkillVersion = null;
+        _copiedBrainPath = notice.Path;
+        _copiedBrainStage = notice.Stage;
+        _copiedBrainSeq++;
+    }
+
+    private async Task ScrollStep2TopAsync()
+    {
+        try
+        {
+            _consoleJs ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/console/console.js");
+            await _consoleJs.InvokeVoidAsync("scrollStep2Top");
+        }
+        catch (JSException)
+        {
+            // scrolling is a progressive enhancement
+        }
+        catch (JSDisconnectedException)
+        {
+            // circuit disconnected
+        }
     }
 
     /// <summary>The head-skill panel moved off a skill that cannot play: show what it chose.</summary>
@@ -348,9 +364,20 @@
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         Ui.Changed -= OnChanged;
         _pollLease?.Dispose();
+        try
+        {
+            if (_consoleJs is not null)
+            {
+                await _consoleJs.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // page is going away
+        }
     }
 }

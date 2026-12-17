@@ -1,5 +1,5 @@
 @using System.Globalization
-@using PoRobotTrain.Client.Features.Skills
+@using PoRobotTrain.Client.Features.Dashboard.Twin
 @implements IDisposable
 @inject RobotApiClient Api
 @inject UiState Ui
@@ -48,34 +48,10 @@
         </div>
 
         <Twin3DView @ref="_virtualTwin" Actual="VirtualQ" WantReal="false" RealConnected="false" Camera="iso" Environment="@Environment" Job="@_status?.Job" Results="@_status?.Results"
-                    PrimaryJoint="@Virtual?.PrimaryJoint" Simple="false" />
+                    PrimaryJoint="@Virtual?.PrimaryJoint" />
         @Readout(Virtual, "#8ab8ff", "Preview plays here so you can verify how the motion should look.")
-        <details class="ops-details ready-joints">
-            <summary>Virtual joint positions (@(VirtualQ is { Length: >= 26 } ? $"26 joints · {UiFormat.Age(Virtual!.AgeS)}" : "no preview yet"))</summary>
-            @if (VirtualQ is { Length: >= 26 } vq)
-            {
-                <div class="ready-joints__grid">
-                    @foreach (var grp in RobotJointCatalog.GroupOrder)
-                    {
-                        var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
-                        <div class="ready-joints__grp">
-                            <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
-                            @foreach (var j in items)
-                            {
-                                <div class="ready-joints__row">
-                                    <span>@j.DisplayLabel</span>
-                                    <b>@($"{vq[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
-                                </div>
-                            }
-                        </div>
-                    }
-                </div>
-            }
-            else
-            {
-                <div class="po-muted">Press Play below to simulate and inspect all 26 virtual joint angles.</div>
-            }
-        </details>
+        <JointGrid Summary="@($"Virtual joint positions ({(VirtualQ is { Length: >= 26 } ? $"26 joints · {UiFormat.Age(Virtual!.AgeS)}" : "no preview yet")})")"
+                   Angles="VirtualQ" EmptyText="Press Play below to simulate and inspect all 26 virtual joint angles." />
         @Library
     </div>
 
@@ -108,8 +84,8 @@
 
         @if (RealConnected)
         {
-            <Twin3DView Actual="RealQ" Sim="@(_ghost ? VirtualQ : null)" Temps="@Real?.TempsC" WantReal="true" RealConnected="true"
-                        Camera="iso" Environment="@Environment" Job="@_status?.Job" Results="@_status?.Results" PrimaryJoint="@Real?.PrimaryJoint" Simple="false" />
+            <Twin3DView Actual="RealQ" Sim="@(_ghost ? VirtualQ : null)" Temps="@Real?.TempsC" Preview="@_manualPreview" OnFeedback="@(fb => _manualFeedback = fb)" WantReal="true" RealConnected="true"
+                        Camera="iso" Environment="@Environment" Job="@_status?.Job" Results="@_status?.Results" PrimaryJoint="@Real?.PrimaryJoint" />
             <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: overlay virtual target over real R1 (purple = differs &gt; 2°)</label>
             @Readout(Real, "#ffb170", "Tracks your physical R1 live once connected.")
         }
@@ -131,7 +107,8 @@
                 }
             </div>
             <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" Compact="true"
-                                 OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint" Simple="false" />
+                                 OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint"
+                                 OnPreviewChanged="@(p => _manualPreview = p)" ExternalFeedback="@_manualFeedback" />
         </details>
     </div>
 
@@ -155,7 +132,7 @@
         {
             <div class="prep-bar" role="status">
                 <span>@_prepareNote</span>
-                <RadzenButton class="po-plain po-chip" Click="CancelPrepare">Cancel</RadzenButton>
+                <RadzenButton class="po-plain po-chip" Click="CancelPrepareAsync">Cancel</RadzenButton>
             </div>
         }
         else if (CanPrepare)
@@ -231,6 +208,9 @@
     /// <summary>The Library's "Play" link: start the skill on the virtual robot right away.</summary>
     [Parameter] public bool AutoPlay { get; set; }
 
+    /// <summary>Monotonic nonce incremented each time the user clicks Play in the Library (works even when already mounted).</summary>
+    [Parameter] public int PlayRequestId { get; set; }
+
     /// <summary>The skill was named by a link: open on it even if it still needs training.</summary>
     [Parameter] public bool FromLink { get; set; }
 
@@ -247,6 +227,9 @@
     private static readonly HashSet<string> RealJobs = new(StringComparer.OrdinalIgnoreCase) { "check", "run", "move_real", "snapshot", "monitor", "push" };
 
     private Twin3DView? _virtualTwin;
+    private TwinPreview? _manualPreview;
+    private TwinFeedback _manualFeedback = TwinFeedback.Empty;
+    private int _handledPlayRequestId;
     private RobotStatusDto? _status;
     private bool _online;
     private string _behaviour = "neck_turn";
@@ -510,22 +493,34 @@
             if (b != _behaviour)
             {
                 await SelectAsync(b, _amp);
+                await ResetVirtualPoseAsync();
             }
+        }
+        if (PlayRequestId > _handledPlayRequestId)
+        {
+            _handledPlayRequestId = PlayRequestId;
+            await ResetVirtualPoseAsync();
+            await TriggerAutoPlayAsync();
         }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && AutoPlay)
+        if (firstRender && AutoPlay && PlayRequestId == 0)
         {
-            for (var i = 0; i < 20 && !IsIdle; i++)
-            {
-                await Task.Delay(250);
-            }
-            if (IsIdle && Ready)
-            {
-                await PlayVirtualAsync();
-            }
+            await TriggerAutoPlayAsync();
+        }
+    }
+
+    private async Task TriggerAutoPlayAsync()
+    {
+        for (var i = 0; i < 20 && !IsIdle; i++)
+        {
+            await Task.Delay(250);
+        }
+        if (IsIdle && Ready)
+        {
+            await PlayVirtualAsync();
         }
     }
 
@@ -654,7 +649,18 @@
 
     private Task ResetVirtualPoseAsync() => _virtualTwin is not null ? _virtualTwin.ResetNeutralAsync() : Task.CompletedTask;
 
-    private void CancelPrepare() => _prepareCts?.Cancel();
+    private async Task CancelPrepareAsync()
+    {
+        _prepareCts?.Cancel();
+        try
+        {
+            await Api.StopAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // backend already idle or unreachable
+        }
+    }
 
     private async Task<bool> WaitJobDoneAsync(string expectedJob, CancellationToken ct)
     {

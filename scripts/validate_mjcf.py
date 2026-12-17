@@ -35,7 +35,7 @@ for name in ("r1_twin.xml", "r1_twin_stand.xml", "scene_ground.xml", "scene_stan
             check(False, f"limits mismatch {j['name']} {m.jnt_range[i]} vs {j['limits']}")
     pelvis_id = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "pelvis")
     mass = float(m.body_subtreemass[pelvis_id])
-    check(29.5 < mass < 30.6, f"robot mass {mass:.3f} kg (28.93 body + 1.22 head)")
+    check(28.5 < mass < 29.6, f"robot mass {mass:.3f} kg (MASS_TARGET_KG = 29.0)")
     check(mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, "head_rgbd") >= 0, "head camera present")
     check(mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SITE, "imu") >= 0, "imu site present")
 

@@ -51,10 +51,21 @@ jobs:
 
       - name: Test-tier caps (Unit <= 100, Integration <= 50)
         run: |
-          count() { python -m pytest -m "$1" --co -q | awk -F': ' '/: [0-9]+$/ {s+=$2} END {print s+0}'; }
-          unit=$(count "not integration"); integ=$(count integration)
-          echo "pytest unit=$unit integration=$integ"
-          test "$unit" -le 100 && test "$integ" -le 50
+          python - <<'PY'
+          import pytest
+          class Counter:
+              unit = integ = 0
+              def pytest_collection_modifyitems(self, items):
+                  for item in items:
+                      if item.get_closest_marker("integration"):
+                          self.integ += 1
+                      else:
+                          self.unit += 1
+          c = Counter()
+          rc = pytest.main(["--co", "-q"], plugins=[c])
+          print(f"pytest unit={c.unit} integration={c.integ}")
+          raise SystemExit(0 if rc == 0 and c.unit <= 100 and c.integ <= 50 else 1)
+          PY
 
   dotnet:
     runs-on: ubuntu-latest
@@ -66,6 +77,12 @@ jobs:
         with:
           global-json-file: global.json
           # no `cache: true`: it needs packages.lock.json, which this repo does not use (CI failure on 7bf965b)
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'src/**/*.csproj', 'tests/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Format, build & test
         run: |
@@ -93,11 +110,23 @@ jobs:
           global-json-file: global.json
           # no `cache: true`: it needs packages.lock.json, which this repo does not use (CI failure on 7bf965b)
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'src/**/*.csproj', 'tests/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: RobotControl/pyproject.toml
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('Directory.Packages.props') }}
+          restore-keys: playwright-${{ runner.os }}-
 
       - name: Browser tier
         env:
@@ -111,6 +140,7 @@ jobs:
     # Deploy only when the showcase's inputs changed: web/ and what web/build.py copies from the client's wwwroot.
     # Compared against the commit the live site serves (X-Commit), not the previous push: a showcase change pushed
     # during a red streak never deployed, and diffing push-to-push hid it once CI went green (live stuck on 87f2a4e).
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       site: ${{ steps.diff.outputs.site }}

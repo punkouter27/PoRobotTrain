@@ -159,14 +159,14 @@ public sealed class EveryRouteTests(BrowserFixture fx)
           const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
           let adapter = false;
           if (navigator.gpu) { try { adapter = !!(await navigator.gpu.requestAdapter()); } catch (e) { adapter = false; } }
-          const badge = document.querySelector('.twin-badge');
+          const canvas = document.querySelector('.twin-canvas[data-backend]');
           return { webGl2: !!gl, renderer: gl ? String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '',
-                   gpuApi: 'gpu' in navigator, gpuAdapter: adapter, badge: badge ? badge.textContent.trim() : '' };
+                   gpuApi: 'gpu' in navigator, gpuAdapter: adapter, badge: canvas ? (canvas.getAttribute('data-backend') || '') : '' };
         }
         """;
 
     /// <summary>The 3D virtual robot starts a GPU backend: WebGL2 always; when headed (hardware acceleration) the
-    /// browser must also hand out a WebGPU adapter. The app's own badge says which backend it chose.</summary>
+    /// browser must also hand out a WebGPU adapter. The canvas data-backend attribute reports which backend it chose.</summary>
     [Fact]
     public async Task VirtualRobotStartsAGpuBackend()
     {
@@ -174,10 +174,10 @@ public sealed class EveryRouteTests(BrowserFixture fx)
         try
         {
             await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.NetworkIdle });
-            await page.Locator(".twin-badge").First.WaitForAsync(new() { Timeout = 60000 });
+            await page.Locator(".twin-canvas[data-backend]").First.WaitForAsync(new() { Timeout = 60000 });
             var g = await page.EvaluateAsync<Gpu>(GpuScript);
             Assert.True(g.WebGl2, "no WebGL2 context");
-            Assert.Matches("^(WebGPU|WebGL2) ", g.Badge);
+            Assert.Matches("^(WebGPU|WebGL2)$", g.Badge);
             if (BrowserFixture.Headed)
             {
                 Assert.True(g.GpuApi && g.GpuAdapter, $"headed run without a WebGPU adapter (renderer {g.Renderer})");

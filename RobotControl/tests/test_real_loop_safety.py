@@ -61,7 +61,8 @@ def _state(jm, t=0.0):
 def _runner(tmp_path, jm, itf, **kw):
     onnx_path, _yaml, deploy = make_level0_bundle(tmp_path, jm)
     itf.connect()
-    return PolicyRunner(itf, OnnxPolicy(onnx_path), deploy, jm, log_dir=None, realtime=False, status_hz=0, **kw)
+    kw.setdefault("status_hz", 0)
+    return PolicyRunner(itf, OnnxPolicy(onnx_path), deploy, jm, log_dir=None, realtime=False, **kw)
 
 
 # ------------------------------------------------------------------ SafetyGuard
@@ -97,11 +98,14 @@ def check_ramp_reaches_the_start_pose_through_the_guard(tmp_path, jm):
     i = jm.index_of("right_elbow_joint")
     q0[i] += 0.3
     itf = FakeR1(jm, q0)
-    r = _runner(tmp_path, jm, itf)
+    ticks = []
+    r = _runner(tmp_path, jm, itf, status_hz=5.0, status_fn=lambda d: ticks.append(dict(d)))
     assert r.ramp_to(r.hold_full, duration_s=0.5)
     active = r.kp_full > 0
     assert np.allclose(itf.q[active], r.hold_full[active], atol=1e-6)
     assert not r.tripped and r.last_report is not None
+    assert len(ticks) >= 2 and all(tk["phase"] == "ramp" for tk in ticks)
+    assert r.phase != "ramp"
 
 
 def check_active_joint_scope_masks_every_other_policy_joint(tmp_path, jm):
@@ -258,7 +262,7 @@ def check_balance_hold_handoff_phases_quiet_gate_and_recovery(jm):
     assert not out2["skill_started"] and "skill" not in out2["phase_history"]
     assert out2["phase_history"] == ["balance_pre", "balance_post"]
 
-    # 3. Mid-skill tilt > 18 deg triggers early blend_out back to balance_post without tripping SafetyGuard
+    # 3. Mid-skill tilt > 18 deg triggers fast recovery (<=0.05 s) back to balance_post and resets balance_last_action
     itf3 = FakeR1(jm)
     itf3.connect()
     r3 = PolicyRunner(
@@ -271,19 +275,23 @@ def check_balance_hold_handoff_phases_quiet_gate_and_recovery(jm):
         status_hz=0,
         balance_policy=OnnxPolicy(onnx),
         balance_hold_s=0.1,
-        blend_s=0.08,
+        blend_s=0.25,
         recover_tilt_deg=18.0,
     )
     r3.SHUTDOWN_DAMPING_S = 0.0
     tilt20 = np.radians(20.0)
-    for k in range(30):
+    recovery_ticks = 0
+    for k in range(40):
         t = k * r3.dt
         if r3.phase == "skill":
             itf3.quat = np.array([np.cos(tilt20 / 2), 0.0, np.sin(tilt20 / 2), 0.0])
+        elif r3.phase == "blend_out" and r3._recovered_early:
+            recovery_ticks += 1
         r3.step_once(t)
         if r3.phase == "balance_post":
             break
     assert r3._recovered_early and r3.phase == "balance_post" and not r3.tripped
+    assert recovery_ticks <= 3  # 0.05 s fast recovery instead of 0.25 s (~12 ticks)
 
     # 4. unite_runner refuses a non-standing (gantry) balance brain
     with pytest.raises(SystemExit, match="standing"):

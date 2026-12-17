@@ -103,41 +103,14 @@ conventions: `unitreerobotics/unitree_rl_mjlab`. Real-robot interface: `unitreer
 
 ## Browser twin (Blazor control UI)
 
-The control UI shows a live three.js / WebGPU twin with limit, error and temperature tints, a Rapier check of
-slider-preview poses and browser-side policy parity on `/diag`. Build its assets with
+The control UI shows a live three.js / WebGPU twin with limit, error and temperature tints and a Rapier check of
+slider-preview poses. Build its assets with
 `scripts/build_web_twin.py --compress`; details and the library-by-library map are in `docs/web_twin.md`.
-
-## Voice
-
-**Voice commands** (`docs/voice.md`), served by the behaviour service (`python -m robotcontrol.behaviours.service`;
-API contract `docs/service_api.md`): a lexical intent matcher that only *suggests* a selection. The web app's
-voice and "Ask" box were removed on 2026-12-07; the service endpoint remains.
 
 ## Operator console
 
-The Blazor UI opens on a short "What do you want to do?" chooser (try a motion on the twin, check the real robot, run on
-the real robot). Running on the robot shows its four gates as a progress bar; expert tools stay behind the
-**Advanced** switch, and a header badge always says TWIN ONLY or REAL ROBOT CONNECTED.
-
-The behaviour service also provides 20 features modelled on the Unitree Explore app. Since 2026-12-07 the Blazor UI
-has two tabs: **Run** (`/`: a head skill, a brain, one joint or the leg sweeps, always in three steps: 1 Ready,
-2 and 3 for what was chosen) and **Library** (`/skills`). **System** (`/system`: monitoring and session limits) opens
-from the robot status chip at the top right, and the **?** beside it opens a Help drawer with `docs/*.md` for the
-open page. The motion, pose, mode, calibration-wizard and network-profile screens were removed (their service
-endpoints remain). The red **STOP REAL ROBOT** button (`Esc`) sits in step 1 (Ready) of the Run page only
-(`docs/prd.md` B1); simulation work has its own Stop buttons.
-The contract is in `docs/service_api.md` sections 4-7 and the code is in `RobotControl/behaviours/console.py`.
-
-| Area | Features |
-|---|---|
-| Monitoring (read-only) | Health summary, alarm and fault log (CSV export), battery estimate, motor temperature trends, head camera (twin view), versions and policy gates, IMU check |
-| Control (simulation only) | Modes (damp / hold / zero torque), named poses, record and replay (teach mode), timeline editor, local motion store (checksummed import/export), session limits that can only tighten |
-| Setup | Joint zero-offset wizard (stored, never applied), network and connection profiles |
-| Help | `docs/*.md` per page, and a local chat assistant with memory that answers status questions and stays suggest-only |
-
-Poses, motions and modes power several joints at once, so they run only on the simulated stand twin (practice,
-headless); the service refuses target `real`. The operator's motions, profiles and offsets
-live in the git-ignored `RobotControl/user_data/`.
+The Blazor UI has one main **Run** workspace (`/`) with the 3-step robot workflow (1 Physical Robot Diagnostics, 2 Virtual Robot 3D Environment & Copy to Robot, 3 Activate & Control on Physical R1), an integrated **Library** view (head skills and whole-body UNITE brains), and **Tools** (One joint, Leg sweeps). **System** (`/system`: monitoring and session limits) opens from the R1 status chip at the top right, and **?** opens the Help drawer with operator guides from `docs/*.md`. The red **STOP REAL ROBOT** button (`Esc`) sits in Step 1 (Ready) of the Run page only (`docs/prd.md`).
+The contract is in `docs/service_api.md` and the code is in `RobotControl/behaviours/console.py` and `unite_desk.py`.
 
 ## Real robot (Level 0 on the stand)
 

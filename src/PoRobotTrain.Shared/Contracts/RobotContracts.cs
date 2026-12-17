@@ -220,7 +220,8 @@ public sealed record TelemetryReadoutDto(
     [property: JsonPropertyName("mode_machine")] int? ModeMachine,
     [property: JsonPropertyName("active_motors")] int? ActiveMotors,
     [property: JsonPropertyName("source")] string? Source,
-    [property: JsonPropertyName("age_s")] double AgeS);
+    [property: JsonPropertyName("age_s")] double AgeS,
+    [property: JsonPropertyName("base")] BasePoseDto? Base = null);
 
 public sealed record SimCalibrationDto(
     [property: JsonPropertyName("control_delay_ms")] double ControlDelayMs,

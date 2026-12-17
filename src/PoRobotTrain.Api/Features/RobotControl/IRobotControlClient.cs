@@ -15,10 +15,7 @@ public interface IRobotControlClient
     Task<CommandResultDto> StopAsync(CancellationToken ct = default);
     Task<byte[]> GetViewPngAsync(string? mode = null, string? cam = null, int? j = null, double? deg = null, CancellationToken ct = default);
 
-    // voice (docs/service_api.md)
-    Task<AssistantInterpretResponse> InterpretAsync(AssistantInterpretRequest request, CancellationToken ct = default);
-
-    // operator console (docs/service_api.md sections 4-7): forwarded unchanged, status code and body included
+    // operator console (docs/service_api.md): forwarded unchanged, status code and body included
     Task<ForwardResult> ForwardAsync(HttpMethod method, string pathAndQuery, byte[]? body, CancellationToken ct = default);
 }
 

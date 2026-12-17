@@ -15,8 +15,10 @@
     }
     else
     {
-        <canvas @ref="_canvas" class="twin-canvas" aria-label="Live 3D Unitree R1 virtual robot on its test stand"></canvas>
-        @if (_ready && !Simple)
+        <canvas @ref="_canvas" class="twin-canvas"
+                data-backend="@(_info is null ? null : _info.Backend == "webgpu" ? "WebGPU" : "WebGL2")"
+                aria-label="Live 3D Unitree R1 virtual robot on its test stand"></canvas>
+        @if (_ready)
         {
             <div class="twin-cam-bar" role="group" aria-label="3D camera presets">
                 @foreach (var (id, label) in CamPresets)
@@ -30,7 +32,7 @@
                               Click="ToggleSyncAsync">Sync</RadzenButton>
             </div>
         }
-        @if (_info is not null && !Simple)
+        @if (_info is not null && ShowDebug)
         {
             <div class="twin-badge">
                 @(_info.Backend == "webgpu" ? "WebGPU" : "WebGL2") · glTF @($"{_info.GlbBytes / 1024.0:0} KB")@(_info.Draco ? " Draco" : string.Empty) · FK @(_info.FkOk ? "✓ MuJoCo" : "✗")
@@ -43,19 +45,12 @@
     }
 </div>
 
-@if (!_failed && !Simple)
+@if (!_failed && ShowDebug)
 {
-    @if (ShowInspector)
-    {
+    <details class="ops-details twin-insp">
+        <summary>3D legend &amp; FK coordinates</summary>
         @InspectorBody
-    }
-    else
-    {
-        <details class="ops-details twin-insp">
-            <summary>3D legend &amp; FK coordinates</summary>
-            @InspectorBody
-        </details>
-    }
+    </details>
 }
 
 @code {
@@ -70,6 +65,7 @@
     [Parameter] public double[]? Actual { get; set; }
     [Parameter] public double[]? Sim { get; set; }
     [Parameter] public int[]? Temps { get; set; }
+    [Parameter] public BasePoseDto? Base { get; set; }
     [Parameter] public bool WantReal { get; set; }
     [Parameter] public bool RealConnected { get; set; }
     [Parameter] public string Camera { get; set; } = "iso";
@@ -81,11 +77,8 @@
     [Parameter] public string? PrimaryJoint { get; set; }
     [Parameter] public string FallbackUrl { get; set; } = "/api/robot/view.png";
     [Parameter] public EventCallback<TwinFeedback> OnFeedback { get; set; }
-    /// <summary>Just the robot: no toolbar, legend, renderer badge or end-effector coordinates (Advanced shows them).</summary>
-    [Parameter] public bool Simple { get; set; }
-
-    /// <summary>When false (default), tucks the 7-color legend and FK coordinates into a one-click Inspector drawer.</summary>
-    [Parameter] public bool ShowInspector { get; set; }
+    /// <summary>When true, displays the technical renderer badge and 3D legend / FK coordinates drawer.</summary>
+    [Parameter] public bool ShowDebug { get; set; }
 
     private RenderFragment InspectorBody => __builder =>
     {
@@ -280,7 +273,8 @@
                 Job,
                 Results?.ToDictionary(kv => kv.Key, kv => new TwinJobResult(kv.Value.Ok)),
                 PrimaryJoint,
-                RealConnected);
+                RealConnected,
+                Base is { Pos.Count: 3, Quat.Count: 4 } bp ? new TwinBasePose([.. bp.Pos], [.. bp.Quat]) : null);
             var json = JsonSerializer.Serialize(state, TwinInteropJsonContext.Default.TwinState);
             if (json == _lastStateJson)
             {

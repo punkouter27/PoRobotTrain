@@ -1,21 +1,21 @@
 {
   "_doc": "Showcase content. web/build.py turns this into dist/index.html; screenshots are copied from web/assets/ at build time.",
   "title": "PoRobotTrain",
-  "tagline": "A Unitree R1 humanoid digital twin: train in MuJoCo, watch the same ONNX policy in a browser 3D viewer, run it on the real robot.",
+  "tagline": "A Unitree R1 humanoid digital twin and hardware runner: rehearse calibrated UNITE brains in MuJoCo, preview in a browser 3D viewer, deploy to the real robot.",
   "repo": "https://github.com/punkouter27/PoRobotTrain",
   "intro": [
-    "PoRobotTrain trains behaviours for a Unitree R1 EDU humanoid (26 motors) with reinforcement learning in headless MuJoCo, plays the same ONNX file back in a WebGPU three.js 3D viewer in the browser, then runs that ONNX file with the same controller code on the real robot through onnxruntime and Unitree SDK2.",
-    "It starts trivially safe and grows level by level. Level 0 hangs the robot on its stand and moves only the head and one arm; the operator console moves the virtual robot first and only then unlocks a read-only connection check and the real robot."
+    "PoRobotTrain is the digital twin and hardware runner console for a Unitree R1 EDU humanoid (26 motors). It plays finished UNITE brains and coded stand moves in headless MuJoCo, previews them in a WebGPU three.js 3D viewer in the browser, calibrates sim-to-real parity, and deploys verified ONNX policies through onnxruntime and Unitree SDK2.",
+    "It starts safely on the stand and progresses step by step: virtual rehearsal comes first, read-only connection checks verify hardware health, and robot_gate validates every ONNX brain before it can run on the physical R1."
   ],
   "facts": [
-    ["Physics", "Headless MuJoCo 4.1.0 in Python: 5 ms step, the only simulator"],
-    ["Policy", "PPO, 50 Hz, one ONNX file for the simulator, the browser viewer and the robot"],
-    ["Viewer", "three.js on WebGPU: the interactive twin below and the operator console's 3D view"],
-    ["Safety", "Stand-mounted Level 0, virtual run first, emergency stop on the remote"]
+    ["Physics", "Headless MuJoCo 4.1.0 in Python: 5 ms step, 50 Hz policy playback"],
+    ["Brains", "UNITE role-contract ONNX policies (131-obs / 28-act) plus coded stand moves, gated by robot_gate"],
+    ["Viewer", "three.js on WebGPU: self-hosted interactive 3D twin below and in the operator console"],
+    ["Safety", "Stand-mounted rehearsal first, read-only preflight, emergency stop always armed"]
   ],
   "screenshots": [
     {"src": "web/assets/console_operate_playing.png", "caption": "The web console playing a move on the virtual robot in the browser 3D viewer (WebGPU); the real R1 stays locked until it is connected"},
-    {"src": "web/assets/console_skills.png", "caption": "Skills: every trained skill with its accuracy, versions and gates, ready to play or copy to the robot"}
+    {"src": "web/assets/console_skills.png", "caption": "Library: UNITE brains and coded moves with version history, validation gates, and one-click virtual rehearsal or robot push"}
   ],
   "extra_files": []
 }

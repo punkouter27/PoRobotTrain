@@ -6,8 +6,7 @@
 // pelvis pose the service's headless MuJoCo reports, the course (boxes, checkpoint rings) is drawn from its geometry
 // and the camera follows the robot.
 import * as THREE from "three/webgpu";
-import { abs, color, dot, float, mix, normalView, pass, positionViewDirection, pow, sin, time, uniform } from "three/tsl";
-import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { abs, color, dot, float, mix, normalView, positionViewDirection, pow, sin, time, uniform } from "three/tsl";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -98,6 +97,8 @@ class Twin {
     this.environment = this._normEnv(opts.environment ?? (this.mode === "walk" ? "field" : "stand"));
     this.syncEnabled = opts?.syncCameras !== false && opts?.syncCameras !== "false";
     this.walk = null; // walk mode: { rootPos, rootQuat, angles target, geometry key, ... }
+    this._rootPosTarget = null; // field / supine root pose streamed from MuJoCo telemetry
+    this._rootQuatTarget = null;
     this.state = {};
     this.angles = null; // displayed (smoothed) angles
     this.target = null;
@@ -105,8 +106,6 @@ class Twin {
     this.ghostOn = true;
     this.overlayMode = "status"; // #6: "status" | "thermal" | "torque" | "error"
     this.focusJoint = -1;
-    this.cableOn = false;
-    this.bloomOn = false;
     this.studioIblOn = true;
     this.comTrailPts = [];
     this.feedback = { self: [], stand: [] };
@@ -189,20 +188,6 @@ class Twin {
     grid.position.y = 0.001;
     scene.add(grid);
     this.workshopGrid = grid;
-
-    // #9 WebGPU selective post-processing bloom (emissive > 0.9 only; enabled on demand via setBloom)
-    if (this.backend === "webgpu") {
-      try {
-        const Pipeline = THREE.RenderPipeline ?? THREE.PostProcessing; // renamed in three r18x
-        const pp = new Pipeline(r);
-        const scenePass = pass(scene, this.camera);
-        const sceneColor = scenePass.getTextureNode("output");
-        pp.outputNode = sceneColor.add(bloom(sceneColor, 0.35, 0.4, 0.9));
-        this._postProcessing = pp;
-      } catch (e) {
-        console.warn("[twin] WebGPU post-processing unavailable", e);
-      }
-    }
 
     this.zUp = new THREE.Group();
     this.zUp.rotation.x = -Math.PI / 2; // MuJoCo z-up -> three.js y-up
@@ -378,16 +363,37 @@ class Twin {
     this.zUp.add(g);
   }
 
+  _resetEnvPelvis(env = this.environment) {
+    for (const rig of [this.robot, this.ghost]) {
+      const pelvis = rig?.bodies?.get("pelvis")?.node;
+      if (!pelvis) continue;
+      if (env === "supine") {
+        pelvis.position.set(...SUPINE_PELVIS);
+        pelvis.quaternion.copy(SUPINE_QUAT);
+      } else if (env === "field") {
+        pelvis.position.set(...WALK_IDLE_PELVIS);
+        pelvis.quaternion.copy(this._standPelvisQuat ?? new THREE.Quaternion());
+      } else {
+        pelvis.position.copy(this._standPelvisPos ?? new THREE.Vector3(0, 0, 1.0));
+        pelvis.quaternion.copy(this._standPelvisQuat ?? new THREE.Quaternion());
+      }
+    }
+  }
+
   /** Switch between the 3 virtual environments: "stand" (on the stand), "supine" (lying on back), "field" (open field). */
   setEnvironment(env, moveCamera = true) {
     const next = this._normEnv(env);
     this.environment = next;
+    this._rootPosTarget = null;
+    this._rootQuatTarget = null;
+    this._bodyPrev?.clear();
+    this._bodyAct?.clear();
+    this._focusSeenAt = -Infinity;
     if (this.standGroup) this.standGroup.visible = next === "stand" && this.mode !== "walk";
     if (this.supineGroup) this.supineGroup.visible = next === "supine";
     if (this.fieldGroup) this.fieldGroup.visible = next === "field";
     if (this.workshopFloor) this.workshopFloor.visible = next !== "field";
     if (this.workshopGrid) this.workshopGrid.visible = next !== "field";
-    if (this._cableLine) this._cableLine.visible = this.cableOn && next === "stand" && this.mode !== "walk";
 
     if (next === "field") {
       this.scene.background = new THREE.Color("#112033");
@@ -398,20 +404,7 @@ class Twin {
     }
 
     if (!this.walk) {
-      for (const rig of [this.robot, this.ghost]) {
-        const pelvis = rig?.bodies?.get("pelvis")?.node;
-        if (!pelvis) continue;
-        if (next === "supine") {
-          pelvis.position.set(...SUPINE_PELVIS);
-          pelvis.quaternion.copy(SUPINE_QUAT);
-        } else if (next === "field") {
-          pelvis.position.set(...WALK_IDLE_PELVIS);
-          pelvis.quaternion.copy(this._standPelvisQuat ?? new THREE.Quaternion());
-        } else {
-          pelvis.position.copy(this._standPelvisPos ?? new THREE.Vector3(0, 0, 1.0));
-          pelvis.quaternion.copy(this._standPelvisQuat ?? new THREE.Quaternion());
-        }
-      }
+      this._resetEnvPelvis(next);
     }
 
     if (moveCamera && this.mode !== "walk") {
@@ -561,9 +554,8 @@ class Twin {
   }
 
   /**
-   * One animation-loop tick. While something moves (joints easing toward a new target, the camera, walk mode,
-   * bloom, the cable) every frame is drawn; a still robot is redrawn every IDLE_MS (PULSE_MS while a status
-   * colour pulses).
+   * One animation-loop tick. While something moves (joints easing toward a new target, the camera, walk mode)
+   * every frame is drawn; a still robot is redrawn every IDLE_MS (PULSE_MS while a status colour pulses).
    * Drawing a static scene 60 times a second kept the browser's GPU process busy for nothing (see init()).
    */
   _frame() {
@@ -581,32 +573,37 @@ class Twin {
         return next;
       });
       this._applyPose(this.robot, this.angles);
+      if (this.environment !== "stand" && this._rootPosTarget && this._rootQuatTarget) {
+        const pelvis = this.robot?.bodies?.get("pelvis")?.node;
+        if (pelvis) {
+          const prevPos = pelvis.position.clone();
+          pelvis.position.lerp(this._rootPosTarget, k);
+          pelvis.quaternion.slerp(this._rootQuatTarget, k);
+          const posVel = pelvis.position.distanceTo(prevPos) / Math.max(dt, 0.005);
+          if (posVel > 0.002 || pelvis.quaternion.angleTo(this._rootQuatTarget) > 0.003) {
+            maxVel = Math.max(maxVel, posVel * 100 + 1);
+          }
+          const gPelvis = this.ghost?.bodies?.get("pelvis")?.node;
+          if (gPelvis && this.ghost?.root?.visible) {
+            gPelvis.position.copy(pelvis.position);
+            gPelvis.quaternion.copy(pelvis.quaternion);
+          }
+        }
+      }
     }
     if (!this.walk) this._autoFocus(dt);
     const camMoved = this.controls.update();
-    // #18 Umbilical cable async step in Rapier worker (stand mode)
-    if (this.cableOn && this.mode !== "walk" && this.checker?.stepCable && !this._cableBusy) {
-      this._cableBusy = true;
-      this.checker
-        .stepCable(this.angles, dt)
-        .then((res) => res && this._syncCable(res))
-        .catch(() => {})
-        .finally(() => (this._cableBusy = false));
-    }
     const now = performance.now();
     const live =
       this._dirty ||
       camMoved ||
       maxVel > 0.05 ||
-      !!this.walk ||
-      this.bloomOn ||
-      this.cableOn;
+      !!this.walk;
     const gap = live ? (this.softwareGpu ? SOFTWARE_MS : 0) : this._pulsing ? PULSE_MS : IDLE_MS;
     if (now - (this._drawnAt ?? 0) < gap) return;
     this._dirty = false;
     this._drawnAt = now;
-    if (this.bloomOn && this._postProcessing) this._postProcessing.render();
-    else this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
   }
 
   // ------------------------------------------------------------------ auto-focus on the moving bodies
@@ -898,14 +895,26 @@ class Twin {
 
   setCamera(name, broadcast = false) {
     const p = CAMERA_PRESETS[name] ?? CAMERA_PRESETS.iso;
-    const look = ENV_LOOKAT[name] ?? ENV_LOOKAT[this.environment] ?? LOOKAT_MJ;
+    let lookThree;
+    let elDeg = p[1];
+    if (name === "head" && this.robot) {
+      this.zUp?.updateMatrixWorld(true);
+      const headNode = this.robot.bodies.get("head_yaw_link")?.node ?? this.robot.bodies.get("head_pitch_link")?.node;
+      if (headNode) {
+        lookThree = headNode.getWorldPosition(new THREE.Vector3());
+        if (this.environment === "supine") elDeg = -32;
+      }
+    }
+    if (!lookThree) {
+      const look = ENV_LOOKAT[name] ?? ENV_LOOKAT[this.environment] ?? LOOKAT_MJ;
+      lookThree = mjToThree(look);
+    }
     const az = p[0] * fk.DEG;
-    const el = p[1] * fk.DEG;
-    const fwd = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
-    const pos = look.map((v, i) => v - p[2] * fwd[i]);
-    this.camera.position.copy(mjToThree(pos));
-    this.controls.target.copy(mjToThree(look));
-    this._home = { look: mjToThree(look), dist: p[2] }; // where auto-focus returns when the robot is still
+    const el = elDeg * fk.DEG;
+    const fwdThree = mjToThree([Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)]);
+    this.camera.position.copy(lookThree).sub(fwdThree.multiplyScalar(p[2]));
+    this.controls.target.copy(lookThree);
+    this._home = { look: lookThree.clone(), dist: p[2] }; // where auto-focus returns when the robot is still
     this._userCamAt = -Infinity;
     this.controls.update();
     this._dirty = true;
@@ -916,6 +925,12 @@ class Twin {
 
   resetNeutral() {
     if (!this.joints || !this.robot) return;
+    this._rootPosTarget = null;
+    this._rootQuatTarget = null;
+    this._bodyPrev?.clear();
+    this._bodyAct?.clear();
+    this._focusSeenAt = -Infinity;
+    if (!this.walk) this._resetEnvPelvis();
     this.angles = this.joints.map((j) => j.defaultDeg);
     this.target = [...this.angles];
     this._applyPose(this.robot, this.angles);
@@ -939,46 +954,10 @@ class Twin {
     if (this.angles) this._refreshStatus(this.angles);
   }
 
-  /** #18: Toggle visual-only Rapier umbilical cable in stand mode. */
-  setCableVisible(on) {
-    this.cableOn = !!on;
-    if (this._cableLine) this._cableLine.visible = this.cableOn && this.environment === "stand" && this.mode !== "walk";
-  }
-
-  /** #9: Toggle WebGPU selective bloom post-processing. */
-  setBloom(on) {
-    this.bloomOn = !!on && !!this._postProcessing;
-  }
-
   /** #3: Toggle Studio PMREM IBL reflections. */
   setStudioLighting(on) {
     this.studioIblOn = !!on;
     this.scene.environment = this.studioIblOn ? this._envTex ?? null : null;
-  }
-
-  /** #1: Swept-trajectory timeline collision check via Rapier Web Worker. */
-  async checkTimelineJson(keyframesJson) {
-    await this.extras;
-    if (!this.checker?.checkTimelineAsync) return JSON.stringify({ ok: true, breaches: [], samples: 0 });
-    const kfs = JSON.parse(keyframesJson);
-    const res = await this.checker.checkTimelineAsync(kfs, 8, 0.02);
-    return JSON.stringify(res);
-  }
-
-  _syncCable(res) {
-    if (!res?.points?.length) return;
-    if (!this._cableLine) {
-      const geo = new THREE.BufferGeometry();
-      const mat = new THREE.LineBasicNodeMaterial({ color: "#9aa3b5" });
-      this._cableLine = new THREE.Line(geo, mat);
-      this._cableLine.frustumCulled = false;
-      this.zUp.add(this._cableLine);
-    }
-    const flat = [];
-    for (const p of res.points) flat.push(p[0], p[1], p[2]);
-    this._cableLine.geometry.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
-    this._cableLine.material.color.set(res.snag ? "#ffbd42" : "#7c88a1");
-    this._cableLine.visible = this.cableOn && this.environment === "stand" && this.mode !== "walk";
   }
 
   info() {
@@ -1009,6 +988,24 @@ class Twin {
     this.target = actual ?? this.joints.map((j) => j.defaultDeg);
     if (!actual && this.angles) this.target = [...this.angles];
     const cur = actual ?? this.angles;
+
+    // Streamed MuJoCo root pose (field / supine only; keep stand mode pinned to the stand)
+    const base = this.state.base;
+    if (
+      this.mode !== "walk" &&
+      this.environment !== "stand" &&
+      Array.isArray(base?.pos) &&
+      base.pos.length === 3 &&
+      Array.isArray(base?.quat) &&
+      base.quat.length === 4
+    ) {
+      const [qw, qx, qy, qz] = base.quat;
+      this._rootPosTarget = new THREE.Vector3(base.pos[0], base.pos[1], base.pos[2]);
+      this._rootQuatTarget = new THREE.Quaternion(qx, qy, qz, qw).normalize();
+    } else if (this.environment === "stand" || !actual) {
+      this._rootPosTarget = null;
+      this._rootQuatTarget = null;
+    }
 
     // proposed pose while a slider is dragged
     let preview = null;
@@ -1133,6 +1130,18 @@ class Twin {
     SYNC_TWINS.delete(this);
     this.renderer?.setAnimationLoop(null);
     this._resize?.disconnect();
+    this.checker?.dispose?.();
+    this.checker = null;
+    this._envTex?.dispose?.();
+    this._envTex = null;
+    this.scene?.traverse((o) => {
+      if (o.geometry) o.geometry.dispose?.();
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of mats) {
+        m.map?.dispose?.();
+        m.dispose?.();
+      }
+    });
     this.controls?.dispose();
     this.renderer?.dispose();
   }

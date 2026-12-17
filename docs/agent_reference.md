@@ -10,7 +10,7 @@ simulator, deployment, or robot-control path. The file
 `RobotControl/configs/r1_joint_map.yaml` is the source of truth for joint order,
 motor slots, limits, gains, and defaults.
 
-The guide has three parts: **1. Coding standard** (project contracts, the .NET control UI, the Po Game Standard),
+The guide has three parts: **1. Coding standard** (project contracts and the .NET control UI),
 **2. Concurrent work** and **3. Verify the repo** (exact commands).
 
 ## 1. Coding standard
@@ -70,16 +70,13 @@ reorder an observation to make an old brain load, or invent a creature contract:
 - Keep generated models, policies, and external reference checkouts in their
   documented locations. Do not replace or promote a policy without its
   validation gate.
-- Operator console (`RobotControl/behaviours/console.py`, `docs/service_api.md` sections 4-7): poses, motions and
-  modes power several joints, so they stay simulation-only (the service refuses target `real`); the pre-flight
-  checklist and session limits may only add restrictions; zero offsets are stored, never applied to a controller.
-- One client: the Blazor web app (`src/`) works with the R1 on its stand: the brain library (installed brains and
-  their stored sessions; no Train button), every real-robot path (preview, read-only check, pre-flight, confirm,
-  mirror), health, logs, and the WebGPU three.js 3D viewer, the one place to view and play back UNITE ONNX
-  behaviours. Two tabs, Run (`/`) and Library (`/skills`); System (`/system`) opens from the robot status chip and
-  Help from the "?" beside it (2026-12-07: Operate and Run on R1 merged into Run; Sim Lab, the assistant, voice, Teach a
-  pose, the gap check, the calibration wizard and network profiles were removed from the UI; their service endpoints
-  in `docs/service_api.md` remain). The public showcase (`web/`) is a static site.
+- Operator console (`RobotControl/behaviours/console.py`, `docs/service_api.md`): the pre-flight
+  checks and session limits may only add restrictions.
+- One client: the Blazor web app (`src/`) works with the R1 on its stand, lying flat, or in the open field: the
+  consolidated **Run** page (`/`) holds the 3-step workflow (1 Physical Robot Diagnostics, 2 Virtual 3D Environment &
+  Copy to Robot, 3 Activate & Control on R1), the integrated **Library** view (installed head skills and whole-body
+  UNITE brains; no Train button), and **Tools** (One joint, Leg sweeps). **System** (`/system`) opens from the R1
+  status chip and **Help** from the `?` beside it. The public showcase (`web/`) is a static site.
 
 ### Blazor control UI (`src/`, Profile A)
 
@@ -131,76 +128,11 @@ reorder an observation to make an old brain load, or invent a creature contract:
 | Control UI: version stamp in the footer after the content; showcase: sticky 20 px footer on desktop, static on phones | a fixed stamp covered content on phones | `03ff3b2`, `8b5dd01` 2026-11-22 (local) | `git revert` the stamp part |
 | The Blazor control UI is not deployed (local operator console); only `web/` is | it drives the robot | — | — |
 
-### Po Game Standard (Unity / Unreal RL games)
+### Repo hygiene
 
-This repo is one of several independent Po games. Since 2026-11-30 it has no game-engine client (the Unreal client
-was removed); the engine-specific lines below apply to the other Po games, and here the page, version and /diag rules
-apply to `web/` and the Blazor console. It owns every file:
-nothing is generated from, synced with, or required to stay identical to another repository (no "same file in
-every game" headers, no sync scripts that copy into other repos). Third-party code it needs (ML-Agents, MuJoCo
-plugins) is vendored INSIDE this repo at a pinned version. Azure resources may be shared through `PoShared`.
-
-#### Repo skeleton
-```
-README.md   AGENTS.md (< 300-word pointer to docs/AGENTS_REFERENCE.md and docs/agent_reference.md)
-docs/       lowercase, all prose (no DOCS/, no root DESIGN.md/SPEC.md/tasks.md — move them into docs/)
-scripts/    build/publish/helper scripts (Unity: Tools/ is renamed scripts/ unless Unity itself needs it)
-.github/workflows/<one file>.yml   the ONLY workflow
-pyproject.toml with a [tool.ruff] section for any Python in the repo
-```
-No absolute local paths (C:\Users\...) committed anywhere. No build outputs or node_modules tracked.
-
-#### Web page around the game (WebGL template / web viewer)
-- The page chrome is drawn ONCE, by the HTML page, OUTSIDE the game canvas, so it can never overlap the HUD:
-  a 44px top bar (game name top-left, settings gear / fullscreen top-right) and the version `vYYMMDD` bottom-right
-  in the bar's counterpart or a 20px footer strip. The canvas fills the remaining viewport.
-- The in-game HUD does NOT repeat the game name or version (it may show them inside menus, not as corner chrome).
-- Same tokens as the web apps: dark background `#0b0f17`, surface `#121826`, text `#e6e9f2`, muted `#9aa3b5`,
-  accent `#6366f1`, Inter/system-ui font. Text ≥ 4.5:1 contrast.
-
-#### Orientation (C11)
-The canvas fills any viewport (no fixed portrait aspect, no pillarboxing). UI is anchored and DPI-scaled
-(Unity: CanvasScaler "Scale With Screen Size" or UI Toolkit PanelSettings scale-with-screen; Unreal: UMG anchors +
-DPI curve). Must be checked at 1600x900 (landscape) and 450x800 (portrait) — screenshots in the PR/commit notes.
-
-#### Version
-One stamp, UTC `yyMMdd`, computed once by the publish/build script and injected into: index.html, diag.html,
-and the player (`PlayerSettings.bundleVersion` / Unreal ProjectVersion) so `Application.version` matches the page.
-
-#### /diag (games)
-`/diag` (static `diag.html` generated by the publish script) titled **System status**, same layout as the web apps:
-overall banner, then **API / Data / Services** sections. It must LIVE-probe (fetch from the browser, with latency)
-every external dependency the game really calls (leaderboard tables/functions, weather APIs, AI APIs, replay bundles,
-model files), plus the WebGL2 capability and that the build bundle files exist. Nothing hard-coded as "Ready".
-The checks are listed in the repo's own config (e.g. `scripts/webgl.json` → `diagChecks`).
-
-#### In-game diagnostics overlay (C12)
-`Tab` (and a 44px corner button on touch devices) toggles an overlay showing: FPS, current episode reward,
-inference latency (ms, rolling average), curriculum stage. Readable text (≥ 4.5:1 on an opaque panel).
-
-#### Demo mode (C13)
-After 30 s with no input (keyboard, mouse, touch, gamepad) from load or from last input: hide non-essential HUD,
-all agents are driven by the trained policy (inference only), showcase cameras cycle (~6–8 s each); any input
-returns control and the HUD. Idle threshold, camera list and dwell time are editor-tunable assets.
-
-#### Rewards + editor-first config (C9, C10)
-Reward includes penalties for joint torque², joint angular velocity², action rate ‖a_t − a_{t−1}‖², and foot sliding
-(foot planar speed while in contact), each with its own weight. Reward weights, curriculum thresholds, cameras and UI
-references live in ScriptableObjects / `[SerializeField]` (Unity) or DataAssets / `UPROPERTY(EditAnywhere,
-BlueprintReadWrite)` (Unreal); Python trainers (PoPunkouterSoftware for this repo) read the same values from their training config. Changing a
-penalty does not retrain shipped policies — note this in docs when shipped models predate the change.
-
-#### Workflow
-- Unity: the WebGL player is built locally with the EXACT pinned editor (Unity cannot be licensed in CI) by
-  `scripts/publish_webgl.ps1`, which runs EditMode tests first, then builds, zips and publishes a `webgl-*` release.
-  The one workflow: on release → deploy to the game's Static Web App → check the live page AND /diag; on push →
-  Python checks (`ruff check`, `ruff format --check`, `pytest`) only.
-- Unreal: the one workflow builds and deploys the repo's web front (viewer / showcase + /diag) to its Static Web App,
-  after Python checks. The Unreal project must compile from a fresh clone (all plugins vendored in `Plugins/`).
-
-#### Tests
-Python: real pytest tests (collected by pytest, not ad-hoc scripts), ruff clean. Unity: EditMode tests pass before
-every publish. Tests never write into tracked files.
+- Root `README.md`, `AGENTS.md` (short pointer to `docs/agent_reference.md`), lowercase prose under `docs/`, helper scripts under `scripts/`, one CI workflow (`.github/workflows/deploy.yml`), and `pyproject.toml` with `[tool.ruff]`.
+- No absolute local paths (`C:\Users\...`), build outputs, or `node_modules` committed anywhere.
+- Python tests are real pytest tests (collected by pytest) and ruff-clean; tests never write into tracked files.
 
 ## 2. Concurrent work
 

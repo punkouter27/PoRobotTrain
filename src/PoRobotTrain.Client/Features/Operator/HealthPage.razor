@@ -67,29 +67,31 @@
         }
     </section>
 
-    @* docs/prd.md C1: every read-only diagnostics run of the real R1, saved with its date (run it from the Robots page) *@
+    @* docs/prd.md: every read-only diagnostics run of the real R1, saved with its date (run it from the Run page) *@
     <section class="po-card hp-diag ops-span2">
         <div class="sec-hdr"><h2 class="tel-title">DIAGNOSTICS HISTORY (REAL R1)</h2>
             <span class="po-pill @(_diag?.Today is null ? "po-pill--bad" : "po-pill--ok")">@(_diag?.Today is null ? "not passed today" : "passed today")</span></div>
         @if (_diag is null || _diag.Runs.Count == 0)
         {
-            <p class="po-muted">No diagnostics runs yet. Press Run diagnostics in the real R1 column of the Robots page (no motor power).</p>
+            <p class="po-muted">No diagnostics runs yet. Press Run diagnostics in Step 1 of the Run page (no motor power).</p>
         }
         else
         {
-            <table class="diag-table">
-                <thead><tr><th>When</th><th>Result</th><th>Checks</th></tr></thead>
-                <tbody>
-                    @foreach (var run in _diag.Runs)
-                    {
-                        <tr>
-                            <td>@DateTimeOffset.FromUnixTimeMilliseconds((long)(run.At * 1000)).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
-                            <td class="@(run.Overall == "fail" ? "fail" : "pass")">@run.Overall.ToUpperInvariant()</td>
-                            <td>@string.Join(" · ", run.Rows.Where(r => r.Status != "pass").Select(r => $"{r.Label}: {r.Detail}").DefaultIfEmpty("all checks pass"))</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+            <div class="lib-table-wrap">
+                <table class="diag-table">
+                    <thead><tr><th>When</th><th>Result</th><th>Checks</th></tr></thead>
+                    <tbody>
+                        @foreach (var run in _diag.Runs)
+                        {
+                            <tr>
+                                <td>@DateTimeOffset.FromUnixTimeMilliseconds((long)(run.At * 1000)).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                <td class="@(run.Overall == "fail" ? "fail" : "pass")">@run.Overall.ToUpperInvariant()</td>
+                                <td>@string.Join(" · ", run.Rows.Where(r => r.Status != "pass").Select(r => $"{r.Label}: {r.Detail}").DefaultIfEmpty("all checks pass"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         }
     </section>
 
@@ -198,18 +200,20 @@
                 <dt>Python</dt><dd>@v.Python · @string.Join(" · ", v.Packages.Select(kv => $"{kv.Key} {kv.Value}"))</dd>
                 <dt>Robot firmware</dt><dd>@(v.Robot.Firmware ?? "unknown") <span class="po-muted">@v.Robot.Note</span></dd>
             </dl>
-            <table class="diag-table">
-                <tr><th>Policy</th><th>Gate</th><th>sha256</th><th>Joint map</th></tr>
-                @foreach (var pol in v.Policies)
-                {
-                    <tr>
-                        <td>@pol.Name<div class="po-muted">@pol.TrainedAt · @pol.NumObs obs → @pol.NumActions actions</div></td>
-                        <td class="@(pol.Ok ? "ok" : "bad")">@(pol.Ok ? "✓" : "✕") @pol.Gate</td>
-                        <td class="mono">@pol.PolicySha256[..12]</td>
-                        <td>@(pol.JointMapMatches switch { true => "✓ matches", false => "✕ different", _ => "—" })</td>
-                    </tr>
-                }
-            </table>
+            <div class="lib-table-wrap">
+                <table class="diag-table">
+                    <tr><th>Policy</th><th>Gate</th><th>sha256</th><th>Joint map</th></tr>
+                    @foreach (var pol in v.Policies)
+                    {
+                        <tr>
+                            <td>@pol.Name<div class="po-muted">@pol.TrainedAt · @pol.NumObs obs → @pol.NumActions actions</div></td>
+                            <td class="@(pol.Ok ? "ok" : "bad")">@(pol.Ok ? "✓" : "✕") @pol.Gate</td>
+                            <td class="mono">@pol.PolicySha256[..12]</td>
+                            <td>@(pol.JointMapMatches switch { true => "✓ matches", false => "✕ different", _ => "—" })</td>
+                        </tr>
+                    }
+                </table>
+            </div>
         }
     </section>
 
@@ -255,7 +259,7 @@
 </div>
 
 @code {
-    private static readonly string[] Sources = ["auto", "real", "practice"];
+    private static readonly string[] Sources = ["auto", "real", "virtual"];
     private bool _showDetails;
 
     private string Verdict

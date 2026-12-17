@@ -89,6 +89,7 @@ class MujocoInterface(RobotHardwareInterface):
         self._qpos_adr: np.ndarray
         self._dof_adr: np.ndarray
         self._act_ids: np.ndarray
+        self._free_qpos_adr: Optional[int] = None
         self._sens = {}
 
     # ------------------------------------------------------------- lifecycle
@@ -110,8 +111,11 @@ class MujocoInterface(RobotHardwareInterface):
         # joints: verify order & build address tables
         names = []
         qpos_adr, dof_adr = [], []
+        self._free_qpos_adr = None
         for j in range(m.njnt):
             if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
+                if self._free_qpos_adr is None:
+                    self._free_qpos_adr = int(m.jnt_qposadr[j])
                 continue
             names.append(mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, j))
             qpos_adr.append(int(m.jnt_qposadr[j]))
@@ -239,6 +243,11 @@ class MujocoInterface(RobotHardwareInterface):
                 dq = dq + self.rng.normal(0.0, self.cal.vel_noise_rad_s, size=dq.shape)
             if self.cal.imu_noise_rad > 0:
                 gyro = gyro + self.rng.normal(0.0, self.cal.imu_noise_rad, size=gyro.shape)
+        extras = {}
+        if self._free_qpos_adr is not None:
+            a = self._free_qpos_adr
+            extras["root_pos"] = d.qpos[a : a + 3].copy()
+            extras["root_quat"] = d.qpos[a + 3 : a + 7].copy()
         return LowStateData(
             q=q,
             dq=dq,
@@ -247,7 +256,7 @@ class MujocoInterface(RobotHardwareInterface):
             gyro=gyro,
             accel=s[self._sens["imu_lin_acc"]].copy(),
             timestamp=float(d.time),
-            extras={"root_pos": d.qpos[:3].copy()},
+            extras=extras,
             tick=self._tick,
         )
 

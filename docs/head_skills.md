@@ -3,12 +3,11 @@
 Head-skill brains are not trained here any more (owner decision 2026-12-03): they are trained and certified in
 PoPunkouterSoftware and installed under `RobotControl/models/head_skills/<skill>/`.
 
-Five reinforcement-learned head motions for the **stand phase**. Each one powers only the head motors it needs. Every
+Four reinforcement-learned head motions for the **stand phase**. Each one powers only the head motors it needs. Every
 other motor stays off (real robot) or is held still (twins), and the runner aborts if any other joint moves more than 5°.
 
 | Skill | Motors | What the policy does | Size (panel 10 / 20 / 30°) |
 |---|---|---|---|
-| **Hold Centre** | head pitch + yaw | Holds the head still facing forward, from any start within ±10° | ignored |
 | **Look At** | head pitch + yaw | Turns to a target (yaw, pitch) and settles. The demo cycles centre, left, right, down, up, half-left. Later the camera supplies the target. | reach, max 30° |
 | **Nod Yes** | head pitch only | Smooth "yes" nod, 2 s per cycle | max 15° |
 | **Shake No** | head yaw only | Smooth "no" shake, 3 s per cycle | max 20° |
@@ -19,7 +18,7 @@ other motor stays off (real robot) or is held still (twins), and the runner abor
 1. **Install** a brain trained and certified in PoPunkouterSoftware under `RobotControl/models/head_skills/<skill>/`
    (check it first with `scripts/accept_brain.ps1`). Nothing is trained in this app.
 2. **Play on the twin**: in the web app, once the skill is validated (Section 2 of the Run page, or *Play* in the
-   Library view on Run at `/?do=library`). It runs through the same runner as the scripted behaviours.
+   Library view on Run). It runs through the same runner as the scripted behaviours.
 3. **Run on the robot**: the usual four steps (twin preview with these exact settings → **COPY TO ROBOT →** in Section 2 → read-only check → pre-flight
    checklist → confirm in Section 3). Pushing copies the validated `policy.onnx` + `deploy.yaml` to
    `~/porobot/head_skills/<skill>/` on the Jetson (`behaviours/skill_push.py`). The robot kit also ships every
@@ -86,7 +85,7 @@ and the head is released facing forward.
 |---|---|
 | `RobotControl/behaviours/head_skills.py` | skill definitions, reference motions, ONNX runtime behaviour, validation-gate loader |
 | `RobotControl/behaviours/skill_push.py` | copies a validated skill to the robot before the read-only check |
-| `RobotControl/models/head_skills/<skill>/` | `policy.onnx`, `deploy.yaml`, `deploy.json`, `validation.json`, `model.pt`, `train_log.csv` |
+| `RobotControl/models/head_skills/<skill>/` | `policy.onnx`, `deploy.yaml`, `deploy.json`, `validation.json` |
 | `src/PoRobotTrain.Client/Features/Library/LibraryPanel.razor` | Blazor Library panel (consolidated into the Run page) |
 
 ## Next steps (not built yet)

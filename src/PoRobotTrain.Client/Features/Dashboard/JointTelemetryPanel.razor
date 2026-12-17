@@ -75,23 +75,13 @@
         </div>
     }
 
-    @if (_draggingJoint is not null && _twinFeedback.HasHits)
+    @if (_draggingJoint is not null && ActiveFeedback.HasHits)
     {
         <div class="status-msg warn">
             <b>Proposed pose check (Rapier, MuJoCo collision capsules):</b> @PreviewHitText
         </div>
     }
 
-    @if (Simple && !_showJoints && HighlightJoint is null)
-    {
-        <RadzenButton class="po-plain po-chip joints-toggle" Click="() => _showJoints = true">Show all 26 joints (sliders and angles)</RadzenButton>
-    }
-    else
-    {
-    if (Simple)
-    {
-        <RadzenButton class="po-plain po-chip joints-toggle" Click="() => _showJoints = false">Hide the joint list</RadzenButton>
-    }
     <div class="@(Compact ? "groups-grid groups-grid--compact" : "groups-grid")">
         @foreach (var grp in RobotJointCatalog.GroupOrder)
         {
@@ -138,15 +128,16 @@
                                     <div class="fill" style="left:@($"{fillLeft:0.##}%");width:@($"{fillWidth:0.##}%");background:@barCol"></div>
                                 }
                             </div>
-                            @* RadzenSlider reports every step while dragging (preview only); the joint is moved once, when the
-                               pointer or key is released over it (the wrapper), like the native range input's change event. *@
-                            <div class="jslider-wrap" @onpointerup="() => CommitDragAsync(j.Name)" @onkeyup="() => CommitDragAsync(j.Name)">
+                            @* RadzenSlider ValueChanged previews live while dragging; Change commits once on release/key even
+                               if the pointer moves outside the 16 px slider strip. *@
+                            <div class="jslider-wrap">
                                 <RadzenSlider TValue="double" class="@($"jslider {(_wantReal ? string.Empty : "jslider--virt")}")"
                                               Min="(decimal)j.MinDeg" Max="(decimal)j.MaxDeg" Step="0.5"
                                               Value="@Math.Round(sliderVal, 1)" Disabled="@sliderDisabled"
                                               title="@(writable ? $"Drag to move {j.Name} ({j.MinDeg:0}° .. {j.MaxDeg:0}°)" : isLeg ? "Leg joint is stand-locked read-only" : _wantReal ? "Enable 'Write Physical R1' above to move physical joint" : "Virtual sim busy")"
                                               aria-label="@j.Name"
-                                              ValueChanged="@((double v) => OnSliderInput(j.Name, v.ToString(CultureInfo.InvariantCulture)))" />
+                                              ValueChanged="@((double v) => OnSliderInputAsync(j.Name, v))"
+                                              Change="@((double v) => OnSliderCommitAsync(j.Name, v))" />
                             </div>
                         </div>
                         <span class="jang" style="color:@(isDragging ? "#fff" : rawVal is null ? "var(--po-muted)" : (margin < 0.07 && degMargin < 8.0 ? barCol : "inherit"))">
@@ -158,8 +149,6 @@
             </div>
         }
     </div>
-
-    }
 
     @if (!Compact)
     {
@@ -234,16 +223,20 @@
     [Parameter] public EventCallback<MoveJointRequest> OnMoveJoint { get; set; }
     [Parameter] public string? HighlightJoint { get; set; }
 
-    /// <summary>Simple view (Advanced off): the 3D virtual robot first, the 26-joint list folded away.</summary>
-    [Parameter] public bool Simple { get; set; }
-
     /// <summary>Compact mode inside Card 3: omits outer card chrome and the duplicate 3D block.</summary>
     [Parameter] public bool Compact { get; set; }
 
-    private bool _showJoints;
+    /// <summary>Notifies parent (e.g. Step 3's Twin3DView) of the live dragged-slider preview pose.</summary>
+    [Parameter] public EventCallback<TwinPreview?> OnPreviewChanged { get; set; }
+
+    /// <summary>Optional Rapier collision feedback forwarded from an external Twin3DView (compact mode).</summary>
+    [Parameter] public TwinFeedback? ExternalFeedback { get; set; }
+
     private bool _showTwin;
 
     private TwinFeedback _twinFeedback = TwinFeedback.Empty;
+
+    private TwinFeedback ActiveFeedback => ExternalFeedback ?? _twinFeedback;
 
     private TwinPreview? TwinPreviewPose =>
         _draggingJoint is not null && RobotJointCatalog.All.FirstOrDefault(j => j.Name == _draggingJoint) is { } dj
@@ -252,8 +245,8 @@
 
     private string PreviewHitText =>
         string.Join("; ",
-            _twinFeedback.Self.Select(h => $"{Pretty(h.A)} ↔ {Pretty(h.B)} {h.DistanceM * 1000:0} mm")
-                .Concat(_twinFeedback.Stand.Select(h => $"{Pretty(h.A)} near the stand frame ({h.DistanceM * 1000:0} mm; the stand is not in MuJoCo's contact model)")))
+            ActiveFeedback.Self.Select(h => $"{Pretty(h.A)} ↔ {Pretty(h.B)} {h.DistanceM * 1000:0} mm")
+                .Concat(ActiveFeedback.Stand.Select(h => $"{Pretty(h.A)} near the stand frame ({h.DistanceM * 1000:0} mm; the stand is not in MuJoCo's contact model)")))
         + ". Display-only warning: release the slider only if you intend this pose.";
 
     private static string Pretty(string body) =>
@@ -359,26 +352,22 @@
         _armedAt = DateTime.UtcNow;
     }
 
-    private void OnSliderInput(string jointName, string? raw)
+    private async Task OnSliderInputAsync(string jointName, double deg)
     {
-        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var deg))
+        _draggingJoint = jointName;
+        _draggingDeg = deg;
+        if (OnPreviewChanged.HasDelegate)
         {
-            _draggingJoint = jointName;
-            _draggingDeg = deg;
+            await OnPreviewChanged.InvokeAsync(TwinPreviewPose);
         }
     }
 
-    private Task CommitDragAsync(string jointName) =>
-        _draggingJoint == jointName
-            ? OnSliderCommitAsync(jointName, _draggingDeg.ToString(CultureInfo.InvariantCulture))
-            : Task.CompletedTask;
-
-    private async Task OnSliderCommitAsync(string jointName, string? raw)
+    private async Task OnSliderCommitAsync(string jointName, double deg)
     {
         _draggingJoint = null;
-        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var deg))
+        if (OnPreviewChanged.HasDelegate)
         {
-            return;
+            await OnPreviewChanged.InvokeAsync(null);
         }
         if (OnMoveJoint.HasDelegate)
         {

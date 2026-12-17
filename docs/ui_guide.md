@@ -23,7 +23,7 @@ Quick reference to every bar, section, button, panel, and tool in the PoRobotTra
 Everything in Card 1 is read-only hardware verification and diagnostics. Nothing here powers a motor.
 
 - **R1 CONNECTED / NOT CONNECTED pill** — Live link state to the physical R1 over Ethernet.
-- **Hardware facts** — Connection status, battery bus voltage, hottest motor temperature, IMU body tilt (`roll / pitch / yaw`), and active motor count (`X/26`).
+- **Hardware meters & facts** — Live link status, active motor count (`X/26`), battery bus voltage meter, hottest motor temperature meter, and IMU body tilt (`roll / pitch / yaw`).
 - **Connect / Read again** — Queries the physical R1 once to refresh all 26 joint angles, motor temperatures, battery voltage, and IMU readings.
 - **Run diagnostics** — Runs a full read-only hardware check (connection, battery, temperatures, joint limits, IMU) and lists every check row.
 - **Joints vs start** — Opens a slide-over drawer comparing all 26 current physical joint angles against where the next run starts them (green = near, amber = off, red = too far).
@@ -46,8 +46,8 @@ Run any behaviour safely in MuJoCo simulation and copy it onto the physical robo
 - **Size / Command / Seconds** — Amplitude chips (`10° / 15° / 20° / 30°`) for head skills; velocity commands (`vx`, `vy`, `wz`) and stage duration (seconds) for whole-body brains.
 - **Stage chips** (open-field brains) — Bring-up progression (`gantry` → `low_gain` → `supported_floor` → `free`). Each stage unlocks after the previous one passes.
 - **3D Viewer controls**
-  - **Auto-focus** — While a behaviour plays, the camera eases in on the body parts that move and zooms to fit them; once the robot is still for about 2.5 s it eases back to the normal view. Orbiting or zooming by hand pauses it for 10 s. (The Sim ghost, Map, Cable and Bloom toggles were removed on 2026-12-08; the sim ghost stays on where it is used.)
-  - **Legend & Silk.NET FK** — Color key and live 3D coordinates of the right hand, left hand, and face.
+  - **Auto-focus** — While a behaviour plays, the camera eases in on the body parts that move and zooms to fit them; once the robot is still for about 2.5 s it eases back to the normal view. Orbiting or zooming by hand pauses it for 10 s.
+  - Camera preset chips (**Front**, **3/4**, **Side**, **Head**) switch viewpoints directly in Step 2's 3D viewer.
 - **▶ Play … on the virtual robot** & **■ Stop** — Runs or stops the selected behaviour in headless MuJoCo simulation and animates the 3D twin. Nothing physical moves.
 - **COPY TO ROBOT →** — Copies the validated policy file (and one-stage ticket for whole-body brains) onto the physical R1 hardware and prepares Section 3 for activation. Nothing moves.
 - **Job log** (brains) — Live tail of the running simulation or robot job output.
@@ -76,11 +76,10 @@ No training happens in PoRobotTrain; brains are trained and certified in `PoPunk
   - **Use** — Loads the skill into the Run view.
   - **Copy to robot** — Pushes the active ONNX brain to the R1 (no motion).
   - **Share to UNITE** — Publishes portable world behaviours to the shared UNITE brain store.
-  - **Sessions (N)** — Expands all stored training versions with metrics, gates, **▶ Play** (runs that exact session on the virtual robot), **Results** (benchmark bars), **Mark stand-proven**, **Reject…**, and **Make active** (version rollback).
+  - **Sessions (N)** — Expands all stored training versions with metrics, gates, **▶ Play** (previews that session in Step 2's 3D viewer), **Results** (benchmark bars), **Mark stand-proven**, **Reject…**, and **Make active** (version rollback).
 - **Whole-body brains tab**
   - **Brain library & Brain store** — Lists local UNITE brains in `unite/brains` and shows fetch commands for published store brains not yet on this PC.
-  - **3D player + Scene & Command sliders** — Preview any whole-body brain directly on `auto / stand / ground / gantry / supine` scenes with live command sliders.
-  - **Use on Run** — Loads the selected brain directly into the Run view's 3-step workflow.
+  - **Use on Run** — Loads the selected brain directly into Step 2's 3D viewer and workflow.
   - **Run acceptance check** — Runs `accept_brain.ps1` on the virtual twin and updates the `ACCEPTED` verdict.
 
 ---

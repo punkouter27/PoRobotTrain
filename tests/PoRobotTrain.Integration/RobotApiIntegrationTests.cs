@@ -92,18 +92,6 @@ public sealed class RobotApiIntegrationTests
             return Task.FromResult(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
         }
 
-        public string? LastInterpretText { get; private set; }
-
-        public Task<AssistantInterpretResponse> InterpretAsync(AssistantInterpretRequest request, CancellationToken ct = default)
-        {
-            if (FailUpstream)
-            {
-                throw new HttpRequestException("upstream offline");
-            }
-            LastInterpretText = request.Text;
-            return Task.FromResult(new AssistantInterpretResponse(true, "behaviour", "neck_nod", "Neck Nod", 20.0, Say: "Neck Nod, twenty degrees, selected."));
-        }
-
         public List<(HttpMethod Method, string Path, string Body)> Forwarded { get; } = [];
         public int ForwardStatus { get; set; } = 200;
         public string ForwardBody { get; set; } = """{"ok": true}""";
@@ -151,13 +139,13 @@ public sealed class RobotApiIntegrationTests
         Assert.Contains("motion_speed_scale", fake.Forwarded[^1].Body);
 
         // route values are re-encoded: a name can never smuggle extra path segments to the service
-        await client.GetAsync("/api/robot/motions/wave%2F..%2Fx/export");
-        Assert.Equal("/motions/wave%252F..%252Fx/export", fake.Forwarded[^1].Path); // still one (rejected) segment
+        await client.GetAsync("/api/robot/docs/ui%2F..%2Fx");
+        Assert.Equal("/docs/ui%252F..%252Fx", fake.Forwarded[^1].Path); // still one (rejected) segment
 
         // the service's own status codes pass through (409 busy, 400 refused)
         fake.ForwardStatus = 409;
         fake.ForwardBody = """{"ok": false, "error": "preview is running"}""";
-        var busy = await client.PostAsync("/api/robot/motions/play", new StringContent("{}"));
+        var busy = await client.PostAsync("/api/robot/skills/push", new StringContent("{}"));
         Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
 
         // an older service without the console endpoint -> 501 with a restart hint
@@ -261,31 +249,11 @@ public sealed class RobotApiIntegrationTests
     }
 
     [Fact]
-    public async Task GapCheckAndPoseRoutesForwardToTheService()
+    public async Task UniteLibraryRouteForbidsExternalDirsAndReports501OnMissingEndpoint()
     {
         var fake = new FakeRobotControlClient();
         using var factory = CreateFactory(fake);
         using var client = factory.CreateClient();
-
-        fake.ForwardBody = """{"ok": true, "runs": [{"file": "look_at_sim_20261122_191054.csv", "skill": "look_at", "target": "sim", "stamp": "20261122_191054"}]}""";
-        var runs = await client.GetFromJsonAsync("/api/robot/runs", RobotJsonContext.Default.RunsDto);
-        Assert.Equal("look_at", runs!.Runs![0].Skill);
-        Assert.Equal("/runs", fake.Forwarded[^1].Path);
-
-        fake.ForwardBody = """{"ok": true, "joints": ["head_yaw_joint"], "t": [0, 0.02], "a_deg": [[0], [1]], "b_deg": [[0], [2]], "err_deg": [[0], [1]], "max_deg": [1], "rms_deg": [0.7], "pass": true}""";
-        var gap = await client.PostAsJsonAsync("/api/robot/gap", new GapRequest("a.csv", "b.csv", 5), RobotJsonContext.Default.GapRequest);
-        Assert.Equal(HttpStatusCode.OK, gap.StatusCode);
-        Assert.Contains("\"tol_deg\":5", fake.Forwarded[^1].Body, StringComparison.Ordinal);
-
-        // taught poses: GET is the same /poses route the console uses; POST /poses and /poses/delete are new
-        fake.ForwardBody = """{"ok": true, "pose": {"id": 3, "name": "Look up", "yaw_deg": 0, "pitch_deg": -10, "skill": "pose_3"}}""";
-        var saved = await client.PostAsJsonAsync("/api/robot/poses", new TaughtPoseRequest("Look up", 0, -10), RobotJsonContext.Default.TaughtPoseRequest);
-        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        Assert.Equal((HttpMethod.Post, "/poses"), (fake.Forwarded[^1].Method, fake.Forwarded[^1].Path));
-        Assert.Contains("\"pitch_deg\":-10", fake.Forwarded[^1].Body, StringComparison.Ordinal);
-        fake.ForwardBody = """{"ok": true}""";
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/robot/poses/delete", new StringContent("""{"id": 3}"""))).StatusCode);
-        Assert.Equal("/poses/delete", fake.Forwarded[^1].Path);
 
         // Complete brains only (owner decision 2026-12-03): there is no route to add a library folder around Step 6
         var forwarded = fake.Forwarded.Count;
@@ -296,29 +264,10 @@ public sealed class RobotApiIntegrationTests
         // an older service without these endpoints -> 501
         fake.ForwardStatus = 404;
         fake.ForwardBody = """{"ok": false, "error": "not found"}""";
-        Assert.Equal(HttpStatusCode.NotImplemented, (await client.GetAsync("/api/robot/runs")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotImplemented, (await client.GetAsync("/api/robot/unite/runs")).StatusCode);
     }
 
-    [Fact]
-    public async Task VoiceEndpointProxiesTheService()
-    {
-        var fake = new FakeRobotControlClient();
-        using var factory = CreateFactory(fake);
-        using var client = factory.CreateClient();
-
-        var interpret = await client.PostAsJsonAsync("/api/robot/assistant/interpret", new AssistantInterpretRequest("nod the head twenty degrees"));
-        Assert.Equal(HttpStatusCode.OK, interpret.StatusCode);
-        var reply = await interpret.Content.ReadFromJsonAsync<AssistantInterpretResponse>();
-        Assert.Equal("neck_nod", reply!.Id);
-        Assert.Equal("nod the head twenty degrees", fake.LastInterpretText);
-
-        // the service unreachable -> 503
-        fake.FailUpstream = true;
-        Assert.Equal(HttpStatusCode.ServiceUnavailable,
-            (await client.PostAsJsonAsync("/api/robot/assistant/interpret", new AssistantInterpretRequest("nod"))).StatusCode);
-    }
-
-    /// <summary>docs/prd.md E2 gate 3: verify / reject are checked here, then forwarded to the service unchanged.</summary>
+    /// <summary>docs/prd.md: verify / reject are checked here, then forwarded to the service unchanged.</summary>
     [Fact]
     public async Task GateVerdictsAreValidatedThenForwarded()
     {

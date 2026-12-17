@@ -18,9 +18,6 @@
             <span>Status</span><b>@ConnectionText</b>
             @if (Real is { } t)
             {
-                <span>Battery</span><b>@(t.BusV is { } bv ? F(bv, "0.0") + " V" : "—")</b>
-                <span>Hottest motor</span><b>@(t.MaxTempC is { } mt ? $"{mt} °C ({t.HotJoint})" : "—")</b>
-                <span>Body tilt (IMU)</span><b>@ImuText(t)</b>
                 <span>Motors</span><b>@(t.QDeg is { Length: >= 26 } ? $"{t.ActiveMotors ?? 0}/26" : "—")</b>
             }
         </div>
@@ -163,32 +160,8 @@
             </details>
         }
 
-        <details class="ops-details ready-joints">
-            <summary>@JointsSummary</summary>
-            @if (Real?.QDeg is { Length: >= 26 } q)
-            {
-                <div class="ready-joints__grid">
-                    @foreach (var grp in RobotJointCatalog.GroupOrder)
-                    {
-                        var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
-                        <div class="ready-joints__grp">
-                            <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
-                            @foreach (var j in items)
-                            {
-                                <div class="ready-joints__row">
-                                    <span>@j.DisplayLabel</span>
-                                    <b>@($"{q[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
-                                </div>
-                            }
-                        </div>
-                    }
-                </div>
-            }
-            else
-            {
-                <div class="po-muted">Press <b>1 · Connect &amp; Check R1</b> above to stream all 26 joint angles (no motor power).</div>
-            }
-        </details>
+        <JointGrid Summary="@JointsSummary" Angles="Real?.QDeg"
+                   EmptyText="Press 1 · Connect &amp; Check R1 above to stream all 26 joint angles (no motor power)." />
 
         <RobotCodeRow />
         <PreflightList @ref="_pre" Scope="bench" Compact="@PreReady" OnChecked="@OnPreCheckedAsync" />

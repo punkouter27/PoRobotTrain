@@ -1,0 +1,37 @@
+<details class="ops-details ready-joints">
+    <summary>@Summary</summary>
+    @if (Angles is { Length: >= 26 } q)
+    {
+        <div class="ready-joints__grid" style="@(ChildContent is not null ? "margin-bottom:6px" : null)">
+            @foreach (var grp in RobotJointCatalog.GroupOrder)
+            {
+                var items = RobotJointCatalog.All.Where(j => j.Group == grp.Group).ToList();
+                <div class="ready-joints__grp">
+                    <div class="ready-joints__title" style="color:@grp.ColorHex">@grp.Title</div>
+                    @foreach (var j in items)
+                    {
+                        <div class="ready-joints__row">
+                            <span>@j.DisplayLabel</span>
+                            <b>@($"{q[j.PolicyIndex]:+0.0;-0.0;0.0}°")</b>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(EmptyText))
+    {
+        <div class="po-muted">@EmptyText</div>
+    }
+    @ChildContent
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Summary { get; set; } = string.Empty;
+
+    [Parameter] public double[]? Angles { get; set; }
+
+    [Parameter] public string? EmptyText { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

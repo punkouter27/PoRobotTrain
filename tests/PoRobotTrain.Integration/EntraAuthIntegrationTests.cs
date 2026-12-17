@@ -42,8 +42,6 @@ public sealed class EntraAuthIntegrationTests
         public Task<CommandResultDto> StopAsync(CancellationToken ct = default) => Task.FromResult(new CommandResultDto(true));
         public Task<byte[]> GetViewPngAsync(string? mode = null, string? cam = null, int? j = null, double? deg = null, CancellationToken ct = default) =>
             Task.FromResult(Array.Empty<byte>());
-        public Task<AssistantInterpretResponse> InterpretAsync(AssistantInterpretRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new AssistantInterpretResponse(true, "behaviour", "neck_nod", "Neck Nod", 10.0));
         public Task<ForwardResult> ForwardAsync(HttpMethod method, string pathAndQuery, byte[]? body, CancellationToken ct = default) =>
             Task.FromResult(new ForwardResult(200, "application/json", """{"ok": true}"""u8.ToArray()));
     }

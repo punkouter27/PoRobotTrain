@@ -191,3 +191,15 @@ export function bindTimeline(el, dotnetRef, duration) {
   };
   el.addEventListener("pointerdown", el._tl);
 }
+
+// ---------------------------------------------------------------------------------------------- Step 2 scroll helper
+/** Scrolls Step 2's virtual 3D column back to the top (and into view on narrow/mobile screens). */
+export function scrollStep2Top() {
+  const col = document.querySelector(".hs-col--virtual");
+  if (!col) return;
+  const body = col.querySelector(".col-body");
+  if (body) body.scrollTo({ top: 0, behavior: "smooth" });
+  if (window.innerWidth <= 1080) {
+    col.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}

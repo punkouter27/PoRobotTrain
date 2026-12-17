@@ -48,7 +48,7 @@ SUPINE_DIR = LOGS_DIR / "supine"
 CAMERA_PORT = 8090
 JOG_MAX_DEG = 5.0
 NEEDS_ROBOT = (
-    "robot not connected: no telemetry from the R1 yet (power it on, join 192.168.123.x, then Monitor on Operate)"
+    "robot not connected: no telemetry from the R1 yet (power it on, join 192.168.123.x, then Connect in Step 1)"
 )
 
 
@@ -495,7 +495,7 @@ class UniteDesk:
                 if not 1.0 <= bal_hold_s <= 15.0:
                     raise ValueError("balance_hold_s must be 1..15 s")
         meta = {
-            "behaviour": f"unite:{stage}",
+            "behaviour": f"unite:{onnx.parent.name}:{stage}",
             "amplitude": 0.0,
             "target": target,
             "active_joints": active_joints,

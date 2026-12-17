@@ -1,14 +1,13 @@
-"""Operator console for the behaviour service: the 20 Explore-style features (docs/service_api.md sections 4-7).
+"""Operator console for the behaviour service (docs/service_api.md).
 
-``Console`` hangs off ``Service`` (``svc.console``) and answers the new endpoints through ``handle_get`` /
-``handle_post``. It sees every telemetry packet (``on_telemetry``) for the event log, history and teach mode.
+``Console`` hangs off ``Service`` (``svc.console``) and answers monitoring, diagnostics, pre-flight, session limits,
+E-stop, and operator docs endpoints through ``handle_get`` / ``handle_post``. It sees every telemetry packet
+(``on_telemetry``) for the event log and history.
 
 Safety contract:
-  * read-only features (health, events, history, power, IMU, camera, versions, network, docs, chat) never command;
-  * motion playback, poses and modes run on the simulated stand twin; a request
-    with target "real" is refused, because these power several joints at once;
-  * the pre-flight checklist and session limits only add restrictions to the existing robot gates;
-  * E-STOP stops every job and the simulation player (the remote's L2+B stays the real e-stop).
+  * read-only features (health, events, history, power, IMU, camera, versions, docs) never command;
+  * the pre-flight checks and session limits only add restrictions to the existing robot gates;
+  * E-STOP stops only active real-robot jobs (the remote's L2+B stays the hardware emergency stop).
 """
 
 from __future__ import annotations
@@ -25,20 +24,13 @@ from .. import CONFIGS_DIR, PACKAGE_DIR
 from ..configs.joint_map import joint_map_digest, joint_map_matches
 from ..utils import load_yaml
 from . import diagnostics, head_skills, ops
-from .chat import ChatAssistant
 from .mirror import ROBOT
-from .motions import MODES, MotionLibrary, Recorder, SimPlayer, validate_clip
 from .telemetry_log import TEMP_WARN_C, EventLog, TelemetryHistory, scan_telemetry
 
-USER_DATA_DIR = PACKAGE_DIR / "user_data"  # git-ignored: the operator's motions, profiles and offsets
-PLAY_TARGETS = ("sim", "practice")
+USER_DATA_DIR = PACKAGE_DIR / "user_data"  # git-ignored: saved diagnostics runs
 # service jobs that talk to the physical R1 (unless started as a practice run); the red STOP acts only on these
 REAL_JOBS = ("check", "run", "move_real", "monitor", "snapshot", "stage_real", "supine_real")
 REMOTE_NOTE = "the remote (L2 + B, hold 5 s) stays the hardware emergency stop"
-REAL_REFUSAL = (
-    "not on the real robot: motions, poses and modes power several joints at once, so they run on the twin only "
-    "(use a single-joint slider or a gated behaviour for the robot)"
-)
 
 
 def _q(path: str) -> tuple[str, dict]:
@@ -60,20 +52,12 @@ class Console:
         self.events = EventLog(events_path)
         self.history = TelemetryHistory(self.jm.names, series_cells=cells)
         self.limits = ops.SessionLimits()
-        self.library = MotionLibrary(self.jm, PACKAGE_DIR / "motions", data / "motions", CONFIGS_DIR / "poses.json")
-        self.recorder = Recorder(self.jm)
-        self.player = SimPlayer(self.jm, svc.calibration, self._publish, svc.log)
-        self.offsets = ops.ZeroOffsets(self.jm, data / "joint_zero_offsets.json",
-                                       getattr(svc.calibration, "zero_offset_rad", None))  # fmt: skip
-        self.profiles = ops.ConnectionProfiles(data / "connection_profiles.json")
-        self.diag_dir = data / "diagnostics"  # saved diagnostics runs (docs/prd.md C1)
+        self.diag_dir = data / "diagnostics"  # saved diagnostics runs (docs/prd.md)
         self.preflight = ops.Preflight(self._preflight_auto)
         self._auto_cache: tuple[float, list] = (0.0, [])
         self._health_cache: tuple = (0.0, None)  # /health probes the robot over SSH (~0.5 s): reuse for 3 s
         self._health_lock = threading.Lock()
         self._auto_refreshing = False
-        self.chat = ChatAssistant(self._chat_ctx, lambda text, body: svc.interpret(dict(body, text=text)),
-                                  self.library.poses)  # fmt: skip
         self.limits_deg = [
             (math.degrees(float(lo)), math.degrees(float(hi))) for lo, hi in zip(self.jm.limits_lo, self.jm.limits_hi)
         ]
@@ -81,22 +65,25 @@ class Console:
     # ------------------------------------------------------------------ hooks from Service
     def on_telemetry(self, who: str, pkt: dict) -> None:
         self.history.add(who, pkt)
-        self.recorder.on_telemetry(who, pkt)
         scan_telemetry(self.events, who, pkt, self.jm.names, self.limits_deg, self.series_cells)
 
     def on_job_done(self, job: str, ok: bool, reason: str, practice: bool) -> None:
-        src = "practice" if practice else ("virtual" if job in ("preview", "move_virtual") else "real")
+        src = (
+            "practice"
+            if practice
+            else ("virtual" if job in ("preview", "move_virtual", "stage_sim", "supine_sim") else "real")
+        )
         if ok:
             self.events.record("info", "job", f"{job} finished", src)
         elif (
-            reason.startswith(("tracking", "torque", "other joint", "stale")) or "ABORT" in reason or "abort" in reason
+            reason.startswith(("tracking", "torque", "other joint", "stale", "SAFETY TRIP"))
+            or "SAFETY TRIP" in reason
+            or "ABORT" in reason
+            or "abort" in reason
         ):
             self.events.record("critical", "trip", f"{job} safety trip: {reason}", src)
         else:
             self.events.record("warn", "fault", f"{job} failed: {reason}", src)
-
-    def _publish(self, who: str, pkt: dict, job: str) -> None:
-        self.svc.update_telemetry(who, pkt, source=job)
 
     # ------------------------------------------------------------------ helpers
     def _latest(self, who: Optional[str] = None) -> tuple[Optional[str], dict]:
@@ -118,37 +105,6 @@ class Console:
                 return s
         return "real"
 
-    def _start_q_deg(self, who: str) -> list:
-        if who == "practice":
-            return list(self.svc.practice_q_deg)
-        q = (self.svc.telemetry.get("virtual") or {}).get("q_deg")
-        if isinstance(q, list) and len(q) == self.jm.num_joints:
-            return [float(v) for v in q]
-        if self.svc.last_real_q_deg:
-            return list(self.svc.last_real_q_deg)
-        return [round(math.degrees(float(d)), 1) for d in self.jm.defaults]
-
-    def _claim(self, job: str) -> Optional[dict]:
-        with self.svc.lock:
-            if self.svc.job:
-                return {"ok": False, "error": f"{self.svc.job} is running", "_code": 409}
-            if self.player.running:
-                return {"ok": False, "error": "the simulation player is busy", "_code": 409}
-            self.svc.job = job
-            self.svc.last_result = ""
-        return None
-
-    def _done(self, job: str):
-        def cb(ok: bool, reason: str) -> None:
-            with self.svc.lock:
-                self.svc.results[job] = {"ok": ok, "amplitude": 0.0, "at": time.time(), "reason": reason}
-                self.svc.last_result = f"{job} {'OK' if ok else 'FAILED'}" + (f" ({reason})" if reason else "")
-                if self.svc.job == job:
-                    self.svc.job = None
-            self.events.record("info" if ok else "warn", "job", f"{job} {'finished' if ok else 'failed: ' + reason}")
-
-        return cb
-
     # ------------------------------------------------------------------ health (#1), versions (#6)
     def health(self) -> dict:
         """Cached for 3 s like the pre-flight probes: the System page, /diag and the API's health check all poll it."""
@@ -164,7 +120,6 @@ class Console:
         robot_host = ROBOT.split("@", 1)[-1]
         _, real = self._latest("real")
         live = bool(real) and time.time() - real.get("at", 0) < 5.0
-        lib = self.library.list()
         pols = ops.policy_versions()
         probes = [
             ("Services", "Behaviour service", False,
@@ -173,9 +128,6 @@ class Console:
             ("Services", "Robot state stream", True,
              lambda: (live, "streaming" if live else "no live robot state (Monitor or Snapshot reads it)")),
             ("Data", "Joint map", False, lambda: (self.jm.num_joints == 26, f"{self.jm.num_joints} joints")),
-            ("Data", "Pose library", False, lambda: (len(self.library.poses()) > 0, f"{len(self.library.poses())} poses")),
-            ("Data", "Motion library", False,
-             lambda: (all(m["valid"] for m in lib), f"{len(lib)} motions, {sum(not m['valid'] for m in lib)} invalid")),
             ("Data", "Docs", False, lambda: (len(ops.docs_index()) > 0, f"{len(ops.docs_index())} documents")),
             ("Robot", "Critical events (10 min)", False,
              lambda: ((n := self.events.counts(time.time() - 600)["critical"]) == 0, f"{n} critical")),
@@ -206,7 +158,7 @@ class Console:
             return False, "no bus voltage yet"
         return not p["low"], f"{p['latest_v']} V, about {p['soc_pct']:.0f} % (estimate)"
 
-    # ------------------------------------------------------------------ diagnostics (docs/prd.md C1, C2)
+    # ------------------------------------------------------------------ diagnostics
     def run_diagnostics(self) -> dict:
         """Read-only: judge the latest real-robot readings, save the run, and refresh the pre-flight gate."""
         now = time.time()
@@ -218,7 +170,7 @@ class Console:
             ops.tcp_probe(ROBOT.split("@", 1)[-1], 22, 0.5)[::2],
             self.history.power("real"),
             self.history.imu_check("real"),
-            self.events.counts(now - 600)["critical"],
+            self.events.counts(now - 600, source="real")["critical"],
             now,
         )
         diagnostics.save(rep, self.diag_dir)
@@ -279,16 +231,13 @@ class Console:
                       f"max {real.get('max_temp_c')} C" if real.get("max_temp_c") is not None else "no reading")),
             ("diagnostics", "Diagnostics passed today", self._diagnostics_today),
             ("no_critical", "No critical events in the last 10 min",
-             lambda: ((n := self.events.counts(now - 600)["critical"]) == 0, f"{n} critical")),
+             lambda: ((n := self.events.counts(now - 600, source="real")["critical"]) == 0, f"{n} critical")),
         ]  # fmt: skip
         res = ops.run_probes([("preflight", label, False, fn) for _, label, fn in rows])
         out = [{"id": k, "label": label, "ok": r["ok"], "detail": r["detail"]} for (k, label, _), r in zip(rows, res)]
         self._auto_cache = (now, out)
         return out
 
-    # One pre-flight for every real-robot action. ``scope`` says what is about to run: "skill" = a move from the
-    # Operate page, "bench" = a UNITE brain stage, a lying-flat test or a jog. The bench has no "selected behaviour":
-    # its brain is judged by the deploy gate (robot_gate) instead, so that one row is left out there.
     BENCH_SKIP = ("policies",)
 
     def _skip(self, scope: str) -> tuple:
@@ -307,18 +256,14 @@ class Console:
 
     # ------------------------------------------------------------------ e-stop (#8)
     def estop(self) -> dict:
-        """The red STOP on the real-robot side (owner decision 2026-11-30, docs/prd.md B1-B3): it stops only what this
-        app runs on the physical R1. Simulation work (previews, the player, recordings)
-        keeps its own Stop buttons and is left alone. Response `robot`: confirmed (the robot answered the stop),
-        unconfirmed (it could not be reached: use the remote), read_only (a no-power job ended), idle (nothing ran)."""
+        """The red STOP on the real-robot side: it stops only what this app runs on the physical R1.
+        Simulation work keeps its own Stop buttons and is left alone."""
         job = self.svc.job
         if job not in REAL_JOBS or getattr(self.svc, "_job_is_practice", False):
             stopped, robot = [], "idle"
         else:
             stopped, robot = [job], self.svc.stop().get("robot", "read_only")
         ok = robot != "unconfirmed"
-        # A STOP that stopped a powered hardware job is critical (holds real runs for 10 min, pre-flight).
-        # Stopping a read-only stream/check or pressing STOP while idle changed nothing on the motors.
         read_only_job = job in ("monitor", "snapshot", "check") or (
             job == "stage_real" and bool(self.svc.desk.last_stage.get("observe"))
         )
@@ -333,77 +278,6 @@ class Console:
         if not ok:
             out["error"] = "the robot did not confirm the stop: use the remote now (L2 + B, hold 5 s)"
         return out
-
-    # ------------------------------------------------------------------ modes (#7), poses (#11), motions (#12)
-    def set_mode(self, body: dict) -> dict:
-        mode, target = str(body.get("mode", "")), str(body.get("target", "practice"))
-        if mode not in MODES + ("off",):
-            raise ValueError(f"mode must be one of {MODES + ('off',)}")
-        if target == "real":
-            return {"ok": False, "error": REAL_REFUSAL, "_code": 400}
-        if target not in PLAY_TARGETS:
-            raise ValueError(f"target must be one of {PLAY_TARGETS}")
-        if mode == "off":
-            if self.svc.job == "mode":
-                self.player.stop()
-            return {"ok": True, "mode": None}
-        joints = [str(j) for j in body.get("joints") or []]
-        for j in joints:
-            if j not in self.jm.names:
-                raise ValueError(f"unknown joint {j!r}")
-        if mode in ("damp", "hold") and not joints:
-            raise ValueError(f"{mode} needs the joints to apply it to (only the joints you name get stiffness)")
-        busy = self._claim("mode")
-        if busy:
-            return busy
-        who = "practice" if target == "practice" else "virtual"
-        self.player.start("mode", self._start_q_deg(who), who, "mode", mode=mode, joints=joints,
-                          max_s=float(body.get("max_s", 120.0)), on_done=self._done("mode"))  # fmt: skip
-        self.events.record("info", "mode", f"{mode} on {target}: {', '.join(joints) or 'all joints limp'}")
-        return {"ok": True, "mode": mode, "target": target, "joints": joints}
-
-    def play(self, clip: dict, target: str, loop: bool, job: str) -> dict:
-        if target == "real":
-            return {"ok": False, "error": REAL_REFUSAL, "_code": 400}
-        if target not in PLAY_TARGETS:
-            raise ValueError(f"target must be one of {PLAY_TARGETS}")
-        v = validate_clip(clip, self.jm, self.limits.values["joint_range_frac"], 1.0)
-        if not v["ok"]:
-            return {"ok": False, "error": "motion failed validation", "validation": v}
-        busy = self._claim(job)
-        if busy:
-            return busy
-        who = "practice" if target == "practice" else "virtual"
-        self.player.start("clip", self._start_q_deg(who), who, job, clip=clip, loop=loop,
-                          time_scale=self.limits.values["motion_speed_scale"], on_done=self._done(job))  # fmt: skip
-        self.svc.log(f"{job}: {clip.get('name')} on {target}{' (loop)' if loop else ''}")
-        return {"ok": True, "name": clip.get("name"), "target": target, "duration_s": v["duration_s"], "loop": loop}
-
-    def player_state(self) -> dict:
-        st = dict(self.player.state)
-        st["recording"] = self.recorder.status()
-        return {"ok": True, **st}
-
-    # ------------------------------------------------------------------ chat context (#20)
-    def _chat_ctx(self) -> dict:
-        src = self._source({})
-        return {
-            "status": {
-                "job": self.svc.job,
-                "last_result": self.svc.last_result,
-                "real_connected": self.svc.real_connected,
-            },  # fmt: skip
-            "power": self.history.power(src),
-            "temps": self.history.temperatures(src),
-            "events": self.events.list(limit=10),
-            "preflight": self.preflight.state()
-            if not self.preflight_why_not_manual()
-            else {"complete": False, "missing": self._open_manual_labels()},  # fmt: skip
-            "limits": self.limits.describe(),
-            "versions": {"service": ops.SERVICE_VERSION, "repo": ops.repo_version(), "policies": ops.policy_versions()},
-            "motions": self.library.list(),
-            "imu": self.history.imu_check(src),
-        }
 
     def preflight_brief(self, scope: str = "skill") -> dict:
         """Cheap summary for /status (polled several times a second): manual ticks first, then the cached probes."""
@@ -423,7 +297,6 @@ class Console:
             threading.Thread(target=refresh, daemon=True).start()
         if not autos:
             return {"complete": False, "open": 0, "reason": "checking the automatic items…"}
-        # name each failing check with what it found, so the page can say what to do about it
         skip = self._skip(scope)
         bad = [f"{a['label']} ({a['detail']})" if a.get("detail") else a["label"]
                for a in autos if not a["ok"] and a["id"] not in skip]  # fmt: skip
@@ -475,28 +348,6 @@ class Console:
             return self.camera_png(qs)
         if path == "/limits":
             return 200, self.limits.describe()
-        if path == "/poses":
-            return 200, {"ok": True, "poses": self.library.poses()}
-        if path == "/motions":
-            lv = self.limits.values
-            return 200, {"ok": True, "motions": self.library.list(lv["joint_range_frac"])}
-        if path == "/motions/record":
-            return 200, {"ok": True, **self.recorder.status()}
-        if path.startswith("/motions/") and path.endswith("/export"):
-            res = self.library.export_package(path[len("/motions/") : -len("/export")])
-            return res.pop("_code", 200), res
-        if path.startswith("/motions/"):
-            clip = self.library.get(path[len("/motions/") :])
-            if clip is None:
-                return 404, {"ok": False, "error": "no such motion"}
-            return 200, {"ok": True, "clip": clip, "validation": validate_clip(clip, self.jm)}
-        if path == "/player":
-            return 200, self.player_state()
-        if path == "/calibration/offsets":
-            return 200, {"ok": True, "saved": self.offsets.saved(), "pending": self.offsets.pending}
-        if path == "/network":
-            doc = self.profiles.load()
-            return 200, {"ok": True, "interfaces": ops.local_interfaces(), **doc}
         if path == "/preflight":
             return 200, self.preflight.state(self._skip(qs.get("scope", "skill")))
         if path == "/docs":
@@ -504,8 +355,6 @@ class Console:
         if path.startswith("/docs/"):
             res = ops.doc_text(path[len("/docs/") :])
             return res.pop("_code", 200), res
-        if path == "/assistant/chat/history":
-            return 200, self.chat.history(qs.get("session", "default"))
         return None
 
     def handle_post(self, raw_path: str, body: dict):
@@ -521,64 +370,6 @@ class Console:
             return 200, res
         if path == "/limits/reset":
             return 200, self.limits.reset()
-        if path == "/mode":
-            return self._r(self.set_mode(body))
-        if path == "/poses/preview":
-            try:
-                clip = self.library.pose_clip(str(body.get("name", "")))
-            except KeyError as e:
-                return 404, {"ok": False, "error": str(e).strip("'\"")}
-            return self._r(self.play(clip, str(body.get("target", "practice")), False, "pose"))
-        if path == "/motions/check":
-            clip = body.get("clip") or self.library.get(str(body.get("name", ""))) or {}
-            lv = self.limits.values
-            return 200, {"ok": True, "validation": validate_clip(clip, self.jm, lv["joint_range_frac"], 1.0)}
-        if path == "/motions/save":
-            return self._r(self.library.save(body.get("clip") or {}, bool(body.get("overwrite", False))))
-        if path == "/motions/delete":
-            return self._r(self.library.delete(str(body.get("name", ""))))
-        if path == "/motions/import":
-            return self._r(self.library.import_package(body.get("package") or {}, bool(body.get("overwrite", False))))
-        if path == "/motions/play":
-            clip = body.get("clip") or self.library.get(str(body.get("name", "")))
-            if not clip:
-                return 404, {"ok": False, "error": "no such motion"}
-            return self._r(
-                self.play(clip, str(body.get("target", "practice")), bool(body.get("loop", False)), "motion")
-            )
-        if path == "/motions/record/start":
-            return 200, self.recorder.start(str(body.get("source", "practice")))
-        if path == "/motions/record/stop":
-            return self._r(self.recorder.stop(str(body.get("name") or "recorded_motion")))
-        if path == "/player/stop":
-            self.player.stop()
-            return 200, {"ok": True}
-        if path == "/calibration/capture":
-            src = str(body.get("source", "real"))
-            if src not in ("real", "practice", "virtual"):
-                raise ValueError("source must be real, practice or virtual")
-            tel = self.svc.telemetry.get(src) or {}
-            q = tel.get("q_deg")
-            if not (isinstance(q, list) and len(q) == self.jm.num_joints) or time.time() - tel.get("at", 0) > 30.0:
-                return 409, {"ok": False, "error": f"no {src} joint angles from the last 30 s: take a Snapshot first"}
-            res = self.offsets.capture(q, src, str(body.get("reference", "zero")), body.get("joints") or None)
-            self.events.record("info", "calibration", f"zero offsets captured from {src}")
-            return 200, res
-        if path == "/calibration/save":
-            res = self.offsets.save(bool(body.get("confirm", False)), body.get("offsets"))
-            if res.get("ok"):
-                self.events.record("info", "calibration", f"zero offsets stored ({len(res['offsets_deg'])} joints)")
-            return self._r(res)
-        if path == "/network/test":
-            return 200, ops.probe_connection(
-                str(body.get("host", "")), int(body.get("port", 22)), bool(body.get("icmp", True))
-            )
-        if path == "/network/profiles":
-            return 200, self.profiles.upsert(body.get("profile") or body)
-        if path == "/network/profiles/delete":
-            return 200, self.profiles.delete(str(body.get("name", "")))
-        if path == "/network/active":
-            return 200, self.profiles.activate(str(body.get("name", "")))
         if path == "/preflight":
             res = self.preflight.tick(str(body.get("item", "")), bool(body.get("checked", True)))
             if res["complete"]:
@@ -588,10 +379,6 @@ class Console:
             return 200, self.run_diagnostics()
         if path == "/preflight/reset":
             return 200, self.preflight.reset()
-        if path == "/assistant/chat":
-            return 200, self.chat.chat(body)
-        if path == "/assistant/chat/reset":
-            return 200, self.chat.reset(str(body.get("session") or "default"))
         return None
 
     @staticmethod

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Browser tier. Runs against the Release publish: scripts/run-e2eui.ps1 publishes, starts the behaviour service and
-       the published app, sets BASE_URL, runs this project and stops everything. Not part of the CI workflow. -->
+       the published app, sets BASE_URL, runs this project and stops everything. Runs in CI via the e2eui job. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <RootNamespace>PoRobotTrain.E2EUI</RootNamespace>

@@ -1,12 +1,12 @@
 {
-  "_comment": "Written by PoPunkouterSoftware docs/unite/tools/brains.py deploy-model (UNITE R26/R27). This repo runs its UNITE models and brains from these committed copies only; changes in PoPunkouterSoftware reach it only when deployed again. Do not hand-edit.",
+  "_comment": "Written by PoPunkouterSoftware unite/tools/brains.py deploy-model (UNITE R26/R27). This repo runs its UNITE models and brains from these committed copies only; changes in PoPunkouterSoftware reach it only when deployed again. Do not hand-edit.",
   "models": {
     "unitree_r1_a5": {
-      "model_sha256": "2817d4c9569620ce103ebe29e5f371ea6345e0baf4cad319cb8cd7ad54fc9b4f",
+      "model_sha256": "cd8b0cf50cedf842562bea5934b29422a8e59d91611b018d263ec5660395cc6a",
       "interface_sha256_16": "bc754c0dd849d42e",
       "morphology_sha256_16": "e3390c0543a0f42b",
       "physics_sha256_16": "04910ad7bdb703e5",
-      "files": 40,
+      "files": 7,
       "brains": [
         "r1_air_kick_q1206c",
         "r1_air_march_q1206c",
@@ -24,9 +24,9 @@
         "r1_walk_v12_portable",
         "r1_wrist_turn_q1206c"
       ],
-      "deployed_at": "2026-12-13T16:24:08Z",
-      "source_commit": "c01a9b2cfde862e8e41b1c69966033ffbaa46ec8",
-      "source_dirty": false
+      "deployed_at": "2026-12-17T16:56:00Z",
+      "source_commit": "59ac84c073c3e5b831387ad873b3be496543b039",
+      "source_dirty": true
     }
   },
   "data": {

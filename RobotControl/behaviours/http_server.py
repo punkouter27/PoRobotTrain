@@ -1,13 +1,11 @@
-"""HTTP/SSE transport layer for the local behaviour service (extracted from service.py)."""
+"""HTTP transport layer for the local behaviour service (extracted from service.py)."""
 
 from __future__ import annotations
 
 import json
 import socket
 import sys
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
@@ -22,8 +20,7 @@ class ServiceHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
     daemon_threads = True
     # HTTPServer turns SO_REUSEADDR on. On Windows that lets a second service bind the same port next to a running
-    # one, and requests then land on either process (a stale copy answered 404 for /stream/telemetry; UI audit
-    # 2026-11-30). Bind exclusively there so a second start fails loudly instead.
+    # one, and requests then land on either process. Bind exclusively there so a second start fails loudly instead.
     allow_reuse_address = sys.platform != "win32"
 
     def server_bind(self) -> None:
@@ -45,7 +42,7 @@ class ServiceHTTPServer(ThreadingHTTPServer):
         self.close_request(request)
 
 
-def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
+def make_handler(svc: Service, parse_params, skill_detail):
     class H(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict) -> None:
             data = json.dumps(obj).encode()
@@ -96,8 +93,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
             return True
 
         def do_GET(self):
-            if urlparse(self.path).path == "/poses":
-                return self._send(200, svc.poses_get())
             try:
                 if self._console(svc.console.handle_get(self.path)):
                     return
@@ -111,44 +106,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
             elif self.path.startswith("/status"):
                 since = (parse_qs(urlparse(self.path).query).get("skills") or [""])[0]
                 self._send(200, svc.status(skills_since=since))
-            elif urlparse(self.path).path == "/runs":
-                self._send(200, svc.runs())
-            elif urlparse(self.path).path == "/runs/export.mcap":
-                from ..tools.export_mcap import csv_to_mcap_bytes
-
-                name = (parse_qs(urlparse(self.path).query).get("file") or [""])[0]
-                safe = Path(name).name
-                target = logs_dir / safe
-                if not safe or not safe.endswith(".csv") or not target.is_file():
-                    return self._send(404, {"ok": False, "error": f"Run CSV not found: {safe}"})
-                mcap_bytes = csv_to_mcap_bytes(target)
-                self.send_response(200)
-                self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Disposition", f'attachment; filename="{target.stem}.mcap"')
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(mcap_bytes)))
-                self.end_headers()
-                self.wfile.write(mcap_bytes)
-            elif urlparse(self.path).path == "/stream/telemetry":
-                qs = parse_qs(urlparse(self.path).query)
-                hz = min(30.0, max(1.0, float((qs.get("hz") or ["20"])[0])))
-                period = 1.0 / hz
-                # channel=unite: the in-app twin player (UNITE brain on the MuJoCo twin), else the service status
-                source = svc.desk.play_state if (qs.get("channel") or [""])[0] == "unite" else svc.status
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("X-Accel-Buffering", "no")
-                self.end_headers()
-                try:
-                    for _ in range(int(hz * 300)):
-                        payload = source()
-                        chunk = f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
-                        self.wfile.write(chunk)
-                        self.wfile.flush()
-                        time.sleep(period)
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    return
             elif self.path.startswith("/skills/detail"):
                 qs = parse_qs(urlparse(self.path).query)
                 ver = (qs.get("version") or [None])[0]
@@ -178,18 +135,10 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                 body = json.loads(self._read_body() or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("body must be a JSON object")
-                if self.path == "/poses":
-                    return self._reply(svc.poses_post(body))
-                if self.path == "/poses/delete":
-                    return self._reply(svc.poses_delete(body))
-                if self.path == "/poses/preview" and self._console(svc.taught_pose_preview(body)):
-                    return
                 if self._console(svc.console.handle_post(self.path, body)):
                     return
                 if self.path == "/stop":
                     return self._send(200, svc.stop())
-                if self.path == "/assistant/interpret":
-                    return self._send(200, svc.interpret(body))
                 if self.path == "/skills/activate":
                     return self._reply(svc.activate_skill(body))
                 if self.path == "/skills/verify":
@@ -200,8 +149,6 @@ def make_handler(svc: Service, logs_dir: Path, parse_params, skill_detail):
                     return self._reply(svc.push_skill(body))
                 if self.path == "/skills/share":
                     return self._reply(svc.share_skill(body))
-                if self.path == "/gap":
-                    return self._reply(svc.gap(body))
                 if self.path == "/monitor":
                     return self._send(200, svc.monitor(practice=bool(body.get("practice", False))))
                 if self.path == "/snapshot":

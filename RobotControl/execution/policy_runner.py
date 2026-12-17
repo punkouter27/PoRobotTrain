@@ -530,30 +530,43 @@ class PolicyRunner:
         dt = 1.0 / float(rate_hz)
         steps = max(1, int(round(float(duration_s) / dt)))
         t_next = time.perf_counter()
-        for k in range(1, steps + 1):
-            if stop_event is not None and stop_event.is_set():
-                return False
-            state = self.itf.get_low_state()
-            self.last_state = state
-            r = k / steps
-            goal = (1.0 - r) * q0 + r * target_q
-            goal[self.passive_idx] = state.q[self.passive_idx]
-            safe_q, rep = self.safety.apply(
-                goal, state, self.kp_full, self.kd_full, t=state.timestamp, state_age_s=self._state_age()
-            )
-            self.itf.send_low_cmd(safe_q, rep.kp, rep.kd)
-            self.itf.tick()
-            self.last_report, self.last_target = rep, safe_q
-            if rep.tripped:
-                self.tripped = True
-                log.error("SAFETY TRIP while moving to the start pose: %s -- damping", rep.trip_reason)
-                return False
-            if self.realtime and self._drives_hardware:
-                t_next += dt
-                slack = t_next - time.perf_counter()
-                if slack > 0:
-                    time.sleep(slack)
-        return True
+        prev_phase = self.phase
+        self.phase = "ramp"
+        next_status = 0.0
+        try:
+            for k in range(1, steps + 1):
+                if stop_event is not None and stop_event.is_set():
+                    return False
+                state = self.itf.get_low_state()
+                self.last_state = state
+                r = k / steps
+                goal = (1.0 - r) * q0 + r * target_q
+                goal[self.passive_idx] = state.q[self.passive_idx]
+                safe_q, rep = self.safety.apply(
+                    goal, state, self.kp_full, self.kd_full, t=state.timestamp, state_age_s=self._state_age()
+                )
+                self.itf.send_low_cmd(safe_q, rep.kp, rep.kd)
+                self.itf.tick()
+                self.last_report, self.last_target = rep, safe_q
+                ramp_t = k * dt
+                self.t_elapsed = ramp_t
+                if rep.tripped:
+                    self.tripped = True
+                    if self.status_hz > 0:
+                        self.status_fn(self.status())
+                    log.error("SAFETY TRIP while moving to the start pose: %s -- damping", rep.trip_reason)
+                    return False
+                if self.status_hz > 0 and (ramp_t >= next_status or k == steps):
+                    next_status = ramp_t + 1.0 / self.status_hz
+                    self.status_fn(self.status())
+                if self.realtime and self._drives_hardware:
+                    t_next += dt
+                    slack = t_next - time.perf_counter()
+                    if slack > 0:
+                        time.sleep(slack)
+            return True
+        finally:
+            self.phase = prev_phase
 
     def _set_phase(self, next_phase: str, t: float) -> None:
         if self.phase != next_phase:
@@ -635,8 +648,10 @@ class PolicyRunner:
                 skill_dur = self._skill_duration_s if self._skill_duration_s is not None else float("inf")
                 if tilt > self.recover_tilt_deg:
                     self._recovered_early = True
+                    if self.balance_last_action is not None:
+                        self.balance_last_action[:] = 0.0
                     log.warning(
-                        "tilt %.1f deg > %.1f deg during skill: blending back to balance",
+                        "tilt %.1f deg > %.1f deg during skill: fast recovery to balance",
                         tilt,
                         self.recover_tilt_deg,
                     )
@@ -645,9 +660,11 @@ class PolicyRunner:
                 elif dt_phase >= skill_dur:
                     self._set_phase("blend_out", t)
                     dt_phase = 0.0
-            elif self.phase == "blend_out" and dt_phase >= self.blend_s:
-                self._set_phase("balance_post", t)
-                dt_phase = 0.0
+            elif self.phase == "blend_out":
+                blend_dur = min(self.blend_s, 0.05) if self._recovered_early else self.blend_s
+                if dt_phase >= blend_dur:
+                    self._set_phase("balance_post", t)
+                    dt_phase = 0.0
 
             if self.phase in ("balance_pre", "balance_post"):
                 target, b_act, obs = self._infer_balance(state, t)
@@ -673,12 +690,16 @@ class PolicyRunner:
                     self.posture_clock.advance(self.dt)
             else:  # blend_out
                 b_tgt, b_act, obs = self._infer_balance(state, t)
-                s_tgt, s_act, _ = self._infer_skill(state, t)
                 assert self.balance_last_action is not None
                 self.balance_last_action[:] = b_act
-                self.last_action[:] = s_act
-                alpha = min(1.0, max(0.0, dt_phase / self.blend_s))
-                target = (1.0 - alpha) * s_tgt + alpha * b_tgt
+                blend_dur = min(self.blend_s, 0.05) if self._recovered_early else self.blend_s
+                alpha = min(1.0, max(0.0, dt_phase / max(blend_dur, 1e-6)))
+                if self._recovered_early and alpha >= 1.0:
+                    target = b_tgt
+                else:
+                    s_tgt, s_act, _ = self._infer_skill(state, t)
+                    self.last_action[:] = s_act
+                    target = (1.0 - alpha) * s_tgt + alpha * b_tgt
                 action = b_act
 
         target[self.passive_idx] = state.q[self.passive_idx]
@@ -832,6 +853,12 @@ class PolicyRunner:
     def status(self) -> dict:
         st = self.last_state
         rep = self.last_report
+        base = None
+        if st is not None and st.extras and "root_pos" in st.extras and "root_quat" in st.extras:
+            base = {
+                "pos": [round(float(v), 4) for v in st.extras["root_pos"]],
+                "quat": [round(float(v), 4) for v in st.extras["root_quat"]],
+            }
         return {
             "t": self.t_elapsed,
             "steps": self.step_count,
@@ -846,6 +873,7 @@ class PolicyRunner:
             "tripped": self.tripped,
             "resets": self.reset_count,
             "rpy_deg": None if st is None else np.degrees(st.rpy()),
+            "base": base,
             "role_interface": self.role is not None,
             "foreign_policy": bool(self.role is not None and self.role.foreign),
             "trained_for": None if self.role is None else self.role.trained_for,

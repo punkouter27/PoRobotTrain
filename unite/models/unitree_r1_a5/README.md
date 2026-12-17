@@ -120,9 +120,9 @@ evidence that counts. Everything in this folder is a precondition for that test,
 The source MJCF is `PoRobotTrain/mjcf/r1_twin.xml`, so PoRobotTrain must be checked out beside this repo:
 
 ```powershell
-uv run --project docs/unite/tools python docs/unite/tools/build_creatures.py unitree_r1_a5
-uv run --project docs/unite/tools python docs/unite/tools/check_creatures.py
-uv run --project docs/unite/tools python docs/unite/tools/role_obs.py --verify
+uv run --project unite/tools python unite/tools/build_creatures.py unitree_r1_a5
+uv run --project unite/tools python unite/tools/check_creatures.py
+uv run --project unite/tools python unite/tools/role_obs.py --verify
 ```
 
 A rebuild that moves a hash is a new major, or for `measured.json` a retrain of every brain

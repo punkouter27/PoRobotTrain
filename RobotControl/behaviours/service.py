@@ -72,7 +72,6 @@ from .move_joint import validate_move_request
 from .robot_view import StandRenderer
 from .stand_behaviours import BEHAVIOUR_SPECS
 from .unite_desk import UniteDesk
-from .voice_intent import interpret as interpret_intent
 
 CHECK_VALID_S = 300.0
 REAL_POSE_FRESH_S = 60.0  # a virtual play copies the real R1's pose only from a reading this fresh
@@ -118,6 +117,16 @@ def failure_reason(line: str) -> str:
         return s.split(" - ")[0][:90]
     if s.startswith("NOT STARTED"):
         return s.split(":", 1)[-1].strip()[:90]
+    if "SAFETY TRIP" in s:
+        return s[s.index("SAFETY TRIP") :].split(" -- ")[0][:120]
+    if "refusing:" in s:
+        return s[s.index("refusing:") :][:120]
+    if " ERROR " in s:
+        msg = s.split(" ERROR ", 1)[1]
+        msg = msg.split(": ", 1)[1] if ": " in msg else msg
+        return msg.strip()[:120]
+    if s.startswith("ERROR:"):
+        return s.split(":", 1)[1].strip()[:120]
     for key in ("REFUSE", "Error:", "error:", "Connection refused", "timed out", "No route to host"):
         if key in s:
             return s[:90]
@@ -425,8 +434,6 @@ class Service:
                     "limits_tightened": self.console.limits.describe()["tightened"],
                     "event_counts": self.console.events.counts(now - 600),
                     "preflight": self.console.preflight_brief(),
-                    "recording": self.console.recorder.status(),
-                    "player": {k: self.console.player.state.get(k) for k in ("running", "kind", "name", "t")},
                 },
                 "lines": list(self.lines)[-12:],
             }
@@ -496,7 +503,11 @@ class Service:
                     continue  # 5 Hz readout: panel only, keep the log readable
             self.log(line)
             if not line.startswith((" ", "	")):  # skip indented traceback frames
-                reason = failure_reason(line) or reason
+                parsed_reason = failure_reason(line)
+                if parsed_reason and not (
+                    reason.startswith("SAFETY TRIP") and not parsed_reason.startswith("SAFETY TRIP")
+                ):
+                    reason = parsed_reason
         code = proc.wait()
         with self.lock:
             ok = code == 0
@@ -960,12 +971,6 @@ class Service:
         threading.Thread(target=self._consume_stream, args=("snapshot", True, 1), daemon=True).start()
         return {"ok": True}
 
-    # ------------------------------------------------------------------ voice (docs/service_api.md)
-    def interpret(self, body: dict) -> dict:
-        return interpret_intent(
-            str(body.get("text", "")), arm_unlocked=bool(body.get("arm_unlocked", False)), jm=self.jm
-        )
-
     # ------------------------------------------------------------------ installed head-skill brains (this PC only)
     def skills(self) -> dict:
         return {"ok": True, "skills": skills_report()}
@@ -1128,72 +1133,10 @@ class Service:
             self._skills_at = 0.0
         return {"ok": True}
 
-    # ------------------------------------------------------------------ gap check + taught poses (simulation only)
-    def runs(self) -> dict:
-        from ..tools.gap_check import list_runs
-
-        return {"ok": True, "runs": list_runs()}
-
-    def gap(self, body: dict) -> dict:
-        from ..tools.gap_check import gap
-
-        try:
-            return gap(str(body.get("a") or ""), str(body.get("b") or ""), float(body.get("tol_deg", 5.0)))
-        except (TypeError, ValueError) as e:
-            return {"ok": False, "error": str(e), "_code": 400}
-
-    def poses_get(self) -> dict:
-        """The console's preset poses (unchanged) followed by the taught poses; a taught entry carries both shapes
-        (id, yaw_deg, pitch_deg, skill + the preset fields label, say, words, q_deg)."""
-        from . import taught_poses
-
-        presets = self.console.library.poses()
-        taught = [dict(p, label=f"{p['name']} (taught)", say="", words=[],
-                       q_deg={"head_yaw_joint": p["yaw_deg"], "head_pitch_joint": p["pitch_deg"]})
-                  for p in taught_poses.list_poses()]  # fmt: skip
-        return {"ok": True, "poses": presets + taught}
-
-    def poses_post(self, body: dict) -> dict:
-        from . import taught_poses
-
-        try:
-            pose = taught_poses.add_pose(body.get("name"), body.get("yaw_deg"), body.get("pitch_deg"))
-        except ValueError as e:
-            return {"ok": False, "error": str(e), "_code": 400}
-        self._skills_at = 0.0
-        self.log(f"taught pose {pose['name']!r} saved as skill {pose['skill']} (it needs an installed brain to run)")
-        return {"ok": True, "pose": pose}
-
-    def poses_delete(self, body: dict) -> dict:
-        from . import taught_poses
-
-        pid = str(body.get("id") or "")
-        if not taught_poses.delete_pose(pid):
-            return {"ok": False, "error": f"no taught pose {pid!r}", "_code": 404}
-        self._skills_at = 0.0
-        return {"ok": True}
-
-    def taught_pose_preview(self, body: dict):
-        """POST /poses/preview for a taught pose (by name, id or skill id); None = not a taught pose (console's)."""
-        from . import taught_poses
-
-        key = str(body.get("name", ""))
-        p = next((p for p in taught_poses.list_poses() if key in (p["name"], p["id"], p["skill"])), None)
-        if p is None:
-            return None
-        q = {"head_yaw_joint": p["yaw_deg"], "head_pitch_joint": p["pitch_deg"]}
-        clip = {"name": p["skill"][:40], "title": f"Pose: {p['name']}", "loop": False,
-                "keyframes": [{"t": 0.0, "q_deg": q}, {"t": 0.6, "q_deg": q}]}  # fmt: skip
-        return self.console._r(self.console.play(clip, str(body.get("target", "practice")), False, "pose"))
-
     def stop(self) -> dict:
         self._stop_live_stream()
         with self.lock:
             job, proc = self.job, self.proc
-        if job in ("motion", "pose", "mode"):
-            self.log(f"STOP requested ({job})")
-            self.console.player.stop()
-            return {"ok": True}
         if job in ("monitor", "snapshot"):
             self.log(f"STOP requested ({job})")
             self.mirror_stop.set()
@@ -1238,7 +1181,7 @@ class Service:
 
 
 def make_handler(svc: Service):
-    return _make_http_handler(svc, LOGS_DIR, parse_params, skill_detail)
+    return _make_http_handler(svc, parse_params, skill_detail)
 
 
 def main(argv=None) -> int:

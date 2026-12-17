@@ -86,6 +86,17 @@ def check_failure_reason_is_short_and_plain():
     )
     assert S.failure_reason("NOT STARTED: head is 14 deg off centre") == "head is 14 deg off centre"
     assert "Connection timed out" in S.failure_reason("ssh: connect to host 1.2.3.4 port 22: Connection timed out")
+    assert (
+        S.failure_reason(
+            "12:00:01 ERROR robotcontrol.execution.policy_runner: SAFETY TRIP: tilt=31.2 deg > 25.0 deg -- damping"
+        )
+        == "SAFETY TRIP: tilt=31.2 deg > 25.0 deg"
+    )
+    assert S.failure_reason("refusing: this is a supine posture brain").startswith("refusing: this is a supine")
+    assert (
+        S.failure_reason("12:00:02 ERROR robotcontrol.unite_runner: deploy gate: free is BLOCKED for this brain")
+        == "deploy gate: free is BLOCKED for this brain"
+    )
     assert S.failure_reason("t=  1.0s sweep head_yaw target +5.9 actual +7.1 deg") == ""
 
 
@@ -179,7 +190,7 @@ def check_telemetry_parsed_and_monitor_lifecycle(svc, monkeypatch):
     st = svc.status()
     assert st["telemetry"]["virtual"]["actual_deg"] == 5.2
     assert not any("@telemetry" in line for line in svc.lines)
-    assert len(st["behaviours"]) == 9 and len(st["joint_names"]) == 26  # 4 scripted + 5 trained head skills
+    assert len(st["behaviours"]) == 8 and len(st["joint_names"]) == 26  # 4 scripted + 4 trained head skills
 
     monkeypatch.setattr(S, "robot_stream", lambda *a, **k: iter([{"q": [0.0] * 26, "max_temp_c": 38, "bus_v": 48.0}]))
     assert svc.monitor() == {"ok": True}

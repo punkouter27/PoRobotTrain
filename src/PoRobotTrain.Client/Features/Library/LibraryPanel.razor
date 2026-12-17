@@ -1,6 +1,5 @@
 @using System.Globalization
 @using PoRobotTrain.Client.Features.Bench
-@using PoRobotTrain.Client.Features.Skills
 @implements IDisposable
 @inject RobotApiClient Api
 @inject UiState Ui
@@ -13,35 +12,14 @@
    it selected), Copy to robot, Share (portable world behaviours only, docs/prd.md rule 4b), and stored sessions folded
    underneath: when, data, time, ONNX size, accuracy, check, the three promotion gates (docs/prd.md E2), Play / Results
    / Make active / Mark stand-proven / Reject. Running on the real robot stays in the Run page's 3-step view. *@
-<div class="@($"lib-page lib-page--stack {(Compact ? "lib-page--compact" : string.Empty)}")">
-    <section class="@(Compact ? "lib-bar" : "po-card")">
+<div class="lib-page lib-page--stack lib-page--compact">
+    <section class="lib-bar">
         <div class="ctrl-top">
             <div class="lib-tabs" role="tablist" aria-label="What to show">
                 <RadzenButton class="@($"po-plain po-chip {(_view == "trained" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "trained") ? "true" : "false")" Click='() => _view = "trained"'>Head skills (@Skills.Count)</RadzenButton>
-                <RadzenButton class="@($"po-plain po-chip {(_view == "brains" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "brains") ? "true" : "false")" Click='() => _view = "brains"'>Whole-body brains@(Compact ? $" ({Brains.Count})" : string.Empty)</RadzenButton>
+                <RadzenButton class="@($"po-plain po-chip {(_view == "brains" ? "active" : string.Empty)}")" role="tab" aria-selected="@((_view == "brains") ? "true" : "false")" Click='() => _view = "brains"'>Whole-body brains (@Brains.Count)</RadzenButton>
             </div>
-            @if (!Compact)
-            {
-                <span class="po-pill @(Ui.Online ? "po-pill--ok" : "po-pill--bad")">@(Ui.Online ? "READY" : "OFFLINE")</span>
-            }
         </div>
-        @if (!Compact)
-        {
-            <div class="btn-row">
-                @if (!Ui.Online)
-                {
-                    <span class="po-muted">Behaviour service offline: start <code>python -m robotcontrol.behaviours.service</code>.</span>
-                }
-                else if (!IsIdle)
-                {
-                    <span class="po-muted">Busy: @Ui.Status?.Job is running.</span>
-                }
-                else
-                {
-                    <span class="po-muted">New brains are UNITE brains (131 → 28, with a <code>policy.json</code> sidecar), trained and evaluated in PoPunkouterSoftware; the same <code>policy.onnx</code> runs on the virtual robot and on the R1.</span>
-                }
-            </div>
-        }
         @if (ShareOutcome is { } so)
         {
             <div class="po-toast">@so</div>
@@ -65,8 +43,6 @@
 
     @if (_view == "brains")
     {
-        @if (Compact)
-        {
             <div class="lib-kinds" role="group" aria-label="Filter whole-body brains">
                 @foreach (var (id, label) in BrainFilters)
                 {
@@ -98,7 +74,7 @@
                         }
                         <div class="lib-actions">
                             <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(!b.Playable)" title="@(b.Playable ? "Load into the virtual 3D viewer above" : "Not playable")" Click="() => OnUseBrain.InvokeAsync(b.Path)">Virtual 3D</RadzenButton>
-                            <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(!b.Playable || !IsIdle || _pushingBrain is not null)" title="@($"Copy to the physical R1 with a {stage} permit (no motion)")" Click="() => PushBrainAsync(b)">
+                            <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(!b.Playable || !IsIdle || !Ui.RealConnected || _pushingBrain is not null)" title="@(!Ui.RealConnected ? "Connect the R1 in Step 1 first" : $"Copy to the physical R1 with a {stage} permit (no motion)")" Click="() => PushBrainAsync(b)">
                                 @(_pushingBrain == b.Path ? "Copying…" : "Copy to robot")
                             </RadzenButton>
                         </div>
@@ -124,11 +100,6 @@
                     }
                 </details>
             }
-        }
-        else
-        {
-            <BrainsPanel OnUse="OnUseBrain" />
-        }
     }
     @if (_view == "trained")
     {
@@ -151,7 +122,7 @@
     {
         <div class="po-muted lib-note">Legacy brains keep running here unchanged; they are never migrated or retrained in this app.</div>
     }
-    <div class="@($"lib-cards {(Compact ? "lib-cards--compact" : string.Empty)}")">
+    <div class="lib-cards lib-cards--compact">
     @foreach (var s in ShownSkills)
     {
         var count = (s.Versions ?? []).Count;
@@ -185,8 +156,8 @@
                 <div class="why">@(string.IsNullOrWhiteSpace(s.Reason) ? WhyPlain(s.State) : s.Reason)</div>
             }
             <div class="lib-actions">
-                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Load into the virtual 3D viewer above" : "No validated brain installed")" Click="() => UseAsync(s.Id)">@(Compact ? "Virtual 3D" : "Use")</RadzenButton>
-                <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle)" title="Copies the active version to the robot; nothing moves" Click="() => PushAsync(s.Id)">
+                <RadzenButton class="po-plain po-btn po-btn--blue" Disabled="@(s.State != "ready")" title="@(s.State == "ready" ? "Load into the virtual 3D viewer above" : "No validated brain installed")" Click="() => UseAsync(s.Id)">Virtual 3D</RadzenButton>
+                <RadzenButton class="po-plain po-btn po-btn--orange-soft" Disabled="@(s.State != "ready" || !IsIdle || !Ui.RealConnected)" title="@(!Ui.RealConnected ? "Connect the R1 in Step 1 first" : "Copies the active version to the robot; nothing moves")" Click="() => PushAsync(s.Id)">
                     @(IsJob("push") && _busySkill == s.Id ? "Copying…" : "Copy to robot")
                 </RadzenButton>
                 @* docs/prd.md rule 4b: only portable world behaviours go to other UNITE apps; stand behaviours never do *@
@@ -282,8 +253,7 @@
 
 @code {
     public sealed record SkillPick(string SkillId, int? Version = null, bool AutoPlay = false);
-
-    [Parameter] public bool Compact { get; set; }
+    public sealed record BrainCopyNotice(string Path, string Stage);
 
     [Parameter] public string? InitialView { get; set; }
 
@@ -291,9 +261,15 @@
 
     [Parameter] public BrainStoreDto? Store { get; set; }
 
+    [Parameter] public string? ActiveBrainPath { get; set; }
+
+    [Parameter] public string? ActiveBrainStage { get; set; }
+
     [Parameter] public EventCallback<SkillPick> OnUseSkill { get; set; }
 
     [Parameter] public EventCallback<string> OnUseBrain { get; set; }
+
+    [Parameter] public EventCallback<BrainCopyNotice> OnBrainCopied { get; set; }
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -316,7 +292,14 @@
     private int BrainGroupCount(string group) =>
         group == "all" ? Brains.Count : Brains.Count(b => BehaviourCatalog.GroupOf(b) == group);
 
-    private static string BrainStageOf(UniteBrainDto b) => b.Posture == "supine" ? "supine" : "gantry";
+    private string BrainStageOf(UniteBrainDto b)
+    {
+        if (string.Equals(b.Path, ActiveBrainPath, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(ActiveBrainStage))
+        {
+            return ActiveBrainStage;
+        }
+        return b.Posture == "supine" ? "supine" : "gantry";
+    }
     private double? _shareAt;
 
     /// <summary>The outcome of the last Share press, once the "share" job has finished.</summary>
@@ -521,6 +504,10 @@
                 : res is { Ok: true }
                     ? $"Copied {BehaviourCatalog.FriendlyName(brain)} with a {stage} permit ({res.TicketHours:0.#} h)."
                     : res?.Error ?? "Could not copy brain to the robot.";
+            if (err is null && res is { Ok: true })
+            {
+                await OnBrainCopied.InvokeAsync(new BrainCopyNotice(brain.Path, stage));
+            }
         }
         finally
         {

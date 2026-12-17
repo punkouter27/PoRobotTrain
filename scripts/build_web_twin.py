@@ -32,11 +32,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from RobotControl import MJCF_DIR, MODELS_DIR  # noqa: E402
+from RobotControl import MJCF_DIR  # noqa: E402
 from RobotControl.configs.joint_map import JointMap  # noqa: E402
 
 OUT_DIR = ROOT / "src" / "PoRobotTrain.Client" / "wwwroot" / "twin"
-POLICY_DIR = MODELS_DIR / "r1_level0_upperbody"
 GLTF_TRANSFORM = "@gltf-transform/cli@4.5.1"
 VISUAL_GROUPS = (0, 1, 2)  # what MuJoCo's default renderer shows
 COLLISION_GROUP = 3
@@ -303,12 +302,6 @@ def build(compress: bool) -> dict:
 
     fk_golden = _fk_golden(m, d, jm, robot_bodies, home)
 
-    policy_src = POLICY_DIR / "policy.onnx"
-    policy_dst = OUT_DIR / "policy.onnx"
-    shutil.copyfile(policy_src, policy_dst)
-    golden = _policy_golden(policy_src)
-    (OUT_DIR / "policy_golden.json").write_text(json.dumps(golden, separators=(",", ":")), encoding="utf-8")
-
     manifest = {
         "schema": 1,
         "model": "mjcf/scene_stand.xml",
@@ -320,13 +313,6 @@ def build(compress: bool) -> dict:
         "colliders": colliders,
         "stand": stand,
         "fkGolden": fk_golden,
-        "policy": {
-            "file": "policy.onnx",
-            "sha256": _sha256(policy_dst),
-            "sourceSha256": _sha256(policy_src),
-            "obsDim": golden["obsDim"],
-            "actDim": golden["actDim"],
-        },
         "glb": {"file": "r1_stand.glb", "sha256": _sha256(glb), "bytes": glb.stat().st_size, "draco": compress},
     }
     (OUT_DIR / "twin_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
@@ -371,28 +357,6 @@ def _fk_golden(m, d, jm: JointMap, robot_bodies, home: int) -> list:
             }
         )
     return out
-
-
-def _policy_golden(policy: Path, n: int = 16) -> dict:
-    import onnxruntime as ort
-
-    roll = np.load(POLICY_DIR / "baseline_rollout.npz")
-    obs = np.asarray(roll["obs"], dtype=np.float32)
-    pick = np.linspace(0, len(obs) - 1, n).round().astype(int)
-    obs = obs[pick]
-    sess = ort.InferenceSession(str(policy), providers=["CPUExecutionProvider"])
-    inp, out = sess.get_inputs()[0].name, sess.get_outputs()[0].name
-    act = sess.run([out], {inp: obs})[0]
-    return {
-        "input": inp,
-        "output": out,
-        "obsDim": int(obs.shape[1]),
-        "actDim": int(act.shape[1]),
-        "tolerance": 1e-4,
-        "obs": [[float(x) for x in row] for row in obs],
-        "actions": [[float(x) for x in row] for row in act],
-        "source": "RobotControl/models/r1_level0_upperbody/baseline_rollout.npz + onnxruntime CPU",
-    }
 
 
 def _compress(src: Path, dst: Path) -> None:

@@ -186,6 +186,8 @@ def telemetry_line(d: dict, active_motors: Optional[int] = None) -> str:
     }
     if active_motors is not None:
         pkt["active_motors"] = int(active_motors)
+    if d.get("base") is not None:
+        pkt["base"] = d["base"]
     return "@telemetry " + json.dumps(pkt, separators=(",", ":"))
 
 

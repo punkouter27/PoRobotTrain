@@ -111,8 +111,7 @@
         await RunAsync("GPU", "capabilitiesJson");
         await RunAsync("Data", "filesJson");
         await RunAsync("Services", "modulesJson");
-        await RunAsync("Checks", "selfTestsJson", keepPending: true);
-        await RunAsync("Checks", "policyParityJson");
+        await RunAsync("Checks", "selfTestsJson");
     }
 
     private async Task RunAsync(string section, string fn, bool keepPending = false)

@@ -47,7 +47,7 @@ def build(contract_path: Path = CONTRACT, existing_legacy: Optional[list] = None
             "policy_rate_hz": c["hardware"]["policy_rate_hz"],
             "num_slots": c["hardware"]["bus"]["num_slots"],
         },
-        "pinned_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pinned_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
 

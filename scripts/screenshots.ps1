@@ -21,7 +21,7 @@ param(
     [string]$Before = "HEAD~1",
     [string]$BeforeDir = "",
     [string]$AfterDir = "",
-    [string[]]$Routes = @("/", "/?do=library", "/diag"),
+    [string[]]$Routes = @("/", "/diag"),
     [string]$Notes = "",
     [int]$Port = 5090,
     [int]$WaitSeconds = 3,
@@ -59,7 +59,7 @@ function Send-Cdp($Ws, [int]$Id, [string]$Method, $Params) {
     }
 }
 
-# Poll $ReadyJs (up to 120 s; the arena loads MuJoCo WASM, the brains and the GLBs), then let it render a few seconds.
+# Poll $ReadyJs (up to 120 s; Blazor WASM and the 3D twin GLB load), then let it render a few seconds.
 function Wait-Ready($Ws, [ref]$Id) {
     Start-Sleep -Milliseconds 500
     $t0 = Get-Date

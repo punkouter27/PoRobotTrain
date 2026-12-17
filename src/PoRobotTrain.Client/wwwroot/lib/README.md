@@ -7,6 +7,5 @@ in `../index.html` (and `web/build.py` for the showcase subset).
 
 | Package | Files kept | Used by |
 | --- | --- | --- |
-| three@0.187.0 (MIT) | `build/three.{core,webgpu,tsl}.js`, the 7 addon modules imported and their relative deps, Draco decoder | `js/twin/*`, showcase |
+| three@0.187.0 (MIT) | `build/three.{core,webgpu,tsl}.js`, the 6 addon modules imported and their relative deps, Draco decoder | `js/twin/*`, showcase |
 | @dimforge/rapier3d-compat@0.21.0 (Apache-2.0) | `dist/rapier.mjs` (WASM inlined) | `js/twin/collide*.js` |
-| onnxruntime-web@1.31.1 (MIT) | `dist/ort.bundle.min.mjs`, `ort-wasm-simd-threaded.jsep.{mjs,wasm}` | `js/twin/policy.js` |

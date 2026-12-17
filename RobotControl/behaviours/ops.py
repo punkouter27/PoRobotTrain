@@ -1,19 +1,17 @@
-"""Operator console: health checks, versions, connection profiles, pre-flight checklist, session limits,
-joint zero-offset calibration and the docs index. Contract: docs/service_api.md sections 4-7.
+"""Operator console: health checks, versions, pre-flight checks, session limits, and the docs index.
+Contract: docs/service_api.md.
 
-Nothing here commands a motor. The pre-flight checklist and the session limits only ADD restrictions to the
-existing robot gates; zero offsets are stored for review and are not applied to any controller.
+Nothing here commands a motor. The pre-flight checks and session limits only ADD restrictions to the
+existing robot gates.
 """
 
 from __future__ import annotations
 
-import json
 import math
 import platform
 import re
 import socket
 import subprocess
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,12 +22,19 @@ from typing import Callable, Optional
 from .. import LOGS_DIR, MODELS_DIR, PROJECT_ROOT
 from ..configs.joint_map import JointMap, joint_map_matches
 from ..utils import load_yaml, sha256_file
-from .motions import LEG_JOINTS, soft_range_deg
 
 DOCS_DIR = PROJECT_ROOT / "docs"
 DOC_NAME_RE = re.compile(r"^[a-z0-9_]{1,60}$")
 PREFLIGHT_VALID_S = 1800.0
 SERVICE_VERSION = "2026.11.21"
+SOFT_RANGE = 0.9
+
+
+def soft_range_deg(jm: JointMap, joint: str, frac: float = SOFT_RANGE) -> tuple[float, float]:
+    i = jm.index_of(joint)
+    lo, hi = math.degrees(float(jm.limits_lo[i])), math.degrees(float(jm.limits_hi[i]))
+    mid, half = (lo + hi) / 2.0, (hi - lo) / 2.0 * frac
+    return mid - half, mid + half
 
 
 def tcp_probe(host: str, port: int, timeout: float = 0.5) -> tuple[bool, float, str]:
@@ -191,188 +196,15 @@ class SessionLimits:
         return c, abs(c - deg) > 1e-9
 
 
-# ------------------------------------------------------------------------------------------------ calibration (#15)
-class ZeroOffsets:
-    """Joint zero-offset capture: measured angle at a known reference pose minus the reference. Stored, not applied."""
-
-    def __init__(self, jm: JointMap, path: Path, twin_offsets_rad=None):
-        self.jm = jm
-        self.path = path
-        self.twin = [math.degrees(float(v)) for v in twin_offsets_rad] if twin_offsets_rad is not None else None
-        self.pending: Optional[dict] = None
-
-    def saved(self) -> Optional[dict]:
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return None
-
-    def reference_deg(self, reference: str) -> list[float]:
-        if reference == "home":
-            return [math.degrees(float(d)) for d in self.jm.defaults]
-        if reference == "zero":
-            return [0.0] * self.jm.num_joints
-        raise ValueError("reference must be 'zero' (joints at their zero marks) or 'home' (the stand home pose)")
-
-    def capture(self, q_deg: list, source: str, reference: str, joints: Optional[list] = None) -> dict:
-        ref = self.reference_deg(reference)
-        sel = joints or [n for i, n in enumerate(self.jm.names) if i >= LEG_JOINTS]
-        rows = []
-        for n in sel:
-            if n not in self.jm.names:
-                raise ValueError(f"unknown joint {n!r}")
-            i = self.jm.index_of(n)
-            off = float(q_deg[i]) - ref[i]
-            verdict = "ok" if abs(off) <= 1.0 else ("warn" if abs(off) <= 3.0 else "check")
-            rows.append({"joint": n, "measured_deg": round(float(q_deg[i]), 2), "reference_deg": round(ref[i], 2),
-                         "offset_deg": round(off, 2), "verdict": verdict,
-                         "twin_offset_deg": round(self.twin[i], 2) if self.twin else None})  # fmt: skip
-        self.pending = {"source": source, "reference": reference, "captured_at": time.time(), "rows": rows}
-        return {"ok": True, **self.pending}
-
-    def save(self, confirm: bool, offsets: Optional[dict] = None) -> dict:
-        if not confirm:
-            return {"ok": False, "error": "confirmation required to store offsets"}
-        if offsets is None:
-            if not self.pending:
-                return {"ok": False, "error": "nothing captured yet"}
-            offsets = {r["joint"]: r["offset_deg"] for r in self.pending["rows"]}
-        clean = {}
-        for n, v in offsets.items():
-            if n not in self.jm.names:
-                raise ValueError(f"unknown joint {n!r}")
-            v = float(v)
-            if not (math.isfinite(v) and abs(v) <= 15.0):
-                raise ValueError(f"{n}: offset {v:g} deg is implausible (over 15 deg): re-seat the joint and recapture")
-            clean[n] = round(v, 2)
-        doc = {
-            "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "source": (self.pending or {}).get("source"),
-            "reference": (self.pending or {}).get("reference"),
-            "offsets_deg": clean,
-            "applied": False,
-            "note": "stored for review; not applied to any controller (applying them needs a validation session)",
-        }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-        return {"ok": True, **doc}
-
-
-# ------------------------------------------------------------------------------------------------ network (#17)
-DEFAULT_PROFILES = [
-    {"name": "sim", "target": "sim", "host": "127.0.0.1", "port": 8765, "interface": "", "note": "headless MuJoCo"},
-    {"name": "real", "target": "real", "host": "192.168.123.164", "port": 22, "interface": "",
-     "note": "R1 Jetson over Ethernet (set the interface for --network)"},
-]  # fmt: skip
-
-
-def local_interfaces() -> list[dict]:
-    out = []
-    try:
-        import psutil  # optional, gives friendly names + addresses
-
-        for name, addrs in psutil.net_if_addrs().items():
-            v4 = [a.address for a in addrs if a.family == socket.AF_INET]
-            out.append({"name": name, "ipv4": v4})
-        return out
-    except ImportError:
-        pass
-    try:
-        for _, name in socket.if_nameindex():
-            out.append({"name": name, "ipv4": []})
-    except (OSError, AttributeError):
-        pass
-    try:
-        v4 = sorted({ai[4][0] for ai in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
-        out.append({"name": "(host addresses)", "ipv4": v4})
-    except OSError:
-        pass
-    return out
-
-
-def icmp_ping(host: str, timeout_ms: int = 800) -> tuple[bool, Optional[float]]:
-    if not re.match(r"^[A-Za-z0-9.\-:]{1,253}$", host):
-        return False, None
-    cmd = (["ping", "-n", "1", "-w", str(timeout_ms), host] if sys.platform == "win32"
-           else ["ping", "-c", "1", "-W", str(max(1, timeout_ms // 1000)), host])  # fmt: skip
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_ms / 1000.0 + 2)
-    except (OSError, subprocess.SubprocessError):
-        return False, None
-    m = re.search(r"time[=<]\s*([\d.]+)\s*ms", r.stdout)
-    return r.returncode == 0, (float(m.group(1)) if m else None)
-
-
-class ConnectionProfiles:
-    def __init__(self, path: Path):
-        self.path = path
-
-    def load(self) -> dict:
-        try:
-            doc = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(doc.get("profiles"), list):
-                return doc
-        except (OSError, json.JSONDecodeError):
-            pass
-        return {"profiles": [dict(p) for p in DEFAULT_PROFILES], "active": "sim"}
-
-    def _write(self, doc: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-
-    def upsert(self, p: dict) -> dict:
-        name = str(p.get("name", "")).strip()
-        if not re.match(r"^[A-Za-z0-9_\-]{1,32}$", name):
-            raise ValueError("profile name: 1-32 letters, digits, - or _")
-        target = str(p.get("target", "real"))
-        if target not in ("sim", "real"):
-            raise ValueError("target must be sim or real")
-        host = str(p.get("host", "")).strip()
-        if not re.match(r"^[A-Za-z0-9.\-:]{1,253}$", host):
-            raise ValueError("host must be a hostname or IP address")
-        port = int(p.get("port", 22))
-        if not 1 <= port <= 65535:
-            raise ValueError("port must be 1-65535")
-        prof = {"name": name, "target": target, "host": host, "port": port,
-                "interface": str(p.get("interface", ""))[:64], "note": str(p.get("note", ""))[:120]}  # fmt: skip
-        doc = self.load()
-        doc["profiles"] = [q for q in doc["profiles"] if q["name"] != name] + [prof]
-        self._write(doc)
-        return {"ok": True, **doc}
-
-    def delete(self, name: str) -> dict:
-        doc = self.load()
-        doc["profiles"] = [q for q in doc["profiles"] if q["name"] != name]
-        if doc.get("active") == name:
-            doc["active"] = doc["profiles"][0]["name"] if doc["profiles"] else None
-        self._write(doc)
-        return {"ok": True, **doc}
-
-    def activate(self, name: str) -> dict:
-        doc = self.load()
-        if not any(q["name"] == name for q in doc["profiles"]):
-            raise ValueError(f"no profile {name!r}")
-        doc["active"] = name
-        self._write(doc)
-        return {"ok": True, **doc}
-
-
-def probe_connection(host: str, port: int, icmp: bool = True) -> dict:
-    if not re.match(r"^[A-Za-z0-9.\-:]{1,253}$", host or ""):
-        raise ValueError("host must be a hostname or IP address")
-    ok, ms, detail = tcp_probe(host, int(port), timeout=1.0)
-    res = {"ok": True, "host": host, "port": int(port), "tcp_ok": ok, "tcp_ms": round(ms, 1), "detail": detail}
-    if icmp:
-        pok, pms = icmp_ping(host)
-        res.update({"ping_ok": pok, "ping_ms": pms})
-    res["reachable"] = ok or bool(res.get("ping_ok"))
-    return res
-
-
 # ------------------------------------------------------------------------------------------------ docs (#19)
+INTERNAL_DOCS = frozenset({"agent_reference", "prd", "cross_compatibility", "service_api"})
+
+
 def docs_index(docs_dir: Path = DOCS_DIR) -> list[dict]:
     out = []
     for p in sorted(docs_dir.glob("*.md")) if docs_dir.is_dir() else []:
+        if p.stem in INTERNAL_DOCS or not DOC_NAME_RE.match(p.stem):
+            continue
         title = p.stem.replace("_", " ")
         try:
             for line in p.read_text(encoding="utf-8").splitlines():

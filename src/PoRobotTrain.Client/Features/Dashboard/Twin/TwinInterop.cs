@@ -12,7 +12,10 @@ public sealed record TwinState(
     string? Job,
     Dictionary<string, TwinJobResult>? Results,
     string? PrimaryJoint,
-    bool RealConnected);
+    bool RealConnected,
+    TwinBasePose? Base = null);
+
+public sealed record TwinBasePose(double[] Pos, double[] Quat);
 
 public sealed record TwinPreview(int Index, double Deg);
 

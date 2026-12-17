@@ -36,11 +36,7 @@ public static class RobotEndpoints
         group.MapPost("/stop", async (IRobotControlClient client, CancellationToken ct) =>
             await ExecuteCommandAsync(() => client.StopAsync(ct)));
 
-        // Voice intent (suggest-only, docs/service_api.md)
-        group.MapPost("/assistant/interpret", async (AssistantInterpretRequest req, IRobotControlClient client, CancellationToken ct) =>
-            await ExecuteAsync(() => client.InterpretAsync(req, ct)));
-
-        // docs/prd.md E2, gate 3: the owner's verdict on a session. Checked with the page's validators, then forwarded;
+        // docs/prd.md: the owner's verdict on a session. Checked with the page's validators, then forwarded;
         // the service checks the gate order again (a brain is verified only after its virtual and real-robot gates).
         group.MapPost("/skills/verify", (VerifySkillRequest req, IValidator<VerifySkillRequest> validator, IRobotControlClient client, CancellationToken ct) =>
             Refuse(validator, req) is { } bad ? Task.FromResult(bad) : ForwardJsonAsync("skills/verify", req, RobotJsonContext.Default.VerifySkillRequest, client, ct));
@@ -63,82 +59,26 @@ public static class RobotEndpoints
             }
         });
 
-        // Upgrade #8: SSE telemetry proxy (/api/robot/stream/telemetry -> Python service /stream/telemetry)
-        group.MapGet("/stream/telemetry", async (
-            string? channel,
-            int? hz,
-            HttpContext ctx,
-            IHttpClientFactory httpFactory,
-            Microsoft.Extensions.Options.IOptions<RobotServiceOptions> opts,
-            CancellationToken ct) =>
-        {
-            var ch = Uri.EscapeDataString(string.IsNullOrWhiteSpace(channel) ? "status" : channel);
-            var rate = Math.Clamp(hz ?? 20, 1, 30);
-            var client = httpFactory.CreateClient();
-            client.BaseAddress = new Uri(opts.Value.BaseUrl);
-            client.Timeout = Timeout.InfiniteTimeSpan;
-            try
-            {
-                using var resp = await client.GetAsync(
-                    $"/stream/telemetry?channel={ch}&hz={rate}",
-                    HttpCompletionOption.ResponseHeadersRead,
-                    ct);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    ctx.Response.StatusCode = (int)resp.StatusCode;
-                    return;
-                }
-                ctx.Response.ContentType = "text/event-stream";
-                ctx.Response.Headers.CacheControl = "no-cache";
-                await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-                var buf = new byte[4096];
-                int n;
-                while ((n = await stream.ReadAsync(buf, ct)) > 0)
-                {
-                    await ctx.Response.Body.WriteAsync(buf.AsMemory(0, n), ct);
-                    await ctx.Response.Body.FlushAsync(ct);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // Client disconnected
-            }
-            catch (HttpRequestException)
-            {
-                if (!ctx.Response.HasStarted)
-                {
-                    ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                }
-            }
-        });
-
         return app;
     }
 
-    // Operator console (docs/service_api.md sections 4-7). Each route is forwarded to the same path on the behaviour
+    // Operator console (docs/service_api.md). Each route is forwarded to the same path on the behaviour
     // service; {name} is re-encoded from the route value so only a single path segment reaches the service.
     internal static readonly string[] ConsoleGets =
     [
-        "health", "versions", "events", "history/temps", "power", "imu", "camera.png", "limits", "poses", "motions",
-        "motions/record", "motions/{name}", "motions/{name}/export", "player", "calibration/offsets", "network",
-        "preflight", "docs", "docs/{name}", "assistant/chat/history", "diagnostics",
+        "health", "versions", "events", "history/temps", "power", "imu", "camera.png", "limits",
+        "preflight", "docs", "docs/{name}", "diagnostics",
         "skills", "skills/detail",
-        // robot diagnosis (docs/sim_features.md): logged runs, MCAP export
-        "runs", "runs/export.mcap",
-        // UNITE brains and robot bench work (docs/service_api.md section 9)
+        // UNITE brains and robot bench work (docs/service_api.md)
         "unite/brains", "unite/accept", "unite/play", "unite/gate", "unite/runs", "bringup/reports", "robot/kit",
     ];
 
     internal static readonly string[] ConsolePosts =
     [
-        "estop", "limits", "limits/reset", "mode", "poses/preview", "motions/check", "motions/save", "motions/delete",
-        "motions/import", "motions/play", "motions/record/start", "motions/record/stop", "player/stop",
-        "calibration/capture", "calibration/save", "network/test", "network/profiles", "network/profiles/delete",
-        "network/active", "preflight", "preflight/reset", "assistant/chat", "assistant/chat/reset", "diagnostics/run",
+        "estop", "limits", "limits/reset",
+        "preflight", "preflight/reset", "diagnostics/run",
         "skills/activate", "skills/push", "skills/share",
-        // robot diagnosis and taught poses (docs/sim_features.md): sim-to-real gap check, taught head poses
-        "gap", "poses", "poses/delete",
-        // UNITE brains and robot bench work (docs/service_api.md section 9): real-robot actions are gated by the service
+        // UNITE brains and robot bench work (docs/service_api.md): real-robot actions are gated by the service
         "unite/accept", "unite/play/start", "unite/play/command", "unite/play/stop",
         "unite/gate/push", "unite/stage/start", "unite/stage/fetch_log", "bringup/report", "robot/kit/update",
     ];

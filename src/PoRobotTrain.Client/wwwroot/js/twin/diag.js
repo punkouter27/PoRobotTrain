@@ -4,16 +4,12 @@ const LIB = new URL("../../lib/", import.meta.url).href; // self-hosted librarie
 const FILES = [
   ["Twin manifest", "twin/twin_manifest.json"],
   ["R1 stand glTF (Draco)", "twin/r1_stand.glb"],
-  ["Level 0 policy (ONNX)", "twin/policy.onnx"],
-  ["Policy golden vectors", "twin/policy_golden.json"],
   ["Draco decoder (WASM)", LIB + "three@0.187.0/examples/jsm/libs/draco/gltf/draco_decoder.wasm"],
-  ["ONNX Runtime WASM", LIB + "onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm"],
 ];
 const MODULES = [
   ["three.js WebGPU build", "three/webgpu"],
   ["three.js TSL", "three/tsl"],
   ["Rapier 3D (WASM)", "@dimforge/rapier3d-compat"],
-  ["ONNX Runtime Web", "onnxruntime-web"],
 ];
 
 async function timed(fn) {
@@ -110,27 +106,8 @@ export async function selfTests() {
   return rows;
 }
 
-export async function policyParity() {
-  const { runParity } = await import("./policy.js");
-  const r = await timed(() => runParity("twin/"));
-  return { section: "Checks", name: "Policy parity (ONNX Runtime Web vs Python)", ...r };
-}
-
 // JSON-string entry points for Blazor
 export const capabilitiesJson = async () => JSON.stringify(await capabilities());
 export const filesJson = async () => JSON.stringify(await files());
 export const modulesJson = async () => JSON.stringify(await modules());
 export const selfTestsJson = async () => JSON.stringify(await selfTests());
-export async function policyParityJson() {
-  const row = await policyParity();
-  if (row.ok && row.detail && typeof row.detail === "object") {
-    const d = row.detail;
-    row.ok = d.ok;
-    row.detail =
-      `max |Δ| ${d.maxAbsDiff.toExponential(2)} (tol ${d.tolerance}) on ${d.samples} obs · sha256 ${d.shaOk ? "matches" : "MISMATCH"} · ` +
-      `${d.msPerStep.toFixed(2)} ms/step (budget 20 ms @ 50 Hz)`;
-  } else if (row.detail && typeof row.detail === "object") {
-    row.detail = JSON.stringify(row.detail);
-  }
-  return JSON.stringify([row]);
-}

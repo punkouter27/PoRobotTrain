@@ -76,6 +76,11 @@ def indent(elem, level=0):
 
 
 def build_robot(jm: dict, pelvis_z: float, with_stand: bool) -> ET.Element:
+    if not BASE_XML.is_file():
+        raise SystemExit(
+            f"build_mjcf: missing Unitree base MJCF at {BASE_XML.relative_to(ROOT)} "
+            "(external Unitree model checkout required only when rebuilding mjcf/*.xml)"
+        )
     tree = ET.parse(BASE_XML)
     mj = tree.getroot()
     mj.set("model", "r1_twin_stand" if with_stand else "r1_twin")
@@ -273,21 +278,6 @@ def add_scene(mj: ET.Element, name: str) -> ET.Element:
     return mj
 
 
-def strip_visuals(mj: ET.Element, name: str) -> ET.Element:
-    """Training variant: drop mesh assets and visual geoms (density 0, no collision => physics identical).
-    Keeps per-env MjModel copies small enough for hundreds of parallel environments."""
-    mj = copy.deepcopy(mj)
-    mj.set("model", name)
-    asset = mj.find("asset")
-    for mesh in list(asset.findall("mesh")):
-        asset.remove(mesh)
-    for parent in mj.iter():
-        for g in list(parent.findall("geom")):
-            if g.get("class") == "visual" or g.get("mesh") is not None:
-                parent.remove(g)
-    return mj
-
-
 def write(mj: ET.Element, path: pathlib.Path):
     indent(mj)
     path.write_text('<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(mj, encoding="unicode"), encoding="utf-8")
@@ -303,5 +293,3 @@ if __name__ == "__main__":
     write(stand, OUT_DIR / "r1_twin_stand.xml")
     write(add_scene(ground, "scene_ground"), OUT_DIR / "scene_ground.xml")
     write(add_scene(stand, "scene_stand"), OUT_DIR / "scene_stand.xml")
-    write(strip_visuals(stand, "r1_twin_stand_train"), OUT_DIR / "r1_twin_stand_train.xml")
-    write(strip_visuals(ground, "r1_twin_train"), OUT_DIR / "r1_twin_train.xml")

@@ -2,7 +2,7 @@
 [project]
 name = "porobottrain"
 version = "0.1.0"
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff==0.17.6"]
@@ -16,16 +16,17 @@ addopts = "--import-mode=importlib -q --strict-markers"
 markers = ["integration: loads MuJoCo, runs physics, starts an HTTP server or a subprocess"]
 
 [tool.ruff]
-# The robot kit (scripts/push_to_robot.ps1) runs RobotControl on the Jetson's Python 3.8 or 3.10: keep 3.8 syntax.
-target-version = "py38"
+target-version = "py311"
 line-length = 120
 extend-exclude = ["external", "vendor", "node_modules", "dist", ".venv*", "logs"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 ignore = [
-    "UP006",  # keep typing.Dict/List: the robot kit runs on Python 3.8, where evaluated annotations need them
-    "UP045",  # keep Optional[...] for the same Python 3.8 reason
+    "UP006",  # keep typing.Dict/List: robot kit on Jetson may run older Python where evaluated annotations need them
+    "UP035",  # keep typing imports compatible with older Jetson Python
+    "UP045",  # keep Optional[...] for the same Jetson compatibility reason
+    "B905",   # zip(..., strict=...) is unavailable on older Jetson Python
 ]
 
 [tool.ruff.lint.isort]

@@ -106,7 +106,7 @@ async function boot() {
     const clock = new THREE.Clock();
     let t = 0;
 
-    renderer.setAnimationLoop(() => {
+    const renderTick = () => {
       const dt = Math.min(0.05, clock.getDelta());
       t += dt;
       const targetYaw = manual ? Number(yawInput?.value ?? 0) : Math.sin(t * 1.1) * 18;
@@ -117,7 +117,18 @@ async function boot() {
       applyPose();
       controls.update();
       renderer.render(scene, camera);
-    });
+    };
+
+    const syncLoop = () => {
+      if (document.hidden) {
+        renderer.setAnimationLoop(null);
+      } else {
+        clock.getDelta();
+        renderer.setAnimationLoop(renderTick);
+      }
+    };
+    document.addEventListener("visibilitychange", syncLoop);
+    syncLoop();
   } catch (e) {
     statusEl.textContent = `Interactive 3D unavailable: ${e?.message ?? e}`;
   }

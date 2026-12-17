@@ -1,6 +1,6 @@
 # Agent Guide — PoRobotTrain
 
-PoRobotTrain is the Unitree R1 digital twin and hardware runner console. Full rules, procedures, deviations, and verification commands live in `docs/AGENTS_REFERENCE.md`, `docs/agent_reference.md`, `README.md`, and `../PoPunkouterSoftware/unite/docs/AGENTS-SECTION.md`.
+PoRobotTrain is the Unitree R1 digital twin and hardware runner console. Full rules, procedures, deviations, and verification commands live in `docs/agent_reference.md`, `README.md`, and `../PoPunkouterSoftware/unite/docs/AGENTS-SECTION.md`.
 
 ## Owner Rules
 - **No training/eval here (2026-12-03):** All RL training and evaluation start and end in `../PoPunkouterSoftware` (`unite_train.py`, `unite_eval.py`). PoRobotTrain only plays finished brains on the virtual R1, calibrates the physical R1, runs coded stand moves, and deploys verified ONNX via `robot_gate`. Never add trainers, PPO code, or evaluators here.
