@@ -344,12 +344,51 @@
       ],
       "sidecars": [],
       "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "unitree_r1_a5_footwork_v1",
+      "sha256": "d15381f6a231163e18edd7747a329b7b69d0c47b5e43b097fa8b02018cdd1200",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/unitree_r1_a5_footwork_v1/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "unitree_r1_a5_hold_centre_v1",
+      "sha256": "24b6d7acc3fa77a1a0684c220fb3b6311b101ee7dce4136ccf500b8380e30975",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/unitree_r1_a5_hold_centre_v1/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
+    },
+    {
+      "name": "unitree_r1_a5_walk_slow_v1",
+      "sha256": "8faa7b73e7b10d404a69fa38aed3861e2891e435b7c8e74ea4d869145eb46a46",
+      "n_obs": 131,
+      "n_action": 28,
+      "status": "conforming",
+      "legacy_interface": null,
+      "paths": [
+        "unite/brains/unitree_r1_a5_walk_slow_v1/policy.onnx"
+      ],
+      "sidecars": [],
+      "note": "conforming to the pinned contract"
     }
   ],
   "summary": {
-    "files_on_disk": 28,
-    "distinct_policies": 24,
-    "conforming": 15,
+    "files_on_disk": 31,
+    "distinct_policies": 27,
+    "conforming": 18,
     "legacy": 9,
     "foreign": 0
   }

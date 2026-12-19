@@ -2,7 +2,7 @@
   "_comment": "Written by PoPunkouterSoftware unite/tools/brains.py deploy-model (UNITE R26/R27). This repo runs its UNITE models and brains from these committed copies only; changes in PoPunkouterSoftware reach it only when deployed again. Do not hand-edit.",
   "models": {
     "unitree_r1_a5": {
-      "model_sha256": "cd8b0cf50cedf842562bea5934b29422a8e59d91611b018d263ec5660395cc6a",
+      "model_sha256": "20e0fb6c9456ea1f9f6515ee879b4bd238b4d02dadd2ed5d133ead0e6d96c1c1",
       "interface_sha256_16": "bc754c0dd849d42e",
       "morphology_sha256_16": "e3390c0543a0f42b",
       "physics_sha256_16": "04910ad7bdb703e5",
@@ -22,15 +22,18 @@
         "r1_supine_leg_cycle_v1",
         "r1_waist_twist_q1206b",
         "r1_walk_v12_portable",
-        "r1_wrist_turn_q1206c"
+        "r1_wrist_turn_q1206c",
+        "unitree_r1_a5_footwork_v1",
+        "unitree_r1_a5_hold_centre_v1",
+        "unitree_r1_a5_walk_slow_v1"
       ],
-      "deployed_at": "2026-12-17T16:56:00Z",
-      "source_commit": "59ac84c073c3e5b831387ad873b3be496543b039",
-      "source_dirty": true
+      "deployed_at": "2026-12-19T17:55:20Z",
+      "source_commit": "5533b0e6ab7f128008780a53423618dd0474ef72",
+      "source_dirty": false
     }
   },
   "data": {
-    "training-envelope.json": "cfed62881364987d3fe35ab74abb5f3bc3b5536e1a79c9650512a057f322be67",
+    "training-envelope.json": "97c133c07b5ecb28d77882a820d7ee260a35882b1c8ec503a724b45bc3e4c81e",
     "postures.json": "4b2f9d4f76738d995a7ca57ab8af61b3fbb6a5ad3ae3f165374edf55ddfb4527"
   }
 }
