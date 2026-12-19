@@ -204,7 +204,7 @@
             <Twin3DView Actual="@RealDisplayQ" Sim="@RealGhostQ" Temps="@(_replayActive ? null : Real?.TempsC)" Preview="@_manualPreview" OnFeedback="@(fb => _manualFeedback = fb)" WantReal="true" RealConnected="@(Ui.RealConnected || _replayActive)" Camera="iso" Environment="@Environment" Job="@Ui.Status?.Job"
                         Results="@Ui.Status?.Results" PrimaryJoint="@Real?.PrimaryJoint" />
             <div class="btn-row" style="align-items:center;justify-content:space-between">
-                <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: virtual over real (&gt;2° purple)</label>
+                <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: blue = virtual, purple = &gt;2° diff</label>
                 <RadzenButton class="po-plain po-chip" Click="() => _jogOpen = true">Manual Jog</RadzenButton>
             </div>
             <div class="bench-facts"><span>R1</span><b>@(_replayActive ? $"Replay {ReplayTimeLabel} (real + virtual ghost)" : TeleLine(Real))</b></div>
@@ -236,167 +236,212 @@
         }
 
         <details class="ops-details" open="@_reviewOpen">
-            <summary>After the run · Verify &amp; Save Diagnostics@(_report?.Fidelity is { } fs ? $" ({fs.Score}/100 · {fs.Grade})" : _report is { Outcome: { } oc } ? $" ({oc})" : _report?.SimRealDiff is { } sd ? $" (gap {F(sd.MaxDeg, "0.0")}°)" : string.Empty)</summary>
+            <summary>After the run · Check &amp; Save@(_report is { } rs ? $" ({RunVerdict(rs).Pill})" : string.Empty)</summary>
             <div class="rc-actions" style="margin-top:6px">
-                <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_autoFetchCompare" /> Auto-fetch &amp; compare right after a real R1 run</label>
-                <div class="btn-row">
-                    <RadzenButton class="po-plain po-btn po-btn--teal" style="flex:1" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)"
+                <div class="btn-row" style="align-items:center">
+                    <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)"
                                   title="@(!HaveStage ? "Pick a brain first" : Ui.RealConnected ? $"Copies the newest {_stage} run of this brain back from the R1 and compares it with the virtual twin" : NotConnected)"
                                   Click="FetchAndCompareAsync">Fetch &amp; Compare</RadzenButton>
-                    <RadzenButton class="po-plain po-btn" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" Click="FetchAsync">Fetch log only</RadzenButton>
+                    <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_autoFetchCompare" /> Auto-compare after run</label>
                 </div>
-                @if (LogOptions.Any())
-                {
-                    <RadzenDropDown TValue="string" class="assist-input" Data="@LogOptions" TextProperty="Text" ValueProperty="Value" @bind-Value="_log" aria-label="Robot log of the stage" Placeholder="Pick the log from the R1" />
-                    <RadzenTextBox class="assist-input" @bind-Value="_note" MaxLength="200" aria-label="Note for the record" Placeholder="Note (optional)" />
-                    <div class="btn-row">
-                        <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!CanReport)" title="Compare with the virtual robot, then record the stage as passed (refused if they differ by 5° or more)" Click="@(() => ReportAsync("pass"))">Pass</RadzenButton>
-                        <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!CanReport)" title="Record the stage as failed" Click="@(() => ReportAsync("fail"))">Fail</RadzenButton>
-                        <RadzenButton class="po-plain po-btn" Disabled="@(!CanReport)" title="Re-compute tracking + sim-to-real parity and save JSON/MD diagnostic bundle into logs/bringup/" Click="@(() => ReportAsync(null))">Save diagnostics</RadzenButton>
-                    </div>
-                }
-                else
-                {
-                    <div class="po-muted">No real R1 log fetched yet — run the stage above and click <b>Fetch &amp; Compare</b>.</div>
-                }
+
                 @if (_reportMsg is not null)
                 {
                     <div class="@(_reportOk ? "po-muted" : "why")" role="status">@_reportMsg</div>
                 }
+
                 @if (_report is { } r)
                 {
-                    @if (r.MotorTracking is { } mt)
-                    {
-                        <div class="motor-card">
-                            <div class="scorecard__hdr">
-                                <b>ON-ROBOT MOTOR TRACKING</b>
-                                <span class="po-pill @(mt.GuardPct <= 25 && mt.ActiveRmsDeg <= 10 ? "po-pill--ok" : "po-pill--warn")">@mt.Verdict</span>
-                            </div>
-                            <div class="fidelity-grid">
-                                <div class="fidelity-stat"><span>Active RMS</span><b>@($"{mt.ActiveRmsDeg:0.0}°")</b></div>
-                                <div class="fidelity-stat"><span>Idle RMS</span><b>@($"{mt.PassiveRmsDeg:0.0}°")</b></div>
-                                <div class="fidelity-stat"><span>Guard ticks</span><b>@($"{mt.GuardTicks} ({mt.GuardPct:0.#}%)")</b></div>
-                                <div class="fidelity-stat"><span>Peak torque</span><b>@(mt.PeakTorqueNm is { } pt ? $"{pt:0.1} Nm" : "—")</b></div>
-                            </div>
-                            @if (mt.Joints is { Count: > 0 })
-                            {
-                                <div class="fidelity-joints">
-                                    @foreach (var j in mt.Joints.Take(4))
-                                    {
-                                        <div class="fidelity-jrow">
-                                            <span class="fidelity-jrow__name" title="@j.Name">@PrettyJoint(j.Name)</span>
-                                            <span class="po-muted">@($"q [{j.RealMinDeg:+0;-0;0},{j.RealMaxDeg:+0;-0;0}]°")</span>
-                                            <span class="po-muted">@($"tgt [{j.TargetMinDeg:+0;-0;0},{j.TargetMaxDeg:+0;-0;0}]°")</span>
-                                            <span class="po-pill @(j.TrackRmsDeg <= 10 ? "po-pill--ok" : "po-pill--warn")">@($"{j.TrackRmsDeg:0.0}° rms")</span>
-                                        </div>
-                                    }
-                                </div>
-                            }
+                    var v = RunVerdict(r);
+                    var prev = PreviewRowPill(r);
+                    var cardCls = v.PillClass == "po-pill--ok" ? "post-card--ok" : v.PillClass == "po-pill--bad" ? "post-card--bad" : "post-card--warn";
+                    <div class="post-card @cardCls">
+                        <div class="post-card__head">
+                            <b>@v.Headline</b>
+                            <span class="po-pill @v.PillClass">@v.Pill</span>
                         </div>
-                    }
-                    <div class="scorecard @(r.SimRealDiff?.Ok == true && !r.Tripped ? "scorecard--ok" : "scorecard--warn")">
-                        <div class="scorecard__hdr">
-                            <b>SIM-TO-REAL SCORECARD</b>
-                            <span class="scorecard__pills">
-                                @if (r.Fidelity is { } fHdr)
-                                {
-                                    <span class="po-pill @FidelityPillClass(fHdr.Score)">@($"{fHdr.Score}/100 · {fHdr.Grade}")</span>
-                                }
-                                <span class="po-pill @(r.SimRealDiff?.Ok == true && !r.Tripped ? "po-pill--ok" : "po-pill--warn")">
-                                    @(r.Tripped ? "SAFETY STOP" : r.SimRealDiff?.Ok == true ? "GATE <5° ✓" : "GATE >5°")
+                        <div class="post-card__detail">@v.Detail</div>
+
+                        <div class="post-checks">
+                            <div class="post-check">
+                                <span>Motors followed commands</span>
+                                <span class="post-check__right">
+                                    <span class="po-muted">@MotorRowText(r)</span>
+                                    <span class="po-pill @(MotorRowOk(r) ? "po-pill--ok" : "po-pill--warn")">@(MotorRowOk(r) ? "OK" : "CHECK")</span>
                                 </span>
-                            </span>
-                        </div>
-                        @if (r.Fidelity is { } fid)
-                        {
-                            <div class="fidelity-verdict">@fid.Verdict</div>
-                            <div class="fidelity-grid">
-                                <div class="fidelity-stat">
-                                    <span>Shape (r)</span>
-                                    <b>@F(fid.ShapeCorr, "0.00")</b>
-                                </div>
-                                <div class="fidelity-stat">
-                                    <span>Amplitude</span>
-                                    <b>@($"{fid.AmplitudeRatio * 100:0}%")</b>
-                                </div>
-                                <div class="fidelity-stat">
-                                    <span>Timing lag</span>
-                                    <b>@($"{fid.LagMs:+0;-0;0} ms")</b>
-                                </div>
-                                <div class="fidelity-stat">
-                                    <span>Active RMS</span>
-                                    <b>@($"{fid.LagAdjustedRmsDeg:0.0}° adj")</b>
-                                    <span class="po-muted">@($"{fid.ActiveRmsDeg:0.0}° raw · {fid.PassiveRmsDeg:0.0}° idle")</span>
-                                </div>
                             </div>
-                            @if (fid.Replay is { T.Count: >= 2, SimQDeg.Count: >= 2, RealQDeg.Count: >= 2 } rep)
-                            {
-                                <div class="replay-bar">
-                                    <div class="btn-row">
-                                        <RadzenButton class="@($"po-plain po-chip {(_replayPlaying ? "active" : string.Empty)}")"
-                                                      title="Play or pause synchronized 3D replay of recorded Real R1 vs Virtual Ghost"
-                                                      Click="ToggleReplayPlayAsync">
-                                            @(_replayPlaying ? "⏸ Pause replay" : _replayActive ? "▶ Resume replay" : "▶ 3D Replay (Real vs Virtual)")
-                                        </RadzenButton>
-                                        @if (_replayActive)
-                                        {
-                                            <RadzenButton class="po-plain po-chip" Click="StopReplay">Exit replay</RadzenButton>
-                                        }
-                                        <span class="po-muted replay-bar__time">@ReplayTimeLabel</span>
-                                    </div>
-                                    <RadzenSlider TValue="int" Min="0" Max="@(rep.T.Count - 1)" Value="@_replayFrame"
-                                                  Change="OnReplayScrub" aria-label="3D replay time scrubber" style="width:100%" />
-                                    @if (Math.Abs(fid.LagMs) >= 25.0)
+                            <div class="post-check">
+                                <span>Matched virtual preview</span>
+                                <span class="post-check__right">
+                                    <span class="po-muted">@PreviewRowText(r)</span>
+                                    <span class="po-pill @prev.Class">@prev.Label</span>
+                                </span>
+                            </div>
+                            <div class="post-check">
+                                <span>Safety stops</span>
+                                <span class="post-check__right">
+                                    <span class="po-muted">@(r.Tripped ? "Stopped early for safety" : "None")</span>
+                                    <span class="po-pill @(r.Tripped ? "po-pill--bad" : "po-pill--ok")">@(r.Tripped ? "STOP" : "NONE")</span>
+                                </span>
+                            </div>
+                        </div>
+
+                        @if (r.Fidelity?.Replay is { T.Count: >= 2, SimQDeg.Count: >= 2, RealQDeg.Count: >= 2 } rep)
+                        {
+                            var fid = r.Fidelity;
+                            <div class="replay-bar">
+                                <div class="btn-row">
+                                    <RadzenButton class="@($"po-plain po-chip {(_replayPlaying ? "active" : string.Empty)}")"
+                                                  title="Play or pause synchronized 3D replay of recorded Real R1 vs Virtual Ghost"
+                                                  Click="ToggleReplayPlayAsync">
+                                        @(_replayPlaying ? "⏸ Pause replay" : _replayActive ? "▶ Resume replay" : "▶ Replay Real vs Virtual")
+                                    </RadzenButton>
+                                    @if (_replayActive)
                                     {
-                                        <label class="po-muted rc-ghost">
-                                            <RadzenCheckBox TValue="bool" @bind-Value="_replayAlignLag" />
-                                            Align @($"{fid.LagMs:+0;-0;0} ms") lag in 3D replay (compare pure motion shape)
-                                        </label>
+                                        <RadzenButton class="po-plain po-chip" Click="StopReplay">Exit replay</RadzenButton>
                                     }
+                                    <span class="po-muted replay-bar__time">@ReplayTimeLabel</span>
                                 </div>
-                            }
-                            @if (fid.TopJoints is { Count: > 0 })
+                                <RadzenSlider TValue="int" Min="0" Max="@(rep.T.Count - 1)" Value="@_replayFrame"
+                                              Change="OnReplayScrub" aria-label="3D replay time scrubber" style="width:100%" />
+                                @if (Math.Abs(fid.LagMs) >= 25.0)
+                                {
+                                    <label class="po-muted rc-ghost">
+                                        <RadzenCheckBox TValue="bool" @bind-Value="_replayAlignLag" />
+                                        Sync @($"{fid.LagMs:+0;-0;0} ms") timing delay in 3D replay
+                                    </label>
+                                }
+                            </div>
+                        }
+
+                        <div class="btn-row">
+                            <RadzenButton class="po-plain po-btn po-btn--teal" style="flex:1" Disabled="@(!CanReport)"
+                                          title="Save motor tracking + sim-to-real diagnostics bundle to logs/bringup/"
+                                          Click="@(() => ReportAsync(null))">Save diagnostics</RadzenButton>
+                            <RadzenButton class="po-plain po-btn" Disabled="@(!CanRecordPass(r))"
+                                          title="Record stage as passed (requires every joint within 5° of preview)"
+                                          Click="@(() => ReportAsync("pass"))">Mark Pass</RadzenButton>
+                            <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!CanReport)"
+                                          title="Record stage as failed"
+                                          Click="@(() => ReportAsync("fail"))">Mark Fail</RadzenButton>
+                        </div>
+
+                        @if (r.SummaryFileRel is { Length: > 0 } rel)
+                        {
+                            <div class="po-muted">✓ Saved: <code>@rel</code></div>
+                        }
+                        @if (!r.Tripped && r.SimRealDiff is { Ok: false } sd)
+                        {
+                            <div class="po-muted">Auto-pass requires every joint within 5° of the preview (largest gap @F(sd.MaxDeg, "0.0")° on @PrettyJoint(sd.WorstJoint ?? string.Empty)). You can still <b>Save diagnostics</b> or <b>Mark Fail</b>.</div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="po-muted">Run the behaviour on the R1 — results appear here automatically.</div>
+                }
+
+                <details class="ops-details">
+                    <summary>Technical details, logs &amp; calibration</summary>
+                    <div class="rc-actions" style="margin-top:6px">
+                        <div class="btn-row">
+                            <RadzenButton class="po-plain po-btn" Disabled="@(!HaveStage || Busy || !Ui.RealConnected)" Click="FetchAsync">Fetch log only</RadzenButton>
+                        </div>
+                        @if (LogOptions.Any())
+                        {
+                            <RadzenDropDown TValue="string" class="assist-input" Data="@LogOptions" TextProperty="Text" ValueProperty="Value" @bind-Value="_log" aria-label="Robot log of the stage" Placeholder="Pick the log from the R1" />
+                            <RadzenTextBox class="assist-input" @bind-Value="_note" MaxLength="200" aria-label="Note for the record" Placeholder="Note (optional)" />
+                        }
+                        @if (_report is { } tr)
+                        {
+                            @if (tr.MotorTracking is { } mt)
                             {
-                                <div class="fidelity-joints">
-                                    @foreach (var j in fid.TopJoints.Take(5))
+                                <div class="motor-card">
+                                    <div class="scorecard__hdr">
+                                        <b>ON-ROBOT MOTOR TRACKING</b>
+                                        <span class="po-pill @(mt.GuardPct <= 25 && mt.ActiveRmsDeg <= 10 ? "po-pill--ok" : "po-pill--warn")">@mt.Verdict</span>
+                                    </div>
+                                    <div class="fidelity-grid">
+                                        <div class="fidelity-stat"><span>Active RMS</span><b>@($"{mt.ActiveRmsDeg:0.0}°")</b></div>
+                                        <div class="fidelity-stat"><span>Idle RMS</span><b>@($"{mt.PassiveRmsDeg:0.0}°")</b></div>
+                                        <div class="fidelity-stat"><span>Guard ticks</span><b>@($"{mt.GuardTicks} ({mt.GuardPct:0.#}%)")</b></div>
+                                        <div class="fidelity-stat"><span>Peak torque</span><b>@(mt.PeakTorqueNm is { } pt ? $"{pt:0.1} Nm" : "—")</b></div>
+                                    </div>
+                                    @if (mt.Joints is { Count: > 0 })
                                     {
-                                        <div class="fidelity-jrow">
-                                            <span class="fidelity-jrow__name" title="@j.Name">@PrettyJoint(j.Name)</span>
-                                            <span class="po-muted">@($"{j.RmsDeg:0.0}° rms · {j.MaxDeg:0.0}° max")</span>
-                                            <span class="po-muted">@($"r={j.Corr:0.00}")</span>
-                                            <span class="po-pill @CausePillClass(j.Cause)">@j.Cause</span>
+                                        <div class="fidelity-joints">
+                                            @foreach (var j in mt.Joints.Take(6))
+                                            {
+                                                <div class="fidelity-jrow">
+                                                    <span class="fidelity-jrow__name" title="@j.Name">@PrettyJoint(j.Name)</span>
+                                                    <span class="po-muted">@($"q [{j.RealMinDeg:+0;-0;0},{j.RealMaxDeg:+0;-0;0}]°")</span>
+                                                    <span class="po-muted">@($"tgt [{j.TargetMinDeg:+0;-0;0},{j.TargetMaxDeg:+0;-0;0}]°")</span>
+                                                    <span class="po-pill @(j.TrackRmsDeg <= 10 ? "po-pill--ok" : "po-pill--warn")">@($"{j.TrackRmsDeg:0.0}° rms")</span>
+                                                </div>
+                                            }
                                         </div>
                                     }
                                 </div>
                             }
+                            @if (tr.Fidelity is { } fid2)
+                            {
+                                <div class="scorecard @(tr.SimRealDiff?.Ok == true && !tr.Tripped ? "scorecard--ok" : "scorecard--warn")">
+                                    <div class="scorecard__hdr">
+                                        <b>SIM-TO-REAL SCORECARD</b>
+                                        <span class="scorecard__pills">
+                                            <span class="po-pill @FidelityPillClass(fid2.Score)">@($"{fid2.Score}/100 · {fid2.Grade}")</span>
+                                            <span class="po-pill @(tr.SimRealDiff?.Ok == true && !tr.Tripped ? "po-pill--ok" : "po-pill--warn")">
+                                                @(tr.Tripped ? "SAFETY STOP" : tr.SimRealDiff?.Ok == true ? "GATE <5° ✓" : "GATE >5°")
+                                            </span>
+                                        </span>
+                                    </div>
+                                    <div class="fidelity-verdict">@fid2.Verdict</div>
+                                    <div class="fidelity-grid">
+                                        <div class="fidelity-stat"><span>Shape (r)</span><b>@F(fid2.ShapeCorr, "0.00")</b></div>
+                                        <div class="fidelity-stat"><span>Amplitude</span><b>@($"{fid2.AmplitudeRatio * 100:0}%")</b></div>
+                                        <div class="fidelity-stat"><span>Timing lag</span><b>@($"{fid2.LagMs:+0;-0;0} ms")</b></div>
+                                        <div class="fidelity-stat"><span>Active RMS</span><b>@($"{fid2.LagAdjustedRmsDeg:0.0}° adj")</b><span class="po-muted">@($"{fid2.ActiveRmsDeg:0.0}° raw · {fid2.PassiveRmsDeg:0.0}° idle")</span></div>
+                                    </div>
+                                    @if (fid2.TopJoints is { Count: > 0 })
+                                    {
+                                        <div class="fidelity-joints">
+                                            @foreach (var j in fid2.TopJoints.Take(6))
+                                            {
+                                                <div class="fidelity-jrow">
+                                                    <span class="fidelity-jrow__name" title="@j.Name">@PrettyJoint(j.Name)</span>
+                                                    <span class="po-muted">@($"{j.RmsDeg:0.0}° rms · {j.MaxDeg:0.0}° max")</span>
+                                                    <span class="po-muted">@($"r={j.Corr:0.00}")</span>
+                                                    <span class="po-pill @CausePillClass(j.Cause)">@j.Cause</span>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            <div class="bench-facts">
+                                <span>Result</span><b>@(tr.Outcome ?? "compared (not recorded)")@(tr.Tripped ? " (safety stop during the run)" : string.Empty)</b>
+                                <span>R1 vs virtual</span><b>@(tr.SimRealDiff is { } d ? $"largest gap {F(d.MaxDeg, "0.00")}° ({d.WorstJoint}): {(d.Ok ? "within" : "over")} 5°" : tr.SimRealDiffError)</b>
+                                <span>Next stage</span><b>@(tr.NextStage is { } n ? StageLabel(n) : "none: all passed")</b>
+                            </div>
+                            @if (tr.RecordError is not null)
+                            {
+                                <div class="why">@tr.RecordError</div>
+                            }
+                            <div class="po-muted">measured.json (R51), from the folder above both repos:</div>
+                            <code class="bench-code">@tr.MeasuredJsonCommand</code>
                         }
-                        <div class="bench-facts">
-                            <span>Result</span><b>@(r.Outcome ?? "compared (not recorded)")@(r.Tripped ? " (safety stop during the run)" : string.Empty)</b>
-                            <span>R1 vs virtual</span><b>@(r.SimRealDiff is { } d ? $"largest gap {F(d.MaxDeg, "0.00")}° ({d.WorstJoint}): {(d.Ok ? "within" : "over")} 5°" : r.SimRealDiffError)</b>
-                            <span>Next stage</span><b>@(r.NextStage is { } n ? StageLabel(n) : "none: all passed")</b>
-                        </div>
-                    </div>
-                    @if (r.RecordError is not null)
-                    {
-                        <div class="why">@r.RecordError</div>
-                    }
-                    <div class="po-muted">measured.json (R51), from the folder above both repos:</div>
-                    <code class="bench-code">@r.MeasuredJsonCommand</code>
-                    @if (r.SummaryFileRel is { Length: > 0 } rel)
-                    {
-                        <div class="po-muted">Saved diagnostic bundle: <code>@rel</code></div>
-                    }
-                }
-                @if (_reports is { Reports.Count: > 0 })
-                {
-                    <div class="sub-title" style="margin-top:4px">EARLIER RESULTS</div>
-                    <div class="bench-list bench-list--short">
-                        @foreach (var x in _reports.Reports)
+                        @if (_reports is { Reports.Count: > 0 })
                         {
-                            <div class="bench-row"><span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span> @x.Stage · @x.Posture · @x.WrittenAt</div>
+                            <div class="sub-title" style="margin-top:4px">EARLIER RESULTS</div>
+                            <div class="bench-list bench-list--short">
+                                @foreach (var x in _reports.Reports)
+                                {
+                                    <div class="bench-row"><span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span> @x.Stage · @x.Posture · @x.WrittenAt</div>
+                                }
+                            </div>
                         }
                     </div>
-                }
+                </details>
             </div>
         </details>
 
@@ -450,7 +495,7 @@
         <div class="btn-row">
             <RadzenButton class="@($"po-plain po-btn po-btn--teal {(NextIsCopy || NextIsObserve ? "po-next" : string.Empty)}")" style="flex:1" data-test="copy-to-robot"
                           Disabled="@(!HaveStage || Busy || !Ui.RealConnected || !_previewedOk)" title="@StageDryRunWhy" Click="StageAndDryRunAsync">
-                @(IsJob("stage_real") && _lastObserve ? "Dry-running (no power)…" : ObservedValid && Copied ? $"Staged & Checked ✓ ({CheckSecondsLeft}s)" : Copied ? "Dry-Run (4s no power)" : "Stage & Dry-Run (no power)")
+                @(IsJob("stage_real") && _lastObserve ? "Dry-running (no power)…" : ObservedValid && Copied ? $"Checked ✓ · valid {CheckSecondsLeft}s" : Copied ? "Dry-Run (4s no power)" : "Stage & Dry-Run (no power)")
             </RadzenButton>
             @if (IsJob("stage_real") && _lastObserve)
             {

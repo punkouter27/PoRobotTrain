@@ -200,6 +200,56 @@ public partial class BrainStagePanel
     private static string PrettyJoint(string name) =>
         CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name.Replace("_joint", string.Empty).Replace('_', ' ').ToLowerInvariant());
 
+    private static (string Pill, string PillClass, string Headline, string Detail) RunVerdict(BringupReportDto r)
+    {
+        var motorsOk = r.MotorTracking is not { } mt || (mt.GuardPct <= 25 && mt.ActiveRmsDeg <= 10.0);
+        if (r.Tripped)
+        {
+            return ("STOPPED", "po-pill--bad", "Safety stop during run", "Motors turned off automatically for safety. Open Technical details below to see why.");
+        }
+        if (motorsOk && r.SimRealDiff?.Ok == true)
+        {
+            return ("PASSED", "po-pill--ok", "Robot moved as expected", "Motors followed commands cleanly and stayed within 5° of the virtual preview.");
+        }
+        if (motorsOk && r.Fidelity is { ShapeCorr: >= 0.70, LagAdjustedRmsDeg: <= 6.0 } fid && Math.Abs(fid.LagMs) >= 100)
+        {
+            return ("GOOD MOTION", "po-pill--ok", "Robot moved as expected (slight timing delay)", $"Motors tracked cleanly and matched the virtual shape, just ~{Math.Abs(fid.LagMs) / 1000.0:0.0} s behind the preview.");
+        }
+        if (motorsOk && r.Fidelity is { ShapeCorr: >= 0.70 })
+        {
+            return ("MOSTLY GOOD", "po-pill--warn", "Motors OK — minor difference vs preview", "Motors followed commands cleanly, with small size or timing differences from the virtual preview.");
+        }
+        if (motorsOk)
+        {
+            return ("CHECK MOTION", "po-pill--warn", "Motors OK — motion differed from preview", "Motors tracked smoothly with no faults, but moved differently from the virtual preview (e.g. opposite side or different command).");
+        }
+        return ("CHECK JOINTS", "po-pill--warn", "Motors had trouble following commands", "One or more joints showed high error or hit safety clamps. Open Technical details below to inspect.");
+    }
+
+    private static bool MotorRowOk(BringupReportDto r) =>
+        r.MotorTracking is { } m && m.GuardPct <= 25 && m.ActiveRmsDeg <= 10.0;
+
+    private static string MotorRowText(BringupReportDto r) =>
+        r.MotorTracking is { } m
+            ? $"avg {m.ActiveRmsDeg:0.0}° off · {m.GuardTicks} clamps"
+            : "No motor telemetry in log";
+
+    private static (string Label, string Class) PreviewRowPill(BringupReportDto r) =>
+        r.SimRealDiff?.Ok == true ? ("MATCH", "po-pill--ok")
+        : r.Fidelity is { ShapeCorr: >= 0.70, LagAdjustedRmsDeg: <= 6.0 } f && Math.Abs(f.LagMs) >= 100 ? ("DELAYED", "po-pill--blue")
+        : r.Fidelity is { ShapeCorr: >= 0.70 } ? ("CLOSE", "po-pill--warn")
+        : ("DIFF", "po-pill--warn");
+
+    private static string PreviewRowText(BringupReportDto r) =>
+        r.Fidelity is { } f
+            ? $"{f.ShapeCorr * 100:0}% shape · {f.AmplitudeRatio * 100:0}% size" + (Math.Abs(f.LagMs) >= 100 ? $" · ~{Math.Abs(f.LagMs) / 1000.0:0.0}s delay" : string.Empty)
+            : r.SimRealDiff is { } d
+                ? $"largest gap {F(d.MaxDeg, "0.0")}° ({PrettyJoint(d.WorstJoint ?? string.Empty)})"
+                : "Not compared yet";
+
+    private bool CanRecordPass(BringupReportDto? r) =>
+        CanReport && (r is null || (!r.Tripped && r.SimRealDiff?.Ok == true));
+
     private bool IsJob(string j) => string.Equals(Ui.Status?.Job, j, StringComparison.OrdinalIgnoreCase);
 
     private bool VirtualBusy => IsJob("stage_sim");
@@ -739,7 +789,7 @@ public partial class BrainStagePanel
         var (res, err) = await Api.PostAsync("bringup/report", new BringupReportRequest(_path!, _stage!, _log!, outcome, _note ?? string.Empty), Ctx.BringupReportRequest, Ctx.BringupReportDto);
         _report = res is { Ok: true } ? res : null;
         _reportOk = err is null;
-        _reportMsg = err ?? (outcome is null ? "Comparison ready — click Pass or Fail to record." : res?.Outcome is null ? "Compared, but not recorded:" : $"Recorded: {res.Outcome}.");
+        _reportMsg = err ?? (outcome is null ? "Diagnostics updated." : res?.Outcome is null && outcome == "pass" ? null : res?.Outcome is null ? "Compared, but not recorded." : $"Recorded: {res.Outcome}.");
         _reports = (await Api.GetAsync("bringup/reports", Ctx.BringupReportsDto)).Value ?? _reports;
         if (_path is not null && outcome is not null)
         {
