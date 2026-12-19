@@ -257,6 +257,31 @@ public sealed record MotionFidelityDto(
     [property: JsonPropertyName("top_joints")] List<FidelityJointDto>? TopJoints = null,
     [property: JsonPropertyName("replay")] FidelityReplayDto? Replay = null);
 
+public sealed record MotorTrackingJointDto(
+    [property: JsonPropertyName("name")] string Name = "",
+    [property: JsonPropertyName("active")] bool Active = false,
+    [property: JsonPropertyName("real_min_deg")] double RealMinDeg = 0,
+    [property: JsonPropertyName("real_max_deg")] double RealMaxDeg = 0,
+    [property: JsonPropertyName("target_min_deg")] double TargetMinDeg = 0,
+    [property: JsonPropertyName("target_max_deg")] double TargetMaxDeg = 0,
+    [property: JsonPropertyName("track_rms_deg")] double TrackRmsDeg = 0,
+    [property: JsonPropertyName("track_max_deg")] double TrackMaxDeg = 0,
+    [property: JsonPropertyName("peak_tau_nm")] double? PeakTauNm = null);
+
+public sealed record MotorTrackingDto(
+    [property: JsonPropertyName("ticks")] int Ticks = 0,
+    [property: JsonPropertyName("duration_s")] double DurationS = 0,
+    [property: JsonPropertyName("guard_ticks")] int GuardTicks = 0,
+    [property: JsonPropertyName("guard_pct")] double GuardPct = 0,
+    [property: JsonPropertyName("active_rms_deg")] double ActiveRmsDeg = 0,
+    [property: JsonPropertyName("passive_rms_deg")] double PassiveRmsDeg = 0,
+    [property: JsonPropertyName("max_track_err_deg")] double MaxTrackErrDeg = 0,
+    [property: JsonPropertyName("worst_track_joint")] string WorstTrackJoint = "",
+    [property: JsonPropertyName("peak_torque_nm")] double? PeakTorqueNm = null,
+    [property: JsonPropertyName("peak_torque_joint")] string? PeakTorqueJoint = null,
+    [property: JsonPropertyName("verdict")] string Verdict = "",
+    [property: JsonPropertyName("joints")] List<MotorTrackingJointDto>? Joints = null);
+
 public sealed record BringupReportDto(
     [property: JsonPropertyName("ok")] bool Ok = false,
     [property: JsonPropertyName("stage")] string? Stage = null,
@@ -267,9 +292,11 @@ public sealed record BringupReportDto(
     [property: JsonPropertyName("sim_real_diff")] SimRealDiffDto? SimRealDiff = null,
     [property: JsonPropertyName("sim_real_diff_error")] string? SimRealDiffError = null,
     [property: JsonPropertyName("fidelity")] MotionFidelityDto? Fidelity = null,
+    [property: JsonPropertyName("motor_tracking")] MotorTrackingDto? MotorTracking = null,
     [property: JsonPropertyName("record_error")] string? RecordError = null,
     [property: JsonPropertyName("measured_json_command")] string? MeasuredJsonCommand = null,
     [property: JsonPropertyName("summary_file")] string? SummaryFile = null,
+    [property: JsonPropertyName("summary_file_rel")] string? SummaryFileRel = null,
     [property: JsonPropertyName("real_log")] string? RealLog = null,
     [property: JsonPropertyName("written_at")] string? WrittenAt = null,
     [property: JsonPropertyName("file")] string? File = null);

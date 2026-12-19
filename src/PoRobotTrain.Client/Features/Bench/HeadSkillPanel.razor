@@ -41,11 +41,6 @@
             </div>
         }
         <div class="po-muted hs-desc">@PlainDesc @(_online ? string.Empty : "· The behaviour service is not answering: start python -m robotcontrol.behaviours.service")</div>
-        <div class="scope-summary">
-            <b>LIMITED RUN</b>
-            <span>@PoweredSummary</span>
-            <span class="po-muted">All other joints receive no behaviour target.</span>
-        </div>
 
         <Twin3DView @ref="_virtualTwin" Actual="VirtualQ" WantReal="false" RealConnected="false" Camera="iso" Environment="@Environment" Job="@_status?.Job" Results="@_status?.Results"
                     PrimaryJoint="@Virtual?.PrimaryJoint" />
@@ -57,7 +52,7 @@
 
     <div class="col-foot rc-actions">
         <div class="rc-act">
-            <RadzenButton class="@($"po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big {(NextIsPreview ? "po-next" : string.Empty)}")" Disabled="@(!(IsIdle && Ready && _online) || _preparing)" Click="PlayVirtualAsync">@(IsJob("preview") ? $"Playing {Info?.Label}…" : VirtualPlayLabel)</RadzenButton>
+            <RadzenButton class="@($"po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big {(NextIsPreview ? "po-next" : string.Empty)}")" Disabled="@(!(IsIdle && Ready && _online))" Click="PlayVirtualAsync">@(IsJob("preview") ? $"Playing {Info?.Label}…" : VirtualPlayLabel)</RadzenButton>
             <RadzenButton class="po-plain vstop__btn" Disabled="@(!BusyOn(false))" Click="() => StopAsync(false)" aria-label="Stop the virtual robot"><span aria-hidden="true">■</span> Stop</RadzenButton>
             <RadzenButton class="po-plain po-chip" Disabled="@(!IsIdle)" title="Snap the virtual 3D display back to neutral pose" Click="ResetVirtualPoseAsync">Neutral</RadzenButton>
             <span class="rc-act__why">@VirtualPlayWhy</span>
@@ -70,45 +65,60 @@
 <section class="po-card bench-col hs-col hs-col--real @(RealConnected ? string.Empty : "hs-col--locked")" aria-label="Physical robot activation and control">
     <div class="sec-hdr">
         <span class="sub-title sub-title--real">3 · PHYSICAL ROBOT · DEPLOY &amp; RUN</span>
-        <span class="rc-state rc-state--@StateClass(true)">@StateText(true)</span>
+        @if (BusyOn(true) || !RealConnected)
+        {
+            <span class="rc-state rc-state--@StateClass(true)">@StateText(true)</span>
+        }
     </div>
     <div class="col-body">
-        <ol class="rc-steps" aria-label="What the real R1 needs before activation">
-            @foreach (var (label, done, now) in Gates)
-            {
-                <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
-                    <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
-                </li>
-            }
-        </ol>
+        <details class="ops-details" open="@(!(RealConnected && PreflightOk && PreviewMatched && Copied && CheckMatched))">
+            <summary>@ReadinessSummary</summary>
+            <ol class="rc-steps" style="margin-top:6px" aria-label="What the real R1 needs before activation">
+                @foreach (var (label, done, now) in Gates)
+                {
+                    <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
+                        <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                    </li>
+                }
+            </ol>
+        </details>
 
         @if (RealConnected)
         {
             <Twin3DView Actual="RealQ" Sim="@(_ghost ? VirtualQ : null)" Temps="@Real?.TempsC" Preview="@_manualPreview" OnFeedback="@(fb => _manualFeedback = fb)" WantReal="true" RealConnected="true"
                         Camera="iso" Environment="@Environment" Job="@_status?.Job" Results="@_status?.Results" PrimaryJoint="@Real?.PrimaryJoint" />
-            <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: overlay virtual target over real R1 (purple = differs &gt; 2°)</label>
-            @Readout(Real, "#ffb170", "Tracks your physical R1 live once connected.")
+            <div class="btn-row" style="align-items:center;justify-content:space-between">
+                <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: virtual over real (&gt;2° purple)</label>
+                <RadzenButton class="po-plain po-chip" Click="() => _jogOpen = true">Manual Jog</RadzenButton>
+            </div>
+            @Readout(Real, "#ffb170", string.Empty)
         }
         else
         {
             <p class="hs-off">Connect and verify the R1 in Step 1 to deploy and run <b>@(Info?.Label ?? "a behaviour")</b> on the physical robot.</p>
         }
 
-        <details class="ops-details ready-joints" open="@(Joint is { Length: > 0 })">
-            <summary>Manual joint control (26 joints)</summary>
-            <div class="btn-row" style="margin:6px 0">
-                <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px" Disabled="@(!(IsIdle && RealConnected))"
-                              title="Streams 20 Hz joint telemetry for 30 s (no motor power). Idle joints also update automatically." Click="LiveRealAsync">
-                    @(IsJob("monitor") ? "Live view running…" : "High-rate live view (30 s)")
-                </RadzenButton>
-                @if (IsJob("monitor"))
-                {
-                    <RadzenButton class="po-plain vstop__btn" Click="() => StopAsync(true)">■ Stop view</RadzenButton>
-                }
-            </div>
-            <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" Compact="true"
-                                 OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint"
-                                 OnPreviewChanged="@(p => _manualPreview = p)" ExternalFeedback="@_manualFeedback" />
+        <details class="ops-details ready-history">
+            <summary>Session history (@Ui.RunHistory.Count)</summary>
+            @if (Ui.RunHistory.Count == 0)
+            {
+                <div class="po-muted" style="margin-top:4px">Completed previews, checks, and R1 runs in this session appear here.</div>
+            }
+            else
+            {
+                <div class="ready-history__list">
+                    @foreach (var item in Ui.RunHistory.Take(8))
+                    {
+                        <div class="ready-history__row">
+                            <span class="po-pill @(item.Ok ? "po-pill--ok" : "po-pill--bad")">@(item.Ok ? "OK" : "STOP")</span>
+                            <span class="ready-history__main">
+                                <b>@item.Behaviour</b>
+                                <span class="po-muted">· @item.Target · @item.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</span>
+                            </span>
+                        </div>
+                    }
+                </div>
+            }
         </details>
     </div>
 
@@ -128,36 +138,18 @@
                 </RadzenButton>
             </div>
         }
-        @if (_preparing)
-        {
-            <div class="prep-bar" role="status">
-                <span>@_prepareNote</span>
-                <RadzenButton class="po-plain po-chip" Click="CancelPrepareAsync">Cancel</RadzenButton>
-            </div>
-        }
-        else if (CanPrepare)
-        {
-            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(!IsIdle || !Ready)"
-                          title="Automatically runs all non-powered gates (3D Preview → Copy → No-power check) and stops before physical activation."
-                          Click="PreparePipelineAsync">
-                ⚡ Prepare for R1 (Preview → @(IsCoded ? string.Empty : "Copy → ")Check)
-            </RadzenButton>
-        }
         <div class="btn-row">
-            <RadzenButton class="@($"po-plain po-btn po-btn--orange-soft {(NextIsCopy ? "po-next" : string.Empty)}")" style="flex:1" data-test="copy-to-robot"
-                          Disabled="@(!(IsIdle && RealConnected && Ready && !IsCoded && PreviewMatched) || _preparing)" title="@CopyWhy" Click="CopyRealAsync">
-                @(IsJob("push") ? "Copying…" : IsCoded ? "1 · On R1 ✓" : Copied ? $"1 · Copied (v{SelectedSkill?.Robot?.Version}) ✓" : "1 · Copy to R1")
-            </RadzenButton>
-            <RadzenButton class="@($"po-plain po-btn po-btn--teal {(NextIsCheck ? "po-next" : string.Empty)}")" style="flex:1"
-                          Disabled="@(!(IsIdle && RealConnected && Ready && PreviewMatched && Copied) || _preparing)" title="@CheckWhy" Click="CheckRealAsync">
-                @(IsJob("check") ? "Checking…" : CheckMatched ? $"2 · Checked ✓ ({CheckSecondsLeft}s)" : "2 · Check (no power)")
+            <RadzenButton class="@($"po-plain po-btn po-btn--teal {(NextIsCopy || NextIsCheck ? "po-next" : string.Empty)}")" style="flex:1"
+                          data-test="@(!IsCoded ? "copy-to-robot" : null)"
+                          Disabled="@(!(IsIdle && RealConnected && Ready && PreviewMatched))" title="@StageCheckWhy" Click="StageAndCheckAsync">
+                @(IsJob("push") ? "Copying…" : IsJob("check") ? "Checking…" : CheckMatched && Copied ? $"Checked ✓ ({CheckSecondsLeft}s)" : Copied ? "Check (no power)" : "Stage & Check (no power)")
             </RadzenButton>
             @if (IsJob("check"))
             {
                 <RadzenButton class="po-plain vstop__btn" Click="() => StopAsync(true)">■ Stop</RadzenButton>
             }
         </div>
-        @Act($"3 · ▶ Activate {Info?.Label}{SizeText} on R1", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot && !_preparing, $"po-btn--orange {(NextIsActivate ? "po-next" : string.Empty)}", AskRunAsync, IsJob("run"), big: true)
+        @Act($"▶ Activate {Info?.Label}{SizeText} on R1", RealPlayWhy, IsIdle && RealConnected && Ready && CanRunRobot, $"po-btn--orange {(NextIsActivate ? "po-next" : string.Empty)}", AskRunAsync, IsJob("run"), big: true)
         @Waiting(true)
         @Toast(true)
         @if (FailureAdvice is { } advice)
@@ -169,6 +161,29 @@
         }
     </div>
 </section>
+
+@if (_jogOpen || Joint is { Length: > 0 })
+{
+    <div class="sp-drawer" role="dialog" aria-label="Manual joint control (26 joints)">
+        <div class="sp-head">
+            <b>Manual joint control (26 joints)</b>
+            <div class="btn-row">
+                <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px" Disabled="@(!(IsIdle && RealConnected))"
+                              title="Streams 20 Hz joint telemetry for 30 s (no motor power)." Click="LiveRealAsync">
+                    @(IsJob("monitor") ? "Live view running…" : "High-rate live view (30 s)")
+                </RadzenButton>
+                @if (IsJob("monitor"))
+                {
+                    <RadzenButton class="po-plain vstop__btn" Click="() => StopAsync(true)">■ Stop view</RadzenButton>
+                }
+                <RadzenButton class="po-plain po-chip" Click="() => _jogOpen = false">Close</RadzenButton>
+            </div>
+        </div>
+        <JointTelemetryPanel Status="_status" IsIdle="IsIdle" PracticeActive="false" Compact="true"
+                             OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint"
+                             OnPreviewChanged="@(p => _manualPreview = p)" ExternalFeedback="@_manualFeedback" />
+    </div>
+}
 
 @if (_confirm)
 {
@@ -237,14 +252,10 @@
     private string? _lastParam;
     private double _amp = 10.0;
     private bool _ghost;
+    private bool _jogOpen;
     private bool _confirm;
     private string? _toast;
     private bool _toastReal;
-    private bool _preparing;
-    private string _prepareNote = string.Empty;
-    private CancellationTokenSource? _prepareCts;
-
-    private bool CanPrepare => RealConnected && Ready && _online && (!PreviewMatched || !Copied || !CheckMatched);
 
     private IEnumerable<(string Label, bool Done, bool Now)> Gates
     {
@@ -261,6 +272,22 @@
             return gates.Select((s, i) => (s.Label, s.Done, i == first));
         }
     }
+
+    private string ReadinessSummary
+    {
+        get
+        {
+            var done = Gates.Count(g => g.Done);
+            var next = Gates.FirstOrDefault(g => !g.Done);
+            return done == 4 ? "✓ Ready to activate (4/4)" : $"• Next: {next.Label} ({done}/4)";
+        }
+    }
+
+    private string StageCheckWhy => !RealConnected ? "Connect the R1 in Step 1 first."
+        : !PreviewMatched ? "Preview it in Step 2 first."
+        : !Copied ? "Copies the validated ONNX to the R1 and runs a no-power sensor check."
+        : CheckMatched ? $"Checked {UiFormat.Age(_status?.CheckAgeS ?? 0)} ({CheckSecondsLeft}s left). Click to re-check."
+        : "Runs the skill read-only on live R1 sensors; sends nothing to the motors.";
 
     private bool NextIsPreview => IsIdle && Ready && _online && !PreviewMatched;
     private bool NextIsCopy => IsIdle && RealConnected && Ready && PreviewMatched && !Copied;
@@ -295,7 +322,10 @@
     {
         if (t?.ActualDeg is not double actual)
         {
-            <div class="po-muted mc-readout">@empty</div>
+            if (!string.IsNullOrEmpty(empty))
+            {
+                <div class="po-muted mc-readout">@empty</div>
+            }
             return;
         }
         var pct = Math.Clamp((actual + 30.0) / 60.0 * 100.0, 0, 100);
@@ -366,7 +396,7 @@
 
     private string VirtualPlayWhy => _status?.Results.GetValueOrDefault("preview") is { } f && FailedHere(f) ? $"Last try stopped: {f.Reason}"
         : !Ready ? $"{Info?.Label} needs training first (open Library to inspect)."
-        : PreviewMatched ? "Previewed cleanly — continue in Step 3."
+        : PreviewMatched ? string.Empty
         : "Watch how the behaviour should look in 3D before running on the R1.";
 
     private string CopyWhy => !RealConnected ? "Connect the R1 in Step 1 first."
@@ -394,8 +424,8 @@
                 return $"Last try stopped: {f.Reason}";
             }
             return !PreviewMatched ? "Preview it in Step 2 first."
-                : !Copied ? "Click 1 · Copy to R1 first."
-                : !CheckMatched ? "Click 2 · Check (no power) first."
+                : !Copied ? "Click Copy to R1 first."
+                : !CheckMatched ? "Click Check (no power) first."
                 : !PreflightOk ? $"Complete Step 1 pre-flight first ({PreflightReason})."
                 : CanRunRobot ? $"Asks to confirm, then powers only {PoweredText}."
                 : _status?.WhyNotRun ?? "Not ready.";
@@ -598,11 +628,27 @@
         await Report(false, res, $"Previewing {Info?.Label} in 3D. Nothing physical moves.");
     }
 
-    private async Task CopyRealAsync()
+    private async Task StageAndCheckAsync()
     {
-        await Ui.SetSkillAsync(_behaviour, _amp);
-        await Report(true, await Api.PushSkillAsync(_behaviour), $"Copying {Info?.Label} onto the physical R1. Nothing moves.");
+        if (!Copied && !IsCoded)
+        {
+            await CopyRealAsync();
+            for (var i = 0; i < 120 && !IsIdle; i++)
+            {
+                await Task.Delay(250);
+                await Ui.RefreshNowAsync();
+                SyncFromUi();
+            }
+            if (!Copied)
+            {
+                return;
+            }
+        }
+        await CheckRealAsync();
     }
+
+    private async Task CopyRealAsync() =>
+        await Report(true, await Api.PushSkillAsync(_behaviour), $"Copying {Info?.Label} onto the physical R1. Nothing moves.");
 
     private async Task ReadRealAsync() =>
         await Report(true, await Api.SnapshotAsync(practice: false), "Reading the robot (no motor power)…");
@@ -649,91 +695,11 @@
 
     private Task ResetVirtualPoseAsync() => _virtualTwin is not null ? _virtualTwin.ResetNeutralAsync() : Task.CompletedTask;
 
-    private async Task CancelPrepareAsync()
-    {
-        _prepareCts?.Cancel();
-        try
-        {
-            await Api.StopAsync();
-        }
-        catch (HttpRequestException)
-        {
-            // backend already idle or unreachable
-        }
-    }
-
-    private async Task<bool> WaitJobDoneAsync(string expectedJob, CancellationToken ct)
-    {
-        for (var i = 0; i < 300; i++)
-        {
-            await Task.Delay(350, ct);
-            await Ui.RefreshNowAsync(ct);
-            SyncFromUi();
-            if (string.IsNullOrEmpty(_status?.Job))
-            {
-                return _status?.Results.GetValueOrDefault(expectedJob)?.Ok == true;
-            }
-        }
-        return false;
-    }
-
-    private async Task PreparePipelineAsync()
-    {
-        _prepareCts?.Cancel();
-        _prepareCts?.Dispose();
-        _prepareCts = new CancellationTokenSource();
-        var ct = _prepareCts.Token;
-        _preparing = true;
-        try
-        {
-            if (!PreviewMatched)
-            {
-                _prepareNote = "Preparing (1/3): Previewing in 3D…";
-                StateHasChanged();
-                await PlayVirtualAsync();
-                if (!await WaitJobDoneAsync("preview", ct))
-                {
-                    return;
-                }
-            }
-            if (!Copied && !IsCoded)
-            {
-                _prepareNote = "Preparing (2/3): Copying to R1…";
-                StateHasChanged();
-                await CopyRealAsync();
-                if (!await WaitJobDoneAsync("push", ct))
-                {
-                    return;
-                }
-            }
-            if (!CheckMatched)
-            {
-                _prepareNote = "Preparing (3/3): Running no-power check on R1…";
-                StateHasChanged();
-                await CheckRealAsync();
-                await WaitJobDoneAsync("check", ct);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            _toastReal = true;
-            _toast = "Prepare cancelled.";
-        }
-        finally
-        {
-            _preparing = false;
-            _prepareNote = string.Empty;
-            StateHasChanged();
-        }
-    }
-
     private async Task ShareAsync(string id) =>
         await Report(false, await Api.ShareSkillAsync(id), "Publishing to the UNITE brain store…");
 
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
-        _prepareCts?.Cancel();
-        _prepareCts?.Dispose();
     }
 }

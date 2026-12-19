@@ -17,29 +17,7 @@
    Directly underneath, Library lists head skills, stored sessions, benchmarks, promotion gates and whole-body brains.
    Old addresses (/skills, /library, /brains, /r1, /stand, /bringup, /lying) redirect here with matching query parameters. *@
 <div class="bench-page">
-    <section class="po-card bench-head r1-head">
-        <div>
-            <div class="sp-title">
-                <h1 class="dash-h1">RUN &amp; LIBRARY</h1>
-            </div>
-            <span class="po-muted">1 Prepare &amp; diagnose physical R1 · 2 Browse, preview in 3D &amp; copy to robot · 3 Deploy &amp; run on physical R1.</span>
-        </div>
-    </section>
-
-    <section class="run-safety-bar @(IsPhysicalMotionActive ? "run-safety-bar--live" : string.Empty)" aria-label="Current robot mode and target">
-        <div class="run-safety-bar__mode">
-            <span class="run-safety-bar__label">CURRENT MODE</span>
-            <b>@LifecycleText</b>
-        </div>
-        <div>
-            <span class="run-safety-bar__label">TARGET</span>
-            <b>@TargetSummary</b>
-        </div>
-        <div>
-            <span class="run-safety-bar__label">PHYSICAL MOTORS</span>
-            <b>@(Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors?.ToString() ?? "—")/26</b>
-        </div>
-    </section>
+    <h1 class="sr-only">PoRobotTrain Run</h1>
 
     <div class="bench-grid bench-grid--stand">
         @* head skills are judged by the "skill" pre-flight (played on the virtual robot first); everything else by "bench" *@
@@ -153,62 +131,15 @@
 
     private RenderFragment Library => __builder =>
     {
-        <div class="step2-lib">
-            <div class="sec-hdr">
-                <span class="sub-title">BEHAVIOUR LIBRARY</span>
-                <span class="po-muted">Load into 3D viewer or copy to R1</span>
-            </div>
+        <details class="ops-details step2-lib" open="@(_libraryView is not null)">
+            <summary>Behaviour library (@((Ui.Status?.Skills?.Count ?? 0)) head · @Brains.Count whole-body)</summary>
             <LibraryPanel InitialView="@_libraryView" Brains="@Brains" Store="@_lib?.Store"
                           ActiveBrainPath="@(BehaviourCatalog.IsBrain(_pick) ? BehaviourCatalog.IdOf(_pick) : null)"
                           ActiveBrainStage="@_activeBrainStage"
                           OnUseSkill="UseSkillFromLibraryAsync" OnUseBrain="UseBrainFromLibraryAsync"
                           OnBrainCopied="OnBrainCopiedFromLibrary" />
-        </div>
+        </details>
     };
-
-    private bool IsPhysicalMotionActive => Ui.Status?.Job switch
-    {
-        "run" or "move_real" => true,
-        "stage_real" => (Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors ?? 1) > 0,
-        _ => false,
-    };
-
-    private string LifecycleText
-    {
-        get
-        {
-            if (!Ui.Online)
-            {
-                return "ROBOT SERVICE OFFLINE";
-            }
-            if (Ui.Status?.Job == "stage_real" && (Ui.Status?.Telemetry?.GetValueOrDefault("real")?.ActiveMotors ?? 1) == 0)
-            {
-                return "NO-POWER PHYSICAL CHECK";
-            }
-            return Ui.Status?.Job switch
-            {
-                "run" or "stage_real" or "move_real" => "PHYSICAL RUN IN PROGRESS",
-                "check" => "NO-POWER PHYSICAL CHECK",
-                "preview" or "stage_sim" or "move_virtual" => "VIRTUAL PREVIEW — PHYSICAL ROBOT STILL",
-                "push" => "COPYING — PHYSICAL ROBOT STILL",
-                "monitor" or "snapshot" => "READ ONLY — PHYSICAL ROBOT STILL",
-                null or "" => "IDLE — PHYSICAL ROBOT STOPPED",
-                var job => $"BUSY — {job.ToUpperInvariant()}",
-            };
-        }
-    }
-
-    private string TargetSummary => TargetName();
-
-    private string TargetName()
-    {
-        if (BehaviourCatalog.IsBrain(_pick)
-            && Brains.FirstOrDefault(b => b.Path == BehaviourCatalog.IdOf(_pick)) is { } brain)
-        {
-            return BehaviourCatalog.FriendlyName(brain);
-        }
-        return Ui.Status?.Behaviours?.FirstOrDefault(b => b.Id == BehaviourCatalog.IdOf(_pick))?.Label ?? "No motion selected";
-    }
 
     protected override async Task OnInitializedAsync()
     {

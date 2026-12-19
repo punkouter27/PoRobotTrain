@@ -71,11 +71,12 @@ h1[tabindex="-1"]:focus { outline: none; }
    stamp leave, each page fills it with a full-width grid, and 3D views flex into the space that is left. Phones and
    small windows keep the normal scrolling layout (nothing here applies below 1200x700). EveryRouteTests checks it. */
 @media (min-width: 1200px) and (min-height: 600px) {
-  .po-shell { height: 100dvh; min-height: 0; }
-  .po-header { padding: 6px 20px; }
+  .po-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+  .po-header { padding: 5px 16px; }
   .po-main { flex: 1 1 auto; min-height: 0; max-width: none; padding: 10px 20px 4px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+  .po-main:has(> .bench-page) { overflow: hidden; padding: 6px 14px 2px; gap: 0; }
   .po-main > * { flex: 0 0 auto; }
-  .po-foot { padding: 0 20px 4px; }
+  .po-foot { padding: 2px 16px 4px; }
   .po-main .po-card { padding: 12px 16px; }
 
   .rc-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 8px; }
@@ -98,7 +99,14 @@ h1[tabindex="-1"]:focus { outline: none; }
   .lib-skill .lib-actions .po-btn { min-height: 36px; }
 }
 .lib-cards--compact { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.step2-lib { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--po-border); }
+.step2-lib { margin-top: 6px; }
+.step2-lib .lib-page { margin-top: 8px; }
+.virt-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.virt-tab-pane { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px;
+  background: rgba(15,21,34,.72); border: 1px solid var(--po-border); }
+.motor-card { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px;
+  background: rgba(16,27,34,.75); border: 1px solid rgba(44,122,134,.55); font-size: 12px; }
+.ready-summary__body { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .lib-bar { display: flex; flex-direction: column; gap: 6px; }
 .lib-page--compact { gap: 8px; }
 .lib-page--compact .lib-skill { padding: 10px 12px; gap: 6px; }
@@ -147,7 +155,7 @@ h1[tabindex="-1"]:focus { outline: none; }
    fit one 1080p screen; each column scrolls on its own, phones stack them. */
 .bench-page { display: flex; flex-direction: column; gap: 12px; }
 .bench-head { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 12px 16px; }
-.bench-grid { display: grid; gap: 12px; height: calc(100vh - 300px); min-height: 420px; }
+.bench-grid { display: grid; gap: 12px; height: calc(100vh - 140px); min-height: 420px; }
 .bench-grid--brains { grid-template-columns: minmax(0, 340px) minmax(0, 1fr) minmax(0, 360px); }
 .bench-grid--stand { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bench-col { min-height: 0; overflow: auto; gap: 8px; padding: 12px; }
@@ -229,15 +237,23 @@ h1[tabindex="-1"]:focus { outline: none; }
 .kit span { overflow-wrap: anywhere; min-width: 0; }
 .po-chip--step { min-width: 56px; font-variant-numeric: tabular-nums; }
 /* three symmetrical cards side by side fill the window cleanly */
-.bench-grid--stand { height: calc(100vh - 236px); min-height: 460px; align-items: stretch; }
+.bench-grid--stand { height: calc(100dvh - 110px); min-height: 420px; grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 10px; }
 @media (min-width: 1200px) and (min-height: 600px) {
-  .bench-page { flex: 1 1 0; min-height: 0; }
-  .bench-grid--stand { flex: 1 1 0; min-height: 0; height: auto; }
+  .bench-page { flex: 1 1 0; min-height: 0; gap: 0; overflow: hidden; }
+  .bench-grid--stand { flex: 1 1 0; min-height: 0; height: 100%; grid-template-rows: minmax(0, 1fr); }
+  .hs-col { min-height: 0; max-height: 100%; padding: 10px 12px; gap: 6px; }
+  .hs-col--diag { overflow: hidden; }
+  .hs-col > .col-body { gap: 5px; }
+  .hs-col > .col-foot { padding-top: 6px; }
+  .hs-col .rc-actions { gap: 5px; }
+  .hs-col .rc-act { min-height: 36px; gap: 4px 8px; }
+  .hs-col .rc-act__btn--big { min-height: 40px; font-size: 14px; }
+  .hs-col .estop__btn { min-height: 42px; font-size: 14px; }
 }
 /* ---- 2026-12-07: Symmetrical 3-card Run workbench: 1 Physical diagnostics (teal), 2 Virtual 3D environment (blue),
    3 Physical robot activation & control (orange); all cards share equal height and bottom-anchored primary actions ---- */
 .hs-col { border-width: 2px; display: flex; flex-direction: column; overflow: hidden; }
-.hs-col--diag { border-color: #2c7a86; background: #101b22; overflow: visible; }
+.hs-col--diag { border-color: #2c7a86; background: #101b22; }
 .hs-col--virtual { border-color: #2770e0; background: #121a2a; }
 .hs-col--real { border-color: #a5591a; background: #1e160f; }
 .hs-col--locked { border-color: rgba(165,89,26,.45); }
@@ -261,7 +277,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .hs-col .mc-readout { min-height: 0; }
 .hs-joints { grid-column: 1 / -1; min-width: 0; }
 @media (min-width: 1081px) {
-  .hs-col .twin-stage { flex: 1 1 220px; height: auto; min-height: 180px; }
+  .hs-col .twin-stage { flex: 1 1 160px; height: auto; min-height: 140px; max-height: 100%; }
   /* Advanced: the joint panel follows the three steps; they keep a fixed height and the page scrolls */
   .bench-grid--stand:has(> .hs-joints) { height: auto; grid-template-rows: min(680px, 78vh) auto; }
 }

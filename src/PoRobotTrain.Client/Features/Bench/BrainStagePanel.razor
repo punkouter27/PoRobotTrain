@@ -15,58 +15,13 @@
     </div>
     <div class="col-body">
         @Picker
-        @if (Brain is { } bi)
-        {
-            <div class="what-moves">
-                <span class="po-pill po-pill--blue">@PostureBadge(bi.Posture)</span>
-                <span>Powers: <b>@ActiveJointSummary</b></span>
-                <span class="po-muted">· @bi.Name</span>
-            </div>
-            <details class="ops-details tune-drawer">
-                <summary>Power: @ActiveJointSummary · Gain: @($"{_gainScale * 100:0}%")</summary>
-                <div class="tune-drawer__body">
-                    <div class="scope-picker" role="group" aria-label="Powered joint scope">
-                        <span class="ctrl-label">Power scope</span>
-                        @foreach (var preset in ScopePresets)
-                        {
-                            <RadzenButton class="@($"po-plain po-chip {(_scope == preset.Id ? "active" : string.Empty)}")"
-                                          aria-pressed="@(_scope == preset.Id ? "true" : "false")"
-                                          Disabled="@(Busy || _preparing)"
-                                          title="@preset.Detail"
-                                          Click="() => SelectScope(preset.Id)">@preset.Label</RadzenButton>
-                        }
-                    </div>
-                    <div class="scope-picker" role="group" aria-label="Gain scale">
-                        <span class="ctrl-label">Gain scale</span>
-                        @foreach (var gs in GainScales)
-                        {
-                            var active = Math.Abs(_gainScale - gs) < 0.01;
-                            <RadzenButton class="@($"po-plain po-chip {(active ? "active" : string.Empty)}")"
-                                          aria-pressed="@(active ? "true" : "false")"
-                                          Disabled="@(Busy || _preparing)"
-                                          title="@($"Scale policy stiffness to {gs * 100:0}% (damping scaled by √{gs:0.##})")"
-                                          Click="() => SelectGainScale(gs)">@($"{gs * 100:0}%")</RadzenButton>
-                        }
-                    </div>
-                    <div class="scope-summary @(_scope == "left-arm" ? "scope-summary--left" : string.Empty)">
-                        <b>@(_scope == "all" ? "ALL-BODY RUN" : "LIMITED RUN")</b>
-                        <span>@ActiveJointSummary · @($"{_gainScale * 100:0}%") gain</span>
-                        <span class="po-muted">Masked joints receive no policy target.</span>
-                    </div>
-                </div>
-            </details>
-            @if (bi.Posture == "supine")
-            {
-                <div class="po-muted bench-why">Lying flat: place the R1 flat on its back on a mat before Step 3.</div>
-            }
-            else if (BehaviourCatalog.GroupOf(bi) == BehaviourCatalog.Field)
-            {
-                <div class="po-muted bench-why">Hold standing: support the R1 vertically upright on the floor through the 3 s ramp; stages unlock in order (gantry → low_gain → supported_floor → free).</div>
-            }
-        }
-        else if (_lib is not null && BrainPath is not null)
+        @if (_lib is not null && BrainPath is not null && Brain is null)
         {
             <div class="why">That brain is not in the library: choose another.</div>
+        }
+        @if (Brain is { } bi && bi.Posture == "supine")
+        {
+            <div class="po-muted bench-why">Lying flat: place the R1 flat on its back on a mat before Step 3.</div>
         }
         @if (_gate is { } g && (g.StageList?.Count ?? 0) > 1)
         {
@@ -87,27 +42,67 @@
                     PrimaryJoint="@Virtual?.PrimaryJoint" />
         <div class="bench-facts"><span>Virtual</span><b>@(_replayActive ? $"Replay {ReplayTimeLabel}" : TeleLine(Virtual))</b></div>
 
-        <details class="ops-details">
-            <summary>Command &amp; duration (@($"{_duration:0} s · [{F(_cmd[0], "0.##")}, {F(_cmd[1], "0.##")}, {F(_cmd[2], "0.##")}]"))</summary>
-            <div class="bench-cmd" style="margin-top:6px">
-                @foreach (var axis in Axes)
-                {
-                    var i = Array.IndexOf(Axes, axis);
-                    <label>@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
-                }
-                <label>seconds <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="2" Max="120" @bind-Value="_duration" aria-label="Stage duration in seconds" /></label>
-            </div>
-        </details>
-        @if (_stage != "supine")
+        <div class="virt-tabs" role="tablist" aria-label="Virtual prep tools">
+            <RadzenButton class="@($"po-plain po-chip {(_virtTab == "tune" ? "active" : string.Empty)}")" Click="@(() => ToggleVirtTab("tune"))">
+                Tune (@($"{_duration:0}s · {_gainScale * 100:0}%"))
+            </RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_virtTab == "joints" ? "active" : string.Empty)}")" Click="@(() => ToggleVirtTab("joints"))">
+                Joints &amp; Log
+            </RadzenButton>
+            <RadzenButton class="@($"po-plain po-chip {(_virtTab == "library" ? "active" : string.Empty)}")" Click="@(() => ToggleVirtTab("library"))">
+                Library (@(_lib?.Brains?.Count ?? 0))
+            </RadzenButton>
+        </div>
+
+        @if (_virtTab == "tune")
         {
-            <details class="ops-details" open="@_useBalanceHold">
-                <summary>Balance-Hold → Skill → Balance-Hold@(_useBalanceHold && SelectedBalanceBrain is { } bbal ? $" ({BehaviourCatalog.FriendlyName(bbal)} · {_balanceHoldS:0} s)" : " (off)")</summary>
-                <div class="rc-actions" style="margin-top:6px">
+            <div class="virt-tab-pane">
+                <div class="scope-picker" role="group" aria-label="Powered joint scope">
+                    <span class="ctrl-label">Power</span>
+                    @foreach (var preset in ScopePresets)
+                    {
+                        <RadzenButton class="@($"po-plain po-chip {(_scope == preset.Id ? "active" : string.Empty)}")"
+                                      aria-pressed="@(_scope == preset.Id ? "true" : "false")"
+                                      Disabled="@Busy" title="@preset.Detail"
+                                      Click="() => SelectScope(preset.Id)">@preset.Label</RadzenButton>
+                    }
+                </div>
+                <div class="scope-picker" role="group" aria-label="Gain scale">
+                    <span class="ctrl-label">Gain</span>
+                    @foreach (var gs in GainScales)
+                    {
+                        var active = Math.Abs(_gainScale - gs) < 0.01;
+                        <RadzenButton class="@($"po-plain po-chip {(active ? "active" : string.Empty)}")"
+                                      aria-pressed="@(active ? "true" : "false")"
+                                      Disabled="@Busy"
+                                      title="@($"Scale policy stiffness to {gs * 100:0}% (damping scaled by √{gs:0.##})")"
+                                      Click="() => SelectGainScale(gs)">@($"{gs * 100:0}%")</RadzenButton>
+                    }
+                </div>
+                @if (HasLeftRightVy)
+                {
+                    <div class="scope-picker" role="group" aria-label="Kick or active leg">
+                        <span class="ctrl-label">Side</span>
+                        <RadzenButton class="@($"po-plain po-chip {(_cmd[1] >= 0 ? "active" : string.Empty)}")" Disabled="@Busy" Click="@(() => SetVy(0.5))">Right (+0.5)</RadzenButton>
+                        <RadzenButton class="@($"po-plain po-chip {(_cmd[1] < 0 ? "active" : string.Empty)}")" Disabled="@Busy" Click="@(() => SetVy(-0.5))">Left (-0.5)</RadzenButton>
+                    </div>
+                }
+                <div class="bench-cmd">
+                    @foreach (var axis in Axes)
+                    {
+                        var i = Array.IndexOf(Axes, axis);
+                        var hint = Brain?.CommandMeaning?.GetValueOrDefault(axis);
+                        <label title="@hint">@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
+                    }
+                    <label>sec <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="2" Max="120" @bind-Value="_duration" aria-label="Stage duration in seconds" /></label>
+                </div>
+                @if (Environment == BehaviourCatalog.Field && _stage != "supine")
+                {
                     @if (StandingBalanceOptions.Any())
                     {
                         <label class="po-muted rc-ghost">
-                            <RadzenCheckBox TValue="bool" Value="@_useBalanceHold" Change="ToggleBalanceHold" Disabled="@(Busy || _preparing)" />
-                            Hold standing balance before &amp; after skill in one 50 Hz loop (zero torque gap)
+                            <RadzenCheckBox TValue="bool" Value="@_useBalanceHold" Change="ToggleBalanceHold" Disabled="@Busy" />
+                            Balance-Hold → Skill → Balance-Hold (zero torque gap)
                         </label>
                         @if (_useBalanceHold)
                         {
@@ -117,25 +112,30 @@
                                                 aria-label="Standing balance brain" Placeholder="Pick standing balance brain" />
                                 <label>hold s <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="1" Max="15" Step="0.5" @bind-Value="_balanceHoldS" aria-label="Balance hold seconds" /></label>
                             </div>
-                            <div class="po-muted">Flow: <b>3s Ramp → Balance Hold → 0.25s Blend → @BrainTitle → 0.25s Blend → Balance Hold</b> (auto-recovers to balance if tilt &gt; 18°).</div>
                         }
                     }
-                    else
-                    {
-                        <div class="po-muted">No <code>standing</code> balance brain installed yet. Export one Complete standing/walk brain (e.g. <code>r1_stand</code>) from <code>PoPunkouterSoftware</code> into <code>unite/brains/</code> to enable zero-gap Balance-Hold → Skill → Balance-Hold handoff.</div>
-                    }
-                </div>
-            </details>
+                }
+            </div>
         }
-        <JointGrid Summary="Virtual joint positions &amp; job log" Angles="Virtual?.QDeg">
-            <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
-        </JointGrid>
-        @Library
+        else if (_virtTab == "joints")
+        {
+            <div class="virt-tab-pane">
+                <JointGrid Summary="Virtual joint positions &amp; job log" Angles="Virtual?.QDeg" Open="true">
+                    <pre class="bench-log" aria-label="Last lines of the running job">@string.Join("\n", (Ui.Status?.Lines ?? []).TakeLast(8))</pre>
+                </JointGrid>
+            </div>
+        }
+        else if (_virtTab == "library")
+        {
+            <div class="virt-tab-pane">
+                @Library
+            </div>
+        }
     </div>
 
     <div class="col-foot rc-actions">
         <div class="rc-act">
-            <RadzenButton class="@($"po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big {(NextIsPreview ? "po-next" : string.Empty)}")" Disabled="@(!HaveStage || Busy || _preparing)" Click="RehearseAsync">
+            <RadzenButton class="@($"po-plain po-btn po-btn--blue rc-act__btn rc-act__btn--big {(NextIsPreview ? "po-next" : string.Empty)}")" Disabled="@(!HaveStage || Busy)" Click="RehearseAsync">
                 @(IsJob("stage_sim") ? $"Previewing {BrainTitle}…" : $"▶ Preview {BrainTitle} ({_stage ?? "stage"})")
             </RadzenButton>
             <RadzenButton class="po-plain vstop__btn" Disabled="@(!VirtualBusy)" Click="StopVirtualAsync" aria-label="Stop virtual preview"><span aria-hidden="true">■</span> Stop</RadzenButton>
@@ -155,55 +155,60 @@
         <span class="po-muted">@(RealBusy ? JobText : string.Empty)</span>
     </div>
     <div class="col-body">
-        <ol class="rc-steps" aria-label="What the real R1 needs before activation">
-            @foreach (var (label, done, now) in Steps)
-            {
-                <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
-                    <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
-                </li>
-            }
-        </ol>
+        <details class="ops-details" open="@(!StageAllowed)">
+            <summary>@ReadinessSummary</summary>
+            <div class="rc-actions" style="margin-top:6px">
+                <ol class="rc-steps" aria-label="What the real R1 needs before activation">
+                    @foreach (var (label, done, now) in Steps)
+                    {
+                        <li class="@(done ? "done" : now ? "now" : string.Empty)" aria-current="@(now ? "step" : null)">
+                            <span class="rc-steps__mark" aria-hidden="true">@(done ? "✓" : "•")</span>@label
+                        </li>
+                    }
+                </ol>
+                @if (_gate is { } g2)
+                {
+                    <div class="bench-rows">
+                        @foreach (var c in g2.Checks ?? [])
+                        {
+                            @if (MeasuredByFirstRun(g2, c.Key, c.Value.Ok))
+                            {
+                                <div class="bench-row" title="@c.Key"><span class="po-pill po-pill--blue">NEXT</span> @CheckLabel(c.Key)</div>
+                                <div class="po-muted bench-why">Measured by this first run: compare with the virtual preview after running.</div>
+                            }
+                            else
+                            {
+                                <div class="bench-row" title="@c.Key"><span class="po-pill @(c.Value.Ok ? "po-pill--ok" : "po-pill--bad")">@(c.Value.Ok ? "OK" : "NO")</span> @CheckLabel(c.Key)</div>
+                                @if (!c.Value.Ok && c.Value.Why is { Count: > 0 } why)
+                                {
+                                    <div class="po-muted bench-why">@string.Join("; ", why)</div>
+                                }
+                            }
+                        }
+                    </div>
+                }
+            </div>
+        </details>
 
         @if (_gateError is not null)
         {
             <div class="why">@_gateError</div>
         }
-        @if (_gate is { } g2)
+        @if (_gate is { } gBlocked && _stage is not null && gBlocked.Stages?.GetValueOrDefault(_stage) is { Allowed: false, Passed: false } blocked)
         {
-            @if (_stage is not null && g2.Stages?.GetValueOrDefault(_stage) is { Allowed: false, Passed: false } blocked)
-            {
-                <div class="why">@StageLabel(_stage) is not allowed yet: @string.Join("; ", blocked.Why ?? [])</div>
-            }
-            <details class="ops-details" open="@(!StageAllowed)">
-                <summary>Deploy gate checks (@(StageAllowed ? "✓ allowed" : "blocked"))</summary>
-                <div class="bench-rows" style="margin-top:6px">
-                    @foreach (var c in g2.Checks ?? [])
-                    {
-                        @if (MeasuredByFirstRun(g2, c.Key, c.Value.Ok))
-                        {
-                            <div class="bench-row" title="@c.Key"><span class="po-pill po-pill--blue">NEXT</span> @CheckLabel(c.Key)</div>
-                            <div class="po-muted bench-why">Measured by this first run: compare with the virtual preview after running.</div>
-                        }
-                        else
-                        {
-                            <div class="bench-row" title="@c.Key"><span class="po-pill @(c.Value.Ok ? "po-pill--ok" : "po-pill--bad")">@(c.Value.Ok ? "OK" : "NO")</span> @CheckLabel(c.Key)</div>
-                            @if (!c.Value.Ok && c.Value.Why is { Count: > 0 } why)
-                            {
-                                <div class="po-muted bench-why">@string.Join("; ", why)</div>
-                            }
-                        }
-                    }
-                </div>
-            </details>
+            <div class="why">@StageLabel(_stage) is not allowed yet: @string.Join("; ", blocked.Why ?? [])</div>
         }
 
         @if (Ui.RealConnected || _replayActive)
         {
             <Twin3DView Actual="@RealDisplayQ" Sim="@RealGhostQ" Temps="@(_replayActive ? null : Real?.TempsC)" Preview="@_manualPreview" OnFeedback="@(fb => _manualFeedback = fb)" WantReal="true" RealConnected="@(Ui.RealConnected || _replayActive)" Camera="iso" Environment="@Environment" Job="@Ui.Status?.Job"
                         Results="@Ui.Status?.Results" PrimaryJoint="@Real?.PrimaryJoint" />
-            <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: overlay virtual target over real R1 (purple = differs &gt; 2°)</label>
+            <div class="btn-row" style="align-items:center;justify-content:space-between">
+                <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_ghost" /> Ghost: virtual over real (&gt;2° purple)</label>
+                <RadzenButton class="po-plain po-chip" Click="() => _jogOpen = true">Manual Jog</RadzenButton>
+            </div>
             <div class="bench-facts"><span>R1</span><b>@(_replayActive ? $"Replay {ReplayTimeLabel} (real + virtual ghost)" : TeleLine(Real))</b></div>
-            @if (Real?.QDeg is { Length: >= 26 } rq && Virtual?.QDeg is { Length: >= 26 } previewQ)
+            @if (_report is null && Real?.QDeg is { Length: >= 26 } rq && Virtual?.QDeg is { Length: >= 26 } previewQ)
             {
                 <details class="tracking-card" aria-label="Commanded joints virtual end versus measured">
                     <summary class="tracking-card__hdr">
@@ -231,7 +236,7 @@
         }
 
         <details class="ops-details" open="@_reviewOpen">
-            <summary>After the run · Compare &amp; record@(_report?.Fidelity is { } fs ? $" ({fs.Score}/100 · {fs.Grade})" : _report is { Outcome: { } oc } ? $" ({oc})" : _report?.SimRealDiff is { } sd ? $" (gap {F(sd.MaxDeg, "0.0")}°)" : string.Empty)</summary>
+            <summary>After the run · Verify &amp; Save Diagnostics@(_report?.Fidelity is { } fs ? $" ({fs.Score}/100 · {fs.Grade})" : _report is { Outcome: { } oc } ? $" ({oc})" : _report?.SimRealDiff is { } sd ? $" (gap {F(sd.MaxDeg, "0.0")}°)" : string.Empty)</summary>
             <div class="rc-actions" style="margin-top:6px">
                 <label class="po-muted rc-ghost"><RadzenCheckBox TValue="bool" @bind-Value="_autoFetchCompare" /> Auto-fetch &amp; compare right after a real R1 run</label>
                 <div class="btn-row">
@@ -247,7 +252,7 @@
                     <div class="btn-row">
                         <RadzenButton class="po-plain po-btn po-btn--teal" Disabled="@(!CanReport)" title="Compare with the virtual robot, then record the stage as passed (refused if they differ by 5° or more)" Click="@(() => ReportAsync("pass"))">Pass</RadzenButton>
                         <RadzenButton class="po-plain po-btn po-btn--danger" Disabled="@(!CanReport)" title="Record the stage as failed" Click="@(() => ReportAsync("fail"))">Fail</RadzenButton>
-                        <RadzenButton class="po-plain po-btn" Disabled="@(!CanReport)" title="Compare with the virtual robot only; nothing is recorded" Click="@(() => ReportAsync(null))">Compare only</RadzenButton>
+                        <RadzenButton class="po-plain po-btn" Disabled="@(!CanReport)" title="Re-compute tracking + sim-to-real parity and save JSON/MD diagnostic bundle into logs/bringup/" Click="@(() => ReportAsync(null))">Save diagnostics</RadzenButton>
                     </div>
                 }
                 else
@@ -260,6 +265,35 @@
                 }
                 @if (_report is { } r)
                 {
+                    @if (r.MotorTracking is { } mt)
+                    {
+                        <div class="motor-card">
+                            <div class="scorecard__hdr">
+                                <b>ON-ROBOT MOTOR TRACKING</b>
+                                <span class="po-pill @(mt.GuardPct <= 25 && mt.ActiveRmsDeg <= 10 ? "po-pill--ok" : "po-pill--warn")">@mt.Verdict</span>
+                            </div>
+                            <div class="fidelity-grid">
+                                <div class="fidelity-stat"><span>Active RMS</span><b>@($"{mt.ActiveRmsDeg:0.0}°")</b></div>
+                                <div class="fidelity-stat"><span>Idle RMS</span><b>@($"{mt.PassiveRmsDeg:0.0}°")</b></div>
+                                <div class="fidelity-stat"><span>Guard ticks</span><b>@($"{mt.GuardTicks} ({mt.GuardPct:0.#}%)")</b></div>
+                                <div class="fidelity-stat"><span>Peak torque</span><b>@(mt.PeakTorqueNm is { } pt ? $"{pt:0.1} Nm" : "—")</b></div>
+                            </div>
+                            @if (mt.Joints is { Count: > 0 })
+                            {
+                                <div class="fidelity-joints">
+                                    @foreach (var j in mt.Joints.Take(4))
+                                    {
+                                        <div class="fidelity-jrow">
+                                            <span class="fidelity-jrow__name" title="@j.Name">@PrettyJoint(j.Name)</span>
+                                            <span class="po-muted">@($"q [{j.RealMinDeg:+0;-0;0},{j.RealMaxDeg:+0;-0;0}]°")</span>
+                                            <span class="po-muted">@($"tgt [{j.TargetMinDeg:+0;-0;0},{j.TargetMaxDeg:+0;-0;0}]°")</span>
+                                            <span class="po-pill @(j.TrackRmsDeg <= 10 ? "po-pill--ok" : "po-pill--warn")">@($"{j.TrackRmsDeg:0.0}° rms")</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
                     <div class="scorecard @(r.SimRealDiff?.Ok == true && !r.Tripped ? "scorecard--ok" : "scorecard--warn")">
                         <div class="scorecard__hdr">
                             <b>SIM-TO-REAL SCORECARD</b>
@@ -348,6 +382,10 @@
                     }
                     <div class="po-muted">measured.json (R51), from the folder above both repos:</div>
                     <code class="bench-code">@r.MeasuredJsonCommand</code>
+                    @if (r.SummaryFileRel is { Length: > 0 } rel)
+                    {
+                        <div class="po-muted">Saved diagnostic bundle: <code>@rel</code></div>
+                    }
                 }
                 @if (_reports is { Reports.Count: > 0 })
                 {
@@ -362,21 +400,33 @@
             </div>
         </details>
 
-        <details class="ops-details ready-joints" open="@(Joint is { Length: > 0 })">
-            <summary>Manual joint control (26 joints)</summary>
-            <div class="btn-row" style="margin:6px 0">
-                <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px" Disabled="@(Busy || !Ui.RealConnected)"
-                              title="Streams 20 Hz joint telemetry for 30 s (no motor power). Idle joints also update automatically." Click="LiveRealAsync">
-                    @(IsJob("monitor") ? "Live view running…" : "High-rate live view (30 s)")
-                </RadzenButton>
-                @if (IsJob("monitor"))
-                {
-                    <RadzenButton class="po-plain vstop__btn" Click="StopReadOnlyAsync">■ Stop view</RadzenButton>
-                }
-            </div>
-            <JointTelemetryPanel Status="Ui.Status" IsIdle="@(!Busy && Ui.Online)" PracticeActive="false" Compact="true"
-                                 OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint"
-                                 OnPreviewChanged="@(p => _manualPreview = p)" ExternalFeedback="@_manualFeedback" />
+        <details class="ops-details ready-history">
+            <summary>Session history (@Ui.RunHistory.Count)</summary>
+            @if (Ui.RunHistory.Count == 0)
+            {
+                <div class="po-muted" style="margin-top:4px">Completed previews, checks, and R1 runs in this session appear here.</div>
+            }
+            else
+            {
+                <div class="ready-history__list">
+                    @foreach (var item in Ui.RunHistory.Take(8))
+                    {
+                        <div class="ready-history__row">
+                            <span class="po-pill @(item.Ok ? "po-pill--ok" : "po-pill--bad")">@(item.Ok ? "OK" : "STOP")</span>
+                            <span class="ready-history__main">
+                                <b>@item.Behaviour</b>
+                                <span class="po-muted">· @item.Target · @item.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</span>
+                            </span>
+                            @if (item.PeakTempC is not null || item.BusV is not null)
+                            {
+                                <span class="po-muted ready-history__meta">
+                                    @(item.BusV is { } v ? $"{F(v, "0.0")}V" : string.Empty)@(item.PeakTempC is { } c ? $" {c}°C" : string.Empty)
+                                </span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
         </details>
     </div>
 
@@ -397,29 +447,10 @@
                 </RadzenButton>
             </div>
         }
-        @if (_preparing)
-        {
-            <div class="prep-bar" role="status">
-                <span>@_prepareNote</span>
-                <RadzenButton class="po-plain po-chip" Click="CancelPrepareAsync">Cancel</RadzenButton>
-            </div>
-        }
-        else if (CanPrepare)
-        {
-            <RadzenButton class="po-plain po-btn po-btn--blue-soft" Disabled="@(Busy || !HaveStage)"
-                          title="Automatically runs all non-powered gates (3D Preview → Copy to R1 → No-power check) and stops before physical activation."
-                          Click="PreparePipelineAsync">
-                ⚡ Prepare for R1 (Preview → Copy → Check)
-            </RadzenButton>
-        }
         <div class="btn-row">
-            <RadzenButton class="@($"po-plain po-btn po-btn--orange-soft {(NextIsCopy ? "po-next" : string.Empty)}")" style="flex:1" data-test="copy-to-robot"
-                          Disabled="@(!HaveStage || Busy || _preparing || !Ui.RealConnected || !_previewedOk)" title="@CopyWhy" Click="PushAsync">
-                @(Copied ? $"1 · Copied ({_stage}) ✓" : "1 · Copy to R1")
-            </RadzenButton>
-            <RadzenButton class="@($"po-plain po-btn po-btn--teal {(NextIsObserve ? "po-next" : string.Empty)}")" style="flex:1"
-                          Disabled="@(!HaveStage || Busy || _preparing || !Ui.RealConnected || !_previewedOk || !Copied)" title="@ObserveWhy" Click="CheckObserveAsync">
-                @(IsJob("stage_real") && _lastObserve ? "Checking…" : ObservedValid ? $"2 · Checked ✓ ({CheckSecondsLeft}s)" : "2 · Check (no power)")
+            <RadzenButton class="@($"po-plain po-btn po-btn--teal {(NextIsCopy || NextIsObserve ? "po-next" : string.Empty)}")" style="flex:1" data-test="copy-to-robot"
+                          Disabled="@(!HaveStage || Busy || !Ui.RealConnected || !_previewedOk)" title="@StageDryRunWhy" Click="StageAndDryRunAsync">
+                @(IsJob("stage_real") && _lastObserve ? "Dry-running (no power)…" : ObservedValid && Copied ? $"Staged & Checked ✓ ({CheckSecondsLeft}s)" : Copied ? "Dry-Run (4s no power)" : "Stage & Dry-Run (no power)")
             </RadzenButton>
             @if (IsJob("stage_real") && _lastObserve)
             {
@@ -430,9 +461,9 @@
             <RadzenTextBox class="assist-input" style="max-width:140px" @bind-Value="_confirm" Immediate="true"
                            Placeholder="@($"Type '{_stage ?? "stage"}'")" aria-label="Type the stage name to confirm" />
             <RadzenButton class="@($"po-plain po-btn po-btn--orange rc-act__btn rc-act__btn--big {(NextIsActivate ? "po-next" : string.Empty)}")"
-                          Disabled="@(!HaveStage || Busy || _preparing || !Ui.RealConnected || !Copied || !ObservedValid || _confirm?.Trim() != _stage)"
+                          Disabled="@(!HaveStage || Busy || !Ui.RealConnected || !Copied || !ObservedValid || _confirm?.Trim() != _stage)"
                           Click="StartRealAsync">
-                @(IsJob("stage_real") && !_lastObserve ? $"Running {BrainTitle}…" : $"3 · ▶ Activate {BrainTitle} ({_stage ?? "stage"})")
+                @(IsJob("stage_real") && !_lastObserve ? $"Running {BrainTitle}…" : $"▶ Activate {BrainTitle} ({_stage ?? "stage"})")
             </RadzenButton>
             <span class="rc-act__why">@PlayWhy</span>
         </div>
@@ -449,3 +480,26 @@
         }
     </div>
 </section>
+
+@if (_jogOpen || Joint is { Length: > 0 })
+{
+    <div class="sp-drawer" role="dialog" aria-label="Manual joint control (26 joints)">
+        <div class="sp-head">
+            <b>Manual joint control (26 joints)</b>
+            <div class="btn-row">
+                <RadzenButton class="po-plain po-btn po-btn--teal" style="padding:6px 10px;font-size:12px" Disabled="@(Busy || !Ui.RealConnected)"
+                              title="Streams 20 Hz joint telemetry for 30 s (no motor power)." Click="LiveRealAsync">
+                    @(IsJob("monitor") ? "Live view running…" : "High-rate live view (30 s)")
+                </RadzenButton>
+                @if (IsJob("monitor"))
+                {
+                    <RadzenButton class="po-plain vstop__btn" Click="StopReadOnlyAsync">■ Stop view</RadzenButton>
+                }
+                <RadzenButton class="po-plain po-chip" Click="() => _jogOpen = false">Close</RadzenButton>
+            </div>
+        </div>
+        <JointTelemetryPanel Status="Ui.Status" IsIdle="@(!Busy && Ui.Online)" PracticeActive="false" Compact="true"
+                             OnReadPhysical="ReadRealAsync" OnMoveJoint="MoveFromPanelAsync" HighlightJoint="@Joint"
+                             OnPreviewChanged="@(p => _manualPreview = p)" ExternalFeedback="@_manualFeedback" />
+    </div>
+}

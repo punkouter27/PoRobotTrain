@@ -47,8 +47,11 @@
                               title="Re-reads sensors and re-runs diagnostics (no motor power)." Click="DiagnosticsAsync">
                     @(_diagBusy ? "Checking…" : "Re-check R1")
                 </RadzenButton>
-                <RadzenButton class="po-plain po-btn" Disabled="@Busy"
-                              title="Snapshot all 26 physical joints immediately (no motor power)." Click="ReadOnlyAsync">Snapshot</RadzenButton>
+                @if (Real is null || Real.AgeS >= 5.0)
+                {
+                    <RadzenButton class="po-plain po-btn" Disabled="@Busy"
+                                  title="Snapshot all 26 physical joints immediately (no motor power)." Click="ReadOnlyAsync">Snapshot</RadzenButton>
+                }
             }
             <StartPosePanel @ref="_startPose" Mode="@StartPoseMode" />
         </div>
@@ -127,9 +130,12 @@
             </div>
         }
 
+        <JointGrid Summary="@JointsSummary" Angles="Real?.QDeg" Open="true"
+                   EmptyText="Press 1 · Connect &amp; Check R1 above to stream all 26 joint angles (no motor power)." />
+
         @if (_diag is { } rep)
         {
-            <details class="ops-details" open="@(!rep.Passed)">
+            <details class="ops-details" open="true">
                 <summary class="diag-sum @(rep.Passed ? "diag-sum--ok" : "diag-sum--bad")">
                     @(rep.Passed ? "✓ Diagnostics passed" : "✗ Diagnostics found a problem")
                     @if (rep.Passed && rep.Overall == "warn")
@@ -159,41 +165,8 @@
                 </div>
             </details>
         }
-
-        <JointGrid Summary="@JointsSummary" Angles="Real?.QDeg"
-                   EmptyText="Press 1 · Connect &amp; Check R1 above to stream all 26 joint angles (no motor power)." />
-
         <RobotCodeRow />
-        <PreflightList @ref="_pre" Scope="bench" Compact="@PreReady" OnChecked="@OnPreCheckedAsync" />
-
-        <details class="ops-details ready-history" open="@(Ui.RunHistory.Count > 0 && Ui.RunHistory.Count <= 3)">
-            <summary>Session history (@Ui.RunHistory.Count)</summary>
-            @if (Ui.RunHistory.Count == 0)
-            {
-                <div class="po-muted" style="margin-top:4px">Completed previews, checks, and R1 runs in this session appear here.</div>
-            }
-            else
-            {
-                <div class="ready-history__list">
-                    @foreach (var item in Ui.RunHistory.Take(8))
-                    {
-                        <div class="ready-history__row">
-                            <span class="po-pill @(item.Ok ? "po-pill--ok" : "po-pill--bad")">@(item.Ok ? "OK" : "STOP")</span>
-                            <span class="ready-history__main">
-                                <b>@item.Behaviour</b>
-                                <span class="po-muted">· @item.Target · @item.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</span>
-                            </span>
-                            @if (item.PeakTempC is not null || item.BusV is not null)
-                            {
-                                <span class="po-muted ready-history__meta">
-                                    @(item.BusV is { } v ? $"{F(v, "0.0")}V" : string.Empty)@(item.PeakTempC is { } c ? $" {c}°C" : string.Empty)
-                                </span>
-                            }
-                        </div>
-                    }
-                </div>
-            }
-        </details>
+        <PreflightList @ref="_pre" Scope="bench" Compact="@_preflightOk" DefaultOpen="true" OnChecked="@OnPreCheckedAsync" />
     </div>
 
     @* the red STOP: one per page, pinned at the bottom of Step 1 whatever runs *@

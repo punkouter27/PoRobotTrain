@@ -25,11 +25,14 @@ public sealed class LibraryKindTests(BrowserFixture fx)
                 Assert.True(await card.Locator(".kind-pill--stand").CountAsync() > 0, "the stand filter lists stand behaviours only");
             }
 
-            // Consolidated Run page checks: no Advanced checkbox, 3 virtual environments, Step 3 Copy to R1 button, and updated Help guide
+            // Consolidated Run page checks: no Advanced checkbox, 3 virtual environments, Step 3 Copy to R1 button on UNITE brains, and updated Help guide
             await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.Load });
             await page.Locator(".env-bar .po-chip").First.WaitForAsync(new() { Timeout = 15_000 });
             Assert.Equal(0, await page.Locator(".adv-toggle").CountAsync());
             Assert.Equal(3, await page.Locator(".env-bar .po-chip").CountAsync());
+
+            await page.GotoAsync(BrowserFixture.BaseUrl + "/?do=brain", new() { WaitUntil = WaitUntilState.Load });
+            await page.Locator(".hs-col--real [data-test='copy-to-robot']").WaitForAsync(new() { Timeout = 15_000 });
             Assert.Equal(1, await page.Locator(".hs-col--real [data-test='copy-to-robot']").CountAsync());
 
             await page.Locator(".help-btn").ClickAsync();
@@ -56,6 +59,7 @@ public sealed class LibraryKindTests(BrowserFixture fx)
             await page.GotoAsync(BrowserFixture.BaseUrl + "/", new() { WaitUntil = WaitUntilState.Load });
             var step2Lib = page.Locator(".hs-col--virtual .step2-lib");
             await step2Lib.WaitForAsync(new() { Timeout = 15_000 });
+            await step2Lib.Locator("summary").First.ClickAsync();
 
             var brainsTab = step2Lib.Locator(".lib-tabs .po-chip").Nth(1);
             await brainsTab.ClickAsync();

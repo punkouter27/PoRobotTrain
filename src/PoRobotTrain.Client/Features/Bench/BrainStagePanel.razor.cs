@@ -60,15 +60,14 @@ public partial class BrainStagePanel
     private bool _observedOk;
     private bool _reviewOpen;
     private bool _ghost;
+    private bool _jogOpen;
+    private string? _virtTab;
     private bool _autoFetchCompare = true;
     private bool _replayActive;
     private bool _replayPlaying;
     private bool _replayAlignLag;
     private int _replayFrame;
     private CancellationTokenSource? _replayCts;
-    private bool _preparing;
-    private string _prepareNote = string.Empty;
-    private CancellationTokenSource? _prepareCts;
     private string? _reportMsg;
     private bool _reportOk = true;
     private bool _busy;
@@ -84,7 +83,29 @@ public partial class BrainStagePanel
     private double _duration = 10;
 
     private string BrainTitle => Brain is { } b ? BehaviourCatalog.FriendlyName(b) : "brain";
-    private bool CanPrepare => Ui.RealConnected && HaveStage && StageAllowed && (!_previewedOk || !Copied || !ObservedValid);
+    private bool HasLeftRightVy => Brain?.CommandMeaning?.GetValueOrDefault("vy") is { } m
+        && m.Contains("left", StringComparison.OrdinalIgnoreCase)
+        && m.Contains("right", StringComparison.OrdinalIgnoreCase);
+
+    private string ReadinessSummary
+    {
+        get
+        {
+            var done = Steps.Count(s => s.Done);
+            var next = Steps.FirstOrDefault(s => !s.Done);
+            return done == 4
+                ? "✓ Ready to activate (4/4)"
+                : $"• Next: {next.Label} ({done}/4)";
+        }
+    }
+
+    private string StageDryRunWhy => !Ui.RealConnected ? NotConnected
+        : !HaveStage ? "Choose a brain first."
+        : !_previewedOk ? "Preview it in Step 2 first."
+        : !Copied ? $"Copies brain with {_stage} permit (2 h) and runs a 4 s no-power dry-run."
+        : ObservedValid ? $"Staged & checked; valid for {CheckSecondsLeft}s. Click to re-check."
+        : "Runs a 4 s no-power dry-run on live R1 sensors; sends nothing to the motors.";
+
     private IEnumerable<Option> StandingBalanceOptions =>
         (_lib?.Brains ?? [])
             .Where(b => b.Playable && b.Posture == "standing")
@@ -219,15 +240,15 @@ public partial class BrainStagePanel
     private string ObserveWhy => !Ui.RealConnected ? NotConnected
         : !HaveStage ? "Choose a brain first."
         : !_previewedOk ? "Preview it in Step 2 first."
-        : !Copied ? "Click 1 · Copy to R1 first."
+        : !Copied ? "Click Copy to R1 first."
         : ObservedValid ? $"Checked with this scope; valid for {CheckSecondsLeft} more seconds."
         : "Reads live R1 state and runs the ONNX policy in shadow mode; nothing is sent to the motors.";
 
     private string PlayWhy => !Ui.RealConnected ? NotConnected
         : !HaveStage ? "Choose a brain first."
         : !_previewedOk ? "Preview it in Step 2 first."
-        : !Copied ? "Click 1 · Copy to R1 first."
-        : !ObservedValid ? $"Run 2 · Check (no power); the last check is {(CheckAgeSeconds < double.PositiveInfinity ? "expired" : "missing")}."
+        : !Copied ? "Click Copy to R1 first."
+        : !ObservedValid ? $"Run Check (no power); the last check is {(CheckAgeSeconds < double.PositiveInfinity ? "expired" : "missing")}."
         : _confirm?.Trim() != _stage ? $"Type '{_stage}' in the box to enable activation ({ActiveJointSummary}, {_gainScale * 100:0}% gain)."
         : $"Ready: {BrainTitle} · {ActiveJointSummary} · {_gainScale * 100:0}% gain · {_duration:0} s.";
 
@@ -454,7 +475,10 @@ public partial class BrainStagePanel
         var b = Brain;
         for (var i = 0; i < Axes.Length; i++)
         {
-            _cmd[i] = b?.CommandRanges?.GetValueOrDefault(Axes[i]) is { Count: 2 } r ? Math.Round((r[0] + r[1]) / 2, 2) : 0;
+            var range = b?.CommandRanges?.GetValueOrDefault(Axes[i]);
+            _cmd[i] = range is { Count: 2 } r
+                ? (i == 1 && r[0] < 0 && r[1] > 0 ? Math.Round(r[1] * 0.5, 2) : Math.Round((r[0] + r[1]) / 2, 2))
+                : 0;
         }
     }
 
@@ -499,7 +523,7 @@ public partial class BrainStagePanel
         _msg = "Copying the brain to the physical R1…";
         StateHasChanged();
         var (res, err) = await Api.PostAsync("unite/gate/push", new BrainStageRequest(_path!, _stage!, ActiveBalancePath), Ctx.BrainStageRequest, Ctx.BenchResultDto);
-        Show(res, err, $"Copied with a {_stage} permit ({res?.TicketHours:0.#} h) — click 2 · Check (no power) next.", true);
+        Show(res, err, $"Copied with a {_stage} permit ({res?.TicketHours:0.#} h).", true);
         if (_msgOk)
         {
             _copied = ScopeRunKey;
@@ -513,14 +537,38 @@ public partial class BrainStagePanel
         _busy = false;
     }
 
-    private async Task CheckObserveAsync()
+    private async Task CheckObserveAsync(double? durationOverride = null)
     {
         _busy = true;
         _lastObserve = true;
         var (res, err) = await Api.PostAsync("unite/stage/start",
-            StageRequest("real", Observe: true), Ctx.StageStartRequest, Ctx.BenchResultDto);
+            StageRequest("real", Observe: true, durationOverride: durationOverride), Ctx.StageStartRequest, Ctx.BenchResultDto);
         Show(res, err, $"Checking {_stage} on the R1 (no motor power)…", true);
         _busy = false;
+    }
+
+    private async Task StageAndDryRunAsync()
+    {
+        if (!Copied)
+        {
+            await PushAsync();
+            if (!_msgOk || !Copied)
+            {
+                return;
+            }
+        }
+        await CheckObserveAsync(durationOverride: 4.0);
+    }
+
+    private void ToggleVirtTab(string tab) => _virtTab = _virtTab == tab ? null : tab;
+
+    private void SetVy(double v)
+    {
+        _cmd[1] = v;
+        _previewedOk = false;
+        _observedOk = false;
+        _observedAt = null;
+        _confirm = null;
     }
 
     private async Task StartRealAsync()
@@ -623,8 +671,8 @@ public partial class BrainStagePanel
         _confirm = null;
     }
 
-    private StageStartRequest StageRequest(string target, bool Observe = false) =>
-        new(_path!, _stage!, target, [.. _cmd], target == "real" && !Observe ? _confirm : null, _duration, Observe, ActiveJointNames, _gainScale, ActiveBalancePath, ActiveBalancePath is not null ? _balanceHoldS : null);
+    private StageStartRequest StageRequest(string target, bool Observe = false, double? durationOverride = null) =>
+        new(_path!, _stage!, target, [.. _cmd], target == "real" && !Observe ? _confirm : null, durationOverride ?? _duration, Observe, ActiveJointNames, _gainScale, ActiveBalancePath, ActiveBalancePath is not null ? _balanceHoldS : null);
 
     private Task ResetVirtualPoseAsync() => _virtualTwin is not null ? _virtualTwin.ResetNeutralAsync() : Task.CompletedTask;
 
@@ -635,90 +683,6 @@ public partial class BrainStagePanel
         _msgOk = res?.Ok == true;
         _msg = res?.Ok == true ? "STOP sent to real R1 — motors released." : $"STOP error: {res?.Error ?? err ?? "use remote L2+B"}";
         await Ui.RefreshNowAsync();
-    }
-
-    private async Task CancelPrepareAsync()
-    {
-        _prepareCts?.Cancel();
-        try
-        {
-            await Api.StopAsync();
-        }
-        catch (HttpRequestException)
-        {
-            // backend already idle or unreachable
-        }
-    }
-
-    private async Task<bool> WaitJobDoneAsync(string expectedJob, CancellationToken ct)
-    {
-        for (var i = 0; i < 400; i++)
-        {
-            await Task.Delay(350, ct);
-            await Ui.RefreshNowAsync(ct);
-            if (string.IsNullOrEmpty(Ui.Status?.Job))
-            {
-                return Ui.Status?.Results.GetValueOrDefault(expectedJob)?.Ok == true;
-            }
-        }
-        return false;
-    }
-
-    private async Task PreparePipelineAsync()
-    {
-        _prepareCts?.Cancel();
-        _prepareCts?.Dispose();
-        _prepareCts = new CancellationTokenSource();
-        var ct = _prepareCts.Token;
-        _preparing = true;
-        try
-        {
-            if (!_previewedOk)
-            {
-                _prepareNote = $"Preparing (1/3): Previewing {BrainTitle} in 3D…";
-                StateHasChanged();
-                await RehearseAsync();
-                if (!_msgOk || !await WaitJobDoneAsync("stage_sim", ct))
-                {
-                    return;
-                }
-                _previewedOk = true;
-            }
-            if (!Copied)
-            {
-                _prepareNote = $"Preparing (2/3): Copying {BrainTitle} to R1…";
-                StateHasChanged();
-                await PushAsync();
-                if (!_msgOk || !Copied)
-                {
-                    return;
-                }
-            }
-            if (!ObservedValid)
-            {
-                _prepareNote = $"Preparing (3/3): Running no-power check on R1…";
-                StateHasChanged();
-                await CheckObserveAsync();
-                if (!_msgOk || !await WaitJobDoneAsync("stage_real", ct))
-                {
-                    return;
-                }
-                _observedOk = true;
-                _observedAt = DateTimeOffset.UtcNow;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            _msgReal = true;
-            _msgOk = true;
-            _msg = "Prepare cancelled.";
-        }
-        finally
-        {
-            _preparing = false;
-            _prepareNote = string.Empty;
-            StateHasChanged();
-        }
     }
 
     private async Task FetchAsync()
@@ -879,8 +843,6 @@ public partial class BrainStagePanel
     {
         Ui.Changed -= OnChanged;
         StopReplay();
-        _prepareCts?.Cancel();
-        _prepareCts?.Dispose();
         GC.SuppressFinalize(this);
     }
 }

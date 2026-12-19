@@ -56,6 +56,77 @@ def log_tripped(real_log: Path) -> bool:
         return False
 
 
+def motor_tracking(real_log: Path) -> Optional[dict]:
+    """On-robot motor tracking summary (q vs target_q, guard ticks, peak torque) independent of sim."""
+    try:
+        d = np.load(real_log, allow_pickle=False)
+    except (OSError, ValueError):
+        return None
+    if not all(k in d for k in ("q", "target_q", "joint_names")):
+        return None
+    q_deg = np.degrees(np.asarray(d["q"], dtype=np.float64))
+    tgt_deg = np.degrees(np.asarray(d["target_q"], dtype=np.float64))
+    names = [str(n) for n in d["joint_names"]]
+    if q_deg.ndim != 2 or q_deg.shape != tgt_deg.shape or q_deg.shape[0] == 0:
+        return None
+    t = np.asarray(d["t"], dtype=np.float64) if "t" in d else np.arange(q_deg.shape[0]) * 0.02
+    ticks = int(q_deg.shape[0])
+    duration_s = round(float(t[-1] - t[0]), 2) if len(t) > 1 else 0.0
+    guard_ticks = int(np.sum(np.asarray(d["flags"]).astype(np.int64) != 0)) if "flags" in d else 0
+    guard_pct = round(100.0 * guard_ticks / max(1, ticks), 1)
+    err = q_deg - tgt_deg
+    q_span = q_deg.max(axis=0) - q_deg.min(axis=0)
+    tgt_span = tgt_deg.max(axis=0) - tgt_deg.min(axis=0)
+    active_mask = (q_span >= 5.0) | (tgt_span >= 5.0)
+    if np.any(active_mask):
+        active_rms = float(np.sqrt(np.mean(err[:, active_mask] ** 2)))
+    else:
+        active_rms = float(np.sqrt(np.mean(err**2)))
+    passive_rms = float(np.sqrt(np.mean(err[:, ~active_mask] ** 2))) if np.any(~active_mask) else 0.0
+    per_rms = np.sqrt(np.mean(err**2, axis=0))
+    per_max = np.max(np.abs(err), axis=0)
+    worst_i = int(np.argmax(per_max))
+    tau_abs = np.abs(np.asarray(d["tau"], dtype=np.float64)) if "tau" in d else None
+    peak_tau = float(np.max(tau_abs)) if tau_abs is not None and tau_abs.size else None
+    peak_tau_joint = names[int(np.argmax(np.max(tau_abs, axis=0)))] if tau_abs is not None and tau_abs.size else None
+    order = sorted(range(len(names)), key=lambda i: (not bool(active_mask[i]), -float(per_rms[i])))
+    joints = []
+    for i in order[:6]:
+        joints.append(
+            {
+                "name": names[i],
+                "active": bool(active_mask[i]),
+                "real_min_deg": round(float(q_deg[:, i].min()), 1),
+                "real_max_deg": round(float(q_deg[:, i].max()), 1),
+                "target_min_deg": round(float(tgt_deg[:, i].min()), 1),
+                "target_max_deg": round(float(tgt_deg[:, i].max()), 1),
+                "track_rms_deg": round(float(per_rms[i]), 2),
+                "track_max_deg": round(float(per_max[i]), 2),
+                "peak_tau_nm": round(float(np.max(tau_abs[:, i])), 2) if tau_abs is not None else None,
+            }
+        )
+    if log_tripped(real_log):
+        verdict = "Safety trip recorded"
+    elif active_rms <= 10.0 and guard_pct <= 25.0:
+        verdict = "Motors tracked policy cleanly"
+    else:
+        verdict = "Noticeable motor lag/offset — review active joints & calibration"
+    return {
+        "ticks": ticks,
+        "duration_s": duration_s,
+        "guard_ticks": guard_ticks,
+        "guard_pct": guard_pct,
+        "active_rms_deg": round(active_rms, 2),
+        "passive_rms_deg": round(passive_rms, 2),
+        "max_track_err_deg": round(float(per_max[worst_i]), 2),
+        "worst_track_joint": names[worst_i],
+        "peak_torque_nm": round(peak_tau, 2) if peak_tau is not None else None,
+        "peak_torque_joint": peak_tau_joint,
+        "verdict": verdict,
+        "joints": joints,
+    }
+
+
 def log_refusal(real_log: Path, policy_sha256: str, stage: str) -> Optional[str]:
     """Why this log is not evidence for this brain and stage, from what the runner wrote into it (``meta_*``); None
     when it matches. A log from before the runner recorded this has no ``meta_policy_sha256`` and is accepted."""
@@ -109,6 +180,7 @@ def report(
     if refusal:
         raise SystemExit(f"bringup_report: {refusal}")
     tripped = log_tripped(real_log)
+    mt = motor_tracking(real_log)
     diff, diff_error, fidelity = None, None, None
     try:
         sim_log = sim_log or rehearse(brain_dir, stage, real_log, out_dir / "twin")
@@ -151,6 +223,7 @@ def report(
         "sim_real_diff": diff,
         "sim_real_diff_error": diff_error,
         "fidelity": fidelity,
+        "motor_tracking": mt,
         "next_stage": st.get("next_stage"),
         "measured_json_command": measured_command(real_log),
         "written_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -178,6 +251,23 @@ def report(
         summary["measured_json_command"],
         "```",
     ]
+    if mt:
+        md += [
+            "",
+            "## On-robot motor tracking",
+            "",
+            f"- verdict: **{mt['verdict']}**",
+            f"- active RMS: {mt['active_rms_deg']:.2f} deg · idle RMS: {mt['passive_rms_deg']:.2f} deg · guard ticks: {mt['guard_ticks']} ({mt['guard_pct']}%)",
+            *(
+                [f"- peak torque: {mt['peak_torque_nm']:.2f} Nm ({mt['peak_torque_joint']})"]
+                if mt.get("peak_torque_nm") is not None
+                else []
+            ),
+            *[
+                f"- `{j['name']}`: real [{j['real_min_deg']:+.1f}, {j['real_max_deg']:+.1f}]° vs target [{j['target_min_deg']:+.1f}, {j['target_max_deg']:+.1f}]° · RMS {j['track_rms_deg']:.2f}°"
+                for j in mt["joints"][:5]
+            ],
+        ]
     jp.with_suffix(".md").write_text("\n".join(md) + "\n", encoding="utf-8")
     summary["summary_file"] = str(jp)
     try:

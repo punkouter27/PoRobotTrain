@@ -6,9 +6,9 @@
    real-robot action starts. Scope "skill" = a head skill on the Run page, "bench" = a brain stage, a lying-flat test or
    a joint jog (there the brain is judged by the deploy gate instead of the "selected move" row). Compact = one line that
    opens to the full list. Nothing here can tick a check: every row is measured by the service. *@
-@if (Compact)
+@if (Compact || Complete)
 {
-    <details class="pf pf--compact">
+    <details class="pf pf--compact" open="@DefaultOpen">
         <summary class="@(Complete ? "pf__sum ok" : "pf__sum warn")">@Summary</summary>
         @Rows
     </details>
@@ -31,6 +31,9 @@ else
     /// <summary>One summary line that opens to the list.</summary>
     [Parameter] public bool Compact { get; set; }
 
+    /// <summary>Whether the compact details element starts expanded.</summary>
+    [Parameter] public bool DefaultOpen { get; set; }
+
     /// <summary>Raised after each reload with whether every check passes.</summary>
     [Parameter] public EventCallback<bool> OnChecked { get; set; }
 
@@ -45,7 +48,7 @@ else
     private int Open => _pre?.Items.Count(i => !i.Ok) ?? 0;
 
     private string Summary => _pre is null ? "Pre-flight: checking…"
-        : Complete ? "✓ Pre-flight checks pass (automatic)."
+        : Complete ? $"✓ Pre-flight passing ({_pre.Items.Count}/{_pre.Items.Count})"
         : $"Pre-flight: {Open} of {_pre.Items.Count} to clear. {Fix(_pre.Items.First(i => !i.Ok))}";
 
     private RenderFragment Rows => @<div class="bench-rows pf__rows">

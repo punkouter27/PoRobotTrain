@@ -538,7 +538,8 @@ class Service:
         if stand_run:
             self._record_stand_run(p["behaviour"], samples, ok, reason or ("" if ok else f"exit code {code}"))
         if job == "run":
-            self.checked = None  # a fresh check is required before the next robot run
+            if not ok:
+                self.checked = None  # require a fresh check after a fault/stop; clean runs reuse the 5-min check
             time.sleep(1.0)
             self.mirror_stop.set()
 
