@@ -1,0 +1,292 @@
+/* Head skills on the Run page (Features/Bench/HeadSkillPanel.razor): the virtual robot is step 2 (blue), the real R1
+   step 3 (orange). The .rc-* rules below are the rows, action buttons and gate pills those two steps share. */
+.rc-state { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.rc-state--ok { background: rgba(82,217,132,.15); color: var(--po-ok); }
+.rc-state--bad { background: rgba(255,138,128,.14); color: #ff8a80; }
+.rc-state--busy { background: rgba(255,177,112,.16); color: #ffb170; }
+.rc-sec { margin: 6px 0 0; font-size: 12px; letter-spacing: .08em; color: var(--po-muted); font-weight: 700; }
+.rc-rows { display: flex; flex-direction: column; gap: 4px; }
+.rc-row { grid-template-columns: 24px 160px 1fr; }
+.rc-actions { display: flex; flex-direction: column; gap: 8px; }
+.rc-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; }
+.rc-act__btn { min-width: 220px; justify-content: center; }
+.rc-act__btn--big { min-height: 52px; font-size: 16px; }
+.rc-act__why { flex: 1 1 200px; font-size: 13px; color: var(--po-muted); overflow-wrap: anywhere; min-width: 0; }
+.rc-act__why.ok { color: var(--po-ok); }
+.rc-act__why.warn { color: #ffb170; }
+.rc-toast { border-left: 4px solid; }
+.rc-toast--virtual { border-left-color: #2770e0; }
+.rc-toast--real { border-left-color: #a5591a; }
+@media (max-width: 1000px) { .rc-act__btn { min-width: 0; width: 100%; } }
+
+/* ---- UI audit 2026-11-30 ---- */
+/* FocusOnNavigate (App.razor) focuses the page h1 for screen readers; no box around it, it is not a control */
+h1[tabindex="-1"]:focus { outline: none; }
+
+/* first-run tour: never under the red STOP (z-index 80 on purpose). Desktop: STOP sits high in the real column, so the
+   tour docks to the bottom; narrow: STOP is pinned to the bottom (or far down), so the tour docks to the top */
+
+/* the real STOP stays in thumb reach on narrow screens while the R1 is connected: docked to the bottom of the viewport */
+@media (max-width: 900px) {
+  .estop--pin { position: fixed; left: 0; right: 0; bottom: 0; z-index: 320; margin: 0; padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(11, 13, 18, .94); border-top: 1px solid var(--po-border); }
+  .estop--pin .estop__btn { min-height: 56px; }
+  .estop--pin .estop__toast { left: 16px; right: 16px; bottom: calc(100% + 6px); top: auto; max-width: none; }
+  .po-shell:has(.estop--pin) { padding-bottom: 84px; }
+}
+
+/* the path to a real run, ticked off as its gates pass */
+.rc-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; counter-reset: rcstep; }
+.rc-steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px;
+  color: var(--po-muted); background: rgba(255,255,255,.04); border: 1px solid var(--po-border); }
+.rc-steps li.done { color: var(--po-ok); border-color: rgba(82,217,132,.35); }
+.rc-steps li.now { color: var(--po-text); border-color: #6ea8ff; background: rgba(39,112,224,.18); font-weight: 700; }
+.rc-steps__mark { width: 12px; text-align: center; }
+
+.rc-ghost { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+/* header menu and banner notes */
+.po-more { position: relative; }
+.po-more__menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; min-width: 160px; display: flex; flex-direction: column;
+  padding: 6px; border-radius: 10px; background: var(--po-surface); border: 1px solid var(--po-border); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.po-more__item { padding: 8px 12px; border-radius: 6px; color: var(--po-text); text-decoration: none; }
+.po-more__item:hover, .po-more__item.active { background: rgba(255,255,255,.06); }
+.po-expert-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; padding: 8px 12px;
+  border-radius: 10px; border: 1px dashed var(--po-border); font-size: 13px; color: var(--po-muted); }
+
+/* Skills page (Train + Library merged) */
+.lib-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.lib-note { font-size: 13px; }
+.lib-skill .lib-actions { margin-top: 0; align-items: center; }
+.lib-sessions-toggle { margin-left: auto; }
+
+/* ---- UI consolidation: stable 4-tab nav, Ask popover, inline Pre-flight, Sim Lab & System hubs ---- */
+
+
+/* joint history: an empty run says so instead of showing a black box */
+
+/* ===================================================================================== fit to one screen (desktop)
+   A maximized browser on a common desktop (1920x1080, viewport ~1920x945; also 1366x768 laptops where possible) shows
+   every page whole, with no page scroll bar. The shell is exactly the viewport; .po-main takes what the header and the
+   stamp leave, each page fills it with a full-width grid, and 3D views flex into the space that is left. Phones and
+   small windows keep the normal scrolling layout (nothing here applies below 1200x700). EveryRouteTests checks it. */
+@media (min-width: 1200px) and (min-height: 600px) {
+  .po-shell { height: 100dvh; min-height: 0; }
+  .po-header { padding: 6px 20px; }
+  .po-main { flex: 1 1 auto; min-height: 0; max-width: none; padding: 10px 20px 4px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+  .po-main > * { flex: 0 0 auto; }
+  .po-foot { padding: 0 20px 4px; }
+  .po-main .po-card { padding: 12px 16px; }
+
+  .rc-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 8px; }
+  .rc-rows .rc-row { display: grid; grid-template-columns: 20px minmax(90px, auto) minmax(0, 1fr); align-items: center; gap: 10px; padding-block: 5px; }
+  .rc-sec { margin: 2px 0 0; }
+  .rc-actions { gap: 6px; }
+  .rc-act { min-height: 40px; }
+}
+
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Sim Lab · walk sandbox: controls | 3D stage; one tool tab at a time; telemetry panels in one row under the stage */
+}
+.lib-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.lib-skill--open { grid-column: 1 / -1; }
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Skills: header strip, then the skill cards as a grid */
+  .lib-page--stack { gap: 10px; }
+  .lib-skill { gap: 6px; padding-block: 12px; }
+  .lib-skill .lib-title { font-size: 19px; }
+  .lib-skill .lib-actions .po-btn { min-height: 36px; }
+}
+.lib-cards--compact { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.step2-lib { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--po-border); }
+.lib-bar { display: flex; flex-direction: column; gap: 6px; }
+.lib-page--compact { gap: 8px; }
+.lib-page--compact .lib-skill { padding: 10px 12px; gap: 6px; }
+.lib-page--compact .lib-skill .lib-title { font-size: 14px; }
+.lib-page--compact .lib-skill .lib-actions .po-btn { padding: 6px 10px; font-size: 12px; min-height: 32px; }
+.diag-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.diag-block { break-inside: avoid; }
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* Diag: app facts beside the browser runtime; the runtime's sections flow in two columns */
+  .diag-page { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; }
+  /* sections: GPU, Data, Services, Checks -> left: GPU + Data, right: Services + Checks */
+  .diag-run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-content: start; }
+  .diag-run > .sec-hdr, .diag-run > p { grid-column: 1 / -1; }
+  .diag-run > .diag-block:nth-of-type(2) { grid-column: 1; grid-row: 3; }
+  .diag-run > .diag-block:nth-of-type(3) { grid-column: 1; grid-row: 4; }
+  .diag-run > .diag-block:nth-of-type(4) { grid-column: 2; grid-row: 3; }
+  .diag-run > .diag-block:nth-of-type(5) { grid-column: 2; grid-row: 4; }
+  .diag-app .diag-list { grid-template-columns: minmax(0, 140px) minmax(0, 1fr); }
+  .diag-run .diag-table td { padding: 2px 6px; }
+  .diag-block .diag-sec { margin: 8px 0 2px; }
+
+  /* System · health: a dashboard */
+  /* flex 1 0: the grid is at least the screen and never squeezed below its content (po-main scrolls instead): with the
+     robot-code row and the Advanced panels below it, a shrinking grid left the alarm log 60 px high */
+  .ops-grid--health { flex: 1 0 auto; min-height: 0; gap: 10px; align-items: stretch;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "health health power" "diag diag imu" "temps temps temps" "log log log" "versions versions versions";
+    grid-template-rows: auto auto auto minmax(180px, 1fr); }
+  .hp-log { max-height: 70vh; }
+  .ops-grid--health > .po-card:not([class*="hp-"]) { grid-column: 1 / -1; }  /* the Advanced session limits: full width */
+  .hp-health { grid-area: health; } .hp-diag { grid-area: diag; } .hp-power { grid-area: power; }
+  .hp-temps { grid-area: temps; } .hp-imu { grid-area: imu; } .hp-log { grid-area: log; } .hp-versions { grid-area: versions; }
+  .ops-grid--health > .po-card { min-height: 0; overflow: auto; }  /* a long alarm log scrolls in its card */
+
+  /* Sim Lab · motions: library + quick poses on the left, the live 3D view on the right */
+
+  /* a column: with Advanced on, Twin3DView's legend and hand readout are siblings of the stage and, in a row, squeezed
+     the 3D stage to its 2 px border */
+
+}
+@media (min-width: 1200px) and (min-height: 600px) {
+  /* walk sandbox while running: pad and sticks side by side, a smaller physics inset, the 3D stage keeps the room */
+}
+
+/* UNITE brains and the R1 bench (/brains, /stand, /bringup, /lying; docs/service_api.md section 9). Three columns that
+   fit one 1080p screen; each column scrolls on its own, phones stack them. */
+.bench-page { display: flex; flex-direction: column; gap: 12px; }
+.bench-head { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 12px 16px; }
+.bench-grid { display: grid; gap: 12px; height: calc(100vh - 300px); min-height: 420px; }
+.bench-grid--brains { grid-template-columns: minmax(0, 340px) minmax(0, 1fr) minmax(0, 360px); }
+.bench-grid--stand { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bench-col { min-height: 0; overflow: auto; gap: 8px; padding: 12px; }
+.bench-col > .assist-input { flex: 0 0 auto; }
+.bench-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; flex: 1 1 auto; }
+.bench-list--short { flex: 0 1 auto; max-height: 180px; }
+.bench-rows { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.bench-why { font-size: 11px; padding-left: 38px; overflow-wrap: anywhere; min-width: 0; }
+.bench-store { flex: 0 0 auto; max-height: 45%; overflow: auto; font-size: 12px; }
+.bench-store > summary { cursor: pointer; color: var(--po-muted); padding: 4px 0; }
+.bench-grid--brains .bench-list { min-height: 160px; }
+.po-plain.bench-brain { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--po-card); color: var(--po-text); border: 1px solid transparent; }
+.po-plain.bench-brain.active { border-color: #8ab8ff; }
+.bench-brain__name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.bench-brain__meta { font-size: 11px; color: var(--po-muted); overflow-wrap: anywhere; }
+.bench-row { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
+.bench-row > * { min-width: 0; overflow-wrap: anywhere; }
+.bench-code { display: block; font-size: 11px; background: #0f131b; border: 1px solid var(--po-border); border-radius: 6px; padding: 4px 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bench-add, .bench-slider { display: flex; gap: 8px; align-items: center; }
+.bench-slider > span:first-child { width: 28px; font-size: 12px; }
+.bench-slider .rz-slider { flex: 1; }
+.bench-num { width: 44px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.bench-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; font-size: 12px; }
+.bench-facts > span { color: var(--po-muted); }
+.bench-facts > b { font-weight: 600; overflow-wrap: anywhere; }
+.bench-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.bench-meaning { overflow-wrap: anywhere; }
+.bench-view { padding: 8px; }
+.bench-canvas { position: relative; flex: 1 1 auto; min-height: 260px; border-radius: 8px; overflow: hidden; background: #0b0f17; }
+.bench-readout { font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.bench-cmd { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; }
+.bench-cmd label { display: flex; align-items: center; gap: 4px; }
+.bench-cmd .assist-input { width: 64px; flex: 0 0 auto; }
+.bench-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.bench-log { margin: 0; font-size: 11px; background: #0f131b; border: 1px solid var(--po-border); border-radius: 6px; padding: 6px; min-height: 60px; max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1080px) {
+  .bench-grid, .bench-grid--brains, .bench-grid--stand { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .bench-col { overflow: visible; }
+  .bench-canvas { min-height: 340px; }
+  .bench-head { flex-direction: column; }
+}
+
+/* Microsoft Entra sign-in page (/login, /signin): title and one sign-in button only. */
+.po-login-page {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  padding: 24px 16px; background: var(--po-bg);
+}
+.po-login {
+  display: flex; flex-direction: column; align-items: center; gap: 20px;
+  text-align: center; max-width: 100%;
+}
+.po-login__title { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: .02em; color: var(--po-text); }
+.po-login__btn { padding: 10px 20px; font-size: 14px; }
+.po-header__email {
+  font-size: 12px; color: var(--po-muted); max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.po-header__signout, .po-header__signin { font-size: 12px; padding: 4px 10px; }
+@media (max-width: 560px) {
+  .po-header__email { max-width: 100%; }
+}
+
+/* ---- 2026-12-07: one "Run on the R1" page, one pre-flight list, one System page ---- */
+.r1-head { align-items: center; }
+.r1-switches { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.r1-switches .ctrl-label { min-width: 62px; text-align: right; }
+.bench-note { font-size: 13px; }
+.ready { gap: 10px; }
+.pf { display: flex; flex-direction: column; gap: 6px; }
+.pf__rows .po-pill, .kit .po-pill { min-width: 44px; text-align: center; }
+.pf--compact { font-size: 13px; }
+.pf__sum { cursor: pointer; color: #ffb170; }
+.pf__sum.ok { color: var(--po-ok); }
+.pf--compact .pf__rows { margin-top: 6px; }
+.kit { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.hp-versions .diag-table td.ok, .hp-versions .diag-table td.bad { width: auto; }  /* the gate verdict is a sentence here, not a tick */
+.hp-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 8px; }
+.kit .po-muted { margin-left: 4px; overflow-wrap: anywhere; }
+.kit span { overflow-wrap: anywhere; min-width: 0; }
+.po-chip--step { min-width: 56px; font-variant-numeric: tabular-nums; }
+/* three symmetrical cards side by side fill the window cleanly */
+.bench-grid--stand { height: calc(100vh - 236px); min-height: 460px; align-items: stretch; }
+@media (min-width: 1200px) and (min-height: 600px) {
+  .bench-page { flex: 1 1 0; min-height: 0; }
+  .bench-grid--stand { flex: 1 1 0; min-height: 0; height: auto; }
+}
+/* ---- 2026-12-07: Symmetrical 3-card Run workbench: 1 Physical diagnostics (teal), 2 Virtual 3D environment (blue),
+   3 Physical robot activation & control (orange); all cards share equal height and bottom-anchored primary actions ---- */
+.hs-col { border-width: 2px; display: flex; flex-direction: column; overflow: hidden; }
+.hs-col--diag { border-color: #2c7a86; background: #101b22; overflow: visible; }
+.hs-col--virtual { border-color: #2770e0; background: #121a2a; }
+.hs-col--real { border-color: #a5591a; background: #1e160f; }
+.hs-col--locked { border-color: rgba(165,89,26,.45); }
+.hs-col > * { flex-shrink: 0; }
+.hs-col > .col-body { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.col-body > * { flex-shrink: 0; }
+.col-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.07); overflow: visible; }
+.jt-compact { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.jt-compact .tel-header { padding-bottom: 6px; }
+.jt-compact .tel-title { font-size: 13px; }
+.groups-grid--compact { grid-template-columns: 1fr; gap: 8px; }
+.groups-grid--compact .jrow { grid-template-columns: 90px 1fr 54px 28px; gap: 6px; font-size: 11.5px; }
+.hs-pick { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.hs-pick .chip-grid { display: flex; flex-wrap: wrap; }
+.hs-desc { font-size: 13px; }
+.hs-desc .po-chip { margin-left: 6px; }
+.hs-off { margin: 0; font-size: 14px; color: var(--po-muted); }
+.hs-col .rc-act__btn { min-width: 0; flex: 1 1 210px; }
+.hs-col .rc-act > .rc-act__why { flex: 1 1 100%; }
+.hs-col .rc-actions > * { flex-shrink: 0; }  /* rows keep their height (a squeezed flex column drew them over each other) */
+.hs-col .mc-readout { min-height: 0; }
+.hs-joints { grid-column: 1 / -1; min-width: 0; }
+@media (min-width: 1081px) {
+  .hs-col .twin-stage { flex: 1 1 220px; height: auto; min-height: 180px; }
+  /* Advanced: the joint panel follows the three steps; they keep a fixed height and the page scrolls */
+  .bench-grid--stand:has(> .hs-joints) { height: auto; grid-template-rows: min(680px, 78vh) auto; }
+}
+@media (max-width: 1080px) {
+  .bench-grid--stand { height: auto; }
+  .hs-col { overflow: visible; }
+  .hs-col > .col-body { overflow: visible; flex: 0 0 auto; }
+  .r1-switches { align-items: flex-start; }
+  .r1-switches .ctrl-label { text-align: left; }
+}
+/* phones: finger-sized chips and buttons, and the alarm log as cards instead of a five-column table */
+@media (max-width: 720px) {
+  .po-chip { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+  .po-btn { min-height: 44px; }
+  .po-nav { gap: 2px 4px; }
+  .po-nav__link { padding: 8px 8px; }
+  .help-btn { width: 40px; height: 40px; }
+  .robot-badge { min-height: 40px; }
+  .diag-table.events, .diag-table.events tbody { display: block; }
+  .diag-table.events tr { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; gap: 0 8px;
+    border-top: 1px solid var(--po-border); padding: 6px 0; }
+  .diag-table.events tr:first-child { display: none; }
+  .diag-table.events td { border: 0; padding: 1px 0; width: auto; }
+  .diag-table.events td:nth-child(5) { grid-column: 1 / -1; font-size: 13px; }
+  .twin-cam-btn { min-height: 36px; padding: 6px 10px; }
+  .fidelity-jrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .fidelity-jrow__name { flex: 1 0 100%; }
+}
