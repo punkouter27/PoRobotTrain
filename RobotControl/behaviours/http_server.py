@@ -12,6 +12,12 @@ from urllib.parse import parse_qs, urlparse
 if TYPE_CHECKING:
     from .service import Service
 
+MAX_BODY_BYTES = 2 * 1024 * 1024  # 2 MB cap matching RobotEndpoints.cs
+
+
+class PayloadTooLargeError(Exception):
+    """Raised when an HTTP request body exceeds MAX_BODY_BYTES."""
+
 
 class ServiceHTTPServer(ThreadingHTTPServer):
     """The stdlib default accepts 5 pending connections; the web app's /diag page and status polls open more at
@@ -60,17 +66,33 @@ def make_handler(svc: Service, parse_params, skill_detail):
             sys.stderr.write(f"http_server: {self.address_string()} {fmt % args}\n")
 
         def _read_body(self) -> bytes:
-            """Request body with Content-Length or chunked transfer encoding."""
+            """Request body with Content-Length or chunked transfer encoding (capped at MAX_BODY_BYTES)."""
             if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
-                out = b""
+                chunks: list[bytes] = []
+                total = 0
                 while True:
-                    size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                    size_line = self.rfile.readline().split(b";")[0].strip()
+                    size = int(size_line or b"0", 16)
+                    if size < 0:
+                        raise ValueError("negative chunk size")
                     if size == 0:
                         self.rfile.readline()
-                        return out
-                    out += self.rfile.read(size)
+                        return b"".join(chunks)
+                    total += size
+                    if total > MAX_BODY_BYTES:
+                        raise PayloadTooLargeError(f"request body exceeds {MAX_BODY_BYTES} bytes")
+                    chunks.append(self.rfile.read(size))
                     self.rfile.readline()
-            return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            raw_len = (self.headers.get("Content-Length") or "0").strip()
+            try:
+                length = int(raw_len)
+            except ValueError as e:
+                raise ValueError(f"invalid Content-Length: {raw_len!r}") from e
+            if length < 0:
+                raise ValueError(f"negative Content-Length: {length}")
+            if length > MAX_BODY_BYTES:
+                raise PayloadTooLargeError(f"request body exceeds {MAX_BODY_BYTES} bytes")
+            return self.rfile.read(length)
 
         def _reply(self, res: dict) -> None:
             """HTTP status from the result (409 busy, 400 refused, 200 ok)."""
@@ -174,6 +196,8 @@ def make_handler(svc: Service, parse_params, skill_detail):
                         200, svc.run(p, bool(body.get("confirm")), practice=bool(body.get("practice", False)))
                     )
                 self._send(404, {"ok": False, "error": "not found"})
+            except PayloadTooLargeError as e:
+                self._send(413, {"ok": False, "error": str(e)})
             except (ValueError, json.JSONDecodeError) as e:
                 self._send(400, {"ok": False, "error": str(e)})
 

@@ -495,7 +495,7 @@ class TrainedHeadBehaviour:
         if sk.period_s > 0:
             dur = math.ceil(dur / sk.period_s) * sk.period_s
         self.run_s = dur
-        self.settle_s = 1.0  # Hold Centre for 1 s at the end of every skill, so the head is released at centre
+        self.settle_s = 1.0  # hold centre for 1 s at the end of every skill, so the head is released at centre
         idx = [joint_map.index_of(j) for j in sk.powered]
         self.default = np.array([joint_map.defaults[i] for i in idx], dtype=np.float64)
         self.scale = np.array([joint_map.action_scale[i] for i in idx], dtype=np.float64)

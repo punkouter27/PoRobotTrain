@@ -46,8 +46,9 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .. import PROJECT_ROOT
+from ..configs import contract as C
 from ..configs import postures as P
-from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, load_yaml, sha256_file
+from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, load_yaml, remote_quote, sha256_file
 
 STANDING_STAGES = ("gantry", "low_gain", "supported_floor", "free")
 POSTURE_STAGES = {"gantry": ("gantry",), "supine": ("supine",)}  # a posture brain's one stage (R50)
@@ -55,7 +56,7 @@ STAGES = STANDING_STAGES + ("supine",)  # every stage name the CLI and the runne
 PRE_CARD = ("gantry", "low_gain")  # the stages R43 requires before the card can be tier robot
 CALIBRATION = PROJECT_ROOT / "RobotControl" / "configs" / "sim_calibration.yaml"
 GATE_DIR = PROJECT_ROOT / "logs" / "robot_gate"
-UNITE = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "unite"
+UNITE = C.resolve_unite_dir()
 VERIFY = UNITE / "tools" / "verify_policy.py"
 ENVELOPE = PROJECT_ROOT / "unite" / "data" / "training-envelope.json"  # deployed copy (UNITE R26)
 CREATURE = "unitree_r1_a5"
@@ -404,7 +405,7 @@ def push(brain_dir: Path, stage: str, host: str = ROBOT_HOST, remote_dir: str = 
     with tempfile.TemporaryDirectory() as tmp:
         tp = Path(tmp) / TICKET
         tp.write_text(json.dumps(ticket, indent=1) + "\n", encoding="utf-8")
-        subprocess.run(["ssh", *SSH_OPTS, host, f"mkdir -p {remote}"], check=True, timeout=30)
+        subprocess.run(["ssh", *SSH_OPTS, host, f"mkdir -p {remote_quote(remote)}"], check=True, timeout=30)
         subprocess.run(
             ["scp", "-q", *SSH_OPTS, str(f["onnx"]), str(f["sidecar"]), str(f["card"]), str(tp), f"{host}:{remote}/"],
             check=True,

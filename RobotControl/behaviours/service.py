@@ -41,7 +41,6 @@ STOP is a convenience: it goes over the network. The remote (L2+B for 5 s) is th
 from __future__ import annotations
 
 import argparse
-import base64
 import collections
 import hashlib
 import json
@@ -58,6 +57,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import LOGS_DIR, PROJECT_ROOT
+from ..configs import contract as C
 from ..configs.joint_map import JointMap
 from ..configs.sim_calibration import SimCalibration
 from ..utils import SSH_OPTS, load_yaml, remote_quote
@@ -78,7 +78,7 @@ REAL_POSE_FRESH_S = 60.0  # a virtual play copies the real R1's pose only from a
 KEEP_FRESH_S = 20.0  # while connected and watched, re-read the R1 (read-only) when its last reading is this old
 WATCHED_S = 15.0  # "watched": a page polled /status this recently
 # the UNITE brain store (RULES.md R44): read by path, never imported or copied (R26/R27)
-UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "unite"
+UNITE_DIR = C.resolve_unite_dir()
 UNITE_BRAINS_TOOL = UNITE_DIR / "tools" / "brains.py"
 UNITE_BRAINS_INDEX = UNITE_DIR / "brains.json"
 ROBOT_COPIES = (
@@ -444,7 +444,7 @@ class Service:
         for pr in list(self._live_procs):
             try:
                 pr.terminate()
-            except Exception:  # noqa: BLE001
+            except OSError:
                 pass
         self._live_procs = []
 
@@ -651,6 +651,29 @@ class Service:
         capped, _ = self.console.limits.clamp_joint(self.jm, joint, math.degrees(clamped_rad))  # session limits
         clamped_deg = round(capped, 2)
         meta = {"behaviour": joint, "amplitude": clamped_deg, "target": target, "_practice": target == "practice"}
+        if target == "real":
+            with self.lock:
+                if not confirm:
+                    return {"ok": False, "error": "confirmation required to move physical joint"}
+                if why := self.console.preflight_why_not("bench"):
+                    return {"ok": False, "error": why}
+                if self.job:
+                    return {"ok": False, "error": f"{self.job} is running"}
+            # Check robot kit version outside the lock so SSH does not block status polling.
+            from ..tools import robot_kit as K
+
+            try:
+                kit = K.robot_kit_status()
+            except (subprocess.TimeoutExpired, OSError) as e:
+                return {"ok": False, "error": f"could not check robot kit version: {e}"}
+            if not kit["current"]:
+                return {
+                    "ok": False,
+                    "error": (
+                        "the robot runs older PoRobotTrain code than this laptop "
+                        f"(kit {str(kit['robot'])[:12]} vs {kit['laptop'][:12]}); update it first"
+                    ),
+                }
         with self.lock:
             if target == "real" and not confirm:
                 return {"ok": False, "error": "confirmation required to move physical joint"}
@@ -659,19 +682,11 @@ class Service:
             if self.job:
                 return {"ok": False, "error": f"{self.job} is running"}
             if target == "real":
-                b64 = base64.b64encode(Path(__file__).with_name("move_joint.py").read_bytes()).decode("ascii")
-                py_cmd = (
-                    f"import base64,sys,robotcontrol.behaviours;"
-                    f'sys.argv=["robotcontrol.behaviours.move_joint","{joint}","{clamped_deg:.2f}","--target","real","--go","--yes"];'
-                    f'ns={{"__name__":"__main__","__package__":"robotcontrol.behaviours"}};'
-                    f'exec(compile(base64.b64decode("{b64}").decode("utf-8"),"move_joint.py","exec"),ns)'
-                )
                 remote = (
-                    f"cd {remote_quote(ROBOT_DIR)} && ([ -f env.sh ] && source env.sh; "
-                    f'LD_LIBRARY_PATH="${{CYCLONEDDS_HOME:-}}/lib:${{LD_LIBRARY_PATH:-}}" '
-                    f"PYTHONUNBUFFERED=1 ./.venv/bin/python -u -c {shlex.quote(py_cmd)})"
+                    f"cd {remote_quote(ROBOT_DIR)} && PYTHONUNBUFFERED=1 ./run.sh robotcontrol.behaviours.move_joint "
+                    f"{shlex.quote(joint)} {clamped_deg:.2f} --target real --go --yes"
                 )
-                self._start("move_real", ["ssh", "-tt", *SSH_OPTS, ROBOT, remote], meta, pty=True)
+                self._start("move_real", ["ssh", *SSH_OPTS, "-tt", ROBOT, remote], meta, pty=True)
             else:
                 sim_tgt = "sim" if target == "practice" else target
                 cmd = [
@@ -762,7 +777,7 @@ class Service:
             for pr in procs:
                 try:
                     pr.terminate()
-                except Exception:
+                except OSError:
                     pass
             self.mirror_procs = []
             self.log(f"{source_name}: ended after {self.mirror_samples} samples")
@@ -855,7 +870,7 @@ class Service:
             for pr in procs:
                 try:
                     pr.terminate()
-                except Exception:  # noqa: BLE001
+                except OSError:
                     pass
         with self.lock:
             self._auto_read_misses = 0 if got else self._auto_read_misses + 1
@@ -904,7 +919,7 @@ class Service:
                     for pr in procs:
                         try:
                             pr.terminate()
-                        except Exception:  # noqa: BLE001
+                        except OSError:
                             pass
                     self._live_procs = []
                 if not got and not self._live_stop.is_set() and not self.job:
@@ -1143,7 +1158,7 @@ class Service:
             for pr in list(self.mirror_procs):
                 try:
                     pr.terminate()
-                except Exception:
+                except OSError:
                     pass
             return {"ok": True}
         if not proc:
@@ -1153,19 +1168,23 @@ class Service:
             try:  # Ctrl-C through the remote pty -> runner releases the head
                 proc.stdin.write("\x03")
                 proc.stdin.flush()
-            except Exception:
+            except (OSError, ValueError):
                 pass
             # Second path: SIGINT every runner on the robot. pkill exits 0 (signalled) or 1 (none left: already
             # stopped), both answers from the robot; ssh exits 255 when it could not reach it. A timeout or an
             # unreachable robot must not raise here: the caller reports "unconfirmed" and points at the remote.
             try:
                 r = subprocess.run(
-                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ROBOT,
-                     "pkill -INT -f 'robotcontrol[.](behaviours[.]|unite_runner|tools[.]supine_tests)'"],
+                    [
+                        "ssh",
+                        *SSH_OPTS,
+                        ROBOT,
+                        "pkill -INT -f 'robotcontrol[.](behaviours[.]|unite_runner|tools[.]supine_tests)'",
+                    ],
                     timeout=15,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                )  # fmt: skip
+                )
                 robot = "confirmed" if r.returncode in (0, 1) else "unconfirmed"
             except (subprocess.TimeoutExpired, OSError):
                 robot = "unconfirmed"

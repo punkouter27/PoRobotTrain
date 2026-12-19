@@ -25,7 +25,7 @@
       "note": "not cross-compatible; do not reuse"
     },
     {
-      "name": "v2",
+      "name": "glance_around/v2",
       "sha256": "e4fb18274b98556468a7b3f22006e7f74d1077ae83b628e1602ea645114de623",
       "n_obs": 131,
       "n_action": 28,
@@ -57,7 +57,7 @@
       "note": "not cross-compatible; do not reuse"
     },
     {
-      "name": "v2",
+      "name": "look_at/v2",
       "sha256": "0c2306eb0b03f2e2f6826407304d994c0430174d05616fd091c36efa8f6c5b57",
       "n_obs": 131,
       "n_action": 28,
@@ -89,7 +89,7 @@
       "note": "trained against an earlier UNITE contract; refused by the contract v4 (MuJoCo 4.1.0) loader; retrain, do not re-export or re-hash"
     },
     {
-      "name": "v1",
+      "name": "nod_yes/v1",
       "sha256": "73332eda91b317ec36538a49b52ff61292ca3051f3653cc67a627039a9e9c88f",
       "n_obs": 6,
       "n_action": 1,
@@ -121,7 +121,7 @@
       "note": "not cross-compatible; do not reuse"
     },
     {
-      "name": "v2",
+      "name": "shake_no/v2",
       "sha256": "114157a55e77c65121c5f15634e2343c4ca5c55b9e8366a2cb6643c7b384f190",
       "n_obs": 131,
       "n_action": 28,
@@ -143,8 +143,7 @@
       "status": "legacy",
       "legacy_interface": "r1_level0_upperbody",
       "paths": [
-        "RobotControl/models/r1_level0_upperbody/policy.onnx",
-        "src/PoRobotTrain.Client/wwwroot/twin/policy.onnx"
+        "RobotControl/models/r1_level0_upperbody/policy.onnx"
       ],
       "sidecars": [
         "RobotControl/models/r1_level0_upperbody/deploy.yaml"
@@ -348,7 +347,7 @@
     }
   ],
   "summary": {
-    "files_on_disk": 29,
+    "files_on_disk": 28,
     "distinct_policies": 24,
     "conforming": 15,
     "legacy": 9,

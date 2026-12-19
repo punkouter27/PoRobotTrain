@@ -13,8 +13,6 @@ Quick reference to every bar, section, button, panel, and tool in the PoRobotTra
 
 - **Run** — Shows the 3-section workflow (Section 1: Physical robot · Section 2: Virtual 3D environment · Section 3: Activate on R1) plus the 26-joint panel below.
 - **Library** — Opens the consolidated Library right inside Run (head skills, stored training sessions, validation benchmarks, promotion gates, and whole-body UNITE brains).
-- **Tools · One joint** — Stand tool to jog a single joint by ±1° or ±5° (virtual or real) and inspect both the R1 head camera and simulated head camera.
-- **Tools · Leg sweeps** — Lying-flat tool to run slow, low-gain leg sweeps, tune the virtual robot's leg joints against the real R1, and compare logs.
 
 ---
 

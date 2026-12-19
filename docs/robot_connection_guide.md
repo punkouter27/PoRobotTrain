@@ -170,7 +170,7 @@ on the same subnet and has ffmpeg, so no Jetson code is needed:
 .venv\Scripts\python.exe -m RobotControl.tools.head_camera snap --backend rtsp --out head.jpg
 ```
 
-The app's Run > One joint view (`/?do=jog`) reads the same feed (`/camera/real`) and falls back to the Jetson server below. Read-only:
+The behaviour service's `/camera/real` endpoint reads the same feed and falls back to the Jetson server below. Read-only:
 nothing here moves a motor. If PC1 does not answer on 8551, run the full `probe` on the Jetson (below).
 
 
@@ -194,8 +194,7 @@ cd ~/porobot
 ./run.sh robotcontrol.tools.head_camera serve --port 8090  # GET /frame.jpg, /stream.mjpg, /status
 ```
 
-With `serve` running and the R1 connected, Run > One joint (`/?do=jog`) shows the robot's frame next to the
-twin's simulated head camera (the service proxies `http://192.168.123.164:8090/frame.jpg` as `/camera/real`). While
+With `serve` running and the R1 connected, `/camera/real` proxies the robot's frame (`http://192.168.123.164:8090/frame.jpg`). While
 the R1 is off the page says "robot not connected" and makes no connection attempt.
 
 ## Updating the policy later

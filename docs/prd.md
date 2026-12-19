@@ -19,7 +19,7 @@ All RL training and certified evaluation run in `../PoPunkouterSoftware` (`unite
   - **Step 2 (Virtual 3D Environment & Copy):** Switch stand / lying-flat / open-field scenes, pick any coded move, head skill, or UNITE brain, rehearse in MuJoCo with live WebGPU 3D playback, and push validated artifacts to the R1.
   - **Step 3 (Activate on Physical R1):** Service-enforced readiness gates, no-power check, explicit operator confirmation (modal or typed stage name), live measured mirror + sim ghost overlay, post-run log fetch & diff, and collapsible 26-joint manual inspection/jog.
 - **Integrated Library:** Browse installed head skills (version history, promotion gates, rollback, share to UNITE) and whole-body UNITE brains (`unite/brains/`, acceptance check, direct load into Step 2).
-- **Tools:** Single-joint jog (±1° / ±5°) with head camera views, and lying-flat supine leg sweeps for sim-to-real calibration.
+- **Supine Calibration (CLI / API):** Lying-flat leg sweeps (`supine_tests.py`) and single-joint jog (`/jog`, `/move_joint`) are available via the behaviour service and CLI for sim-to-real calibration.
 - **System (`/system`) & Diagnostics (`/diag`):** Health checks, fault/alarm log with CSV export, battery/temp/IMU views, policy versions, session limits (can only tighten), and browser/API runtime probes.
 
 ## 3. Safety Invariants

@@ -36,7 +36,7 @@ robotcontrol.main_runner --target sim | real     (identical code; only the trans
 ## Quick start (Windows, this machine)
 
 ```powershell
-# 1. Python env (already created): .venv with Python 3.11, mujoco 4.1.0, onnxruntime
+# 1. Python env (already created): .venv with Python 3.11+ (CI uses 3.12), mujoco 4.1.0, onnxruntime
 # 2. Build the MJCF twin from Unitree's official model + joint map, and validate it
 .venv\Scripts\python.exe scripts\build_mjcf.py
 .venv\Scripts\python.exe scripts\validate_mjcf.py

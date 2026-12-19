@@ -72,6 +72,6 @@ validation:
       abort: ''
       mean_err_deg: 0.821
       max_err_deg: 2.777
-      log: C:\Users\punko\Downloads\_CODEMATT\PoRobotTrain\logs\head_skills\validate_look_at.csv
+      log: logs/head_skills/validate_look_at.csv
     track_err_deg: 0.821
 version: 1

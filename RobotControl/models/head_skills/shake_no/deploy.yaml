@@ -65,6 +65,6 @@ validation:
       abort: ''
       mean_err_deg: 0.706
       max_err_deg: 1.707
-      log: C:\Users\punko\Downloads\_CODEMATT\PoRobotTrain\logs\head_skills\validate_shake_no.csv
+      log: logs/head_skills/validate_shake_no.csv
     track_err_deg: 0.706
 version: 1

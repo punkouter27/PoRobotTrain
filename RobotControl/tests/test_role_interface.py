@@ -25,7 +25,7 @@ from robotcontrol.execution.safety_guard import SafetyConfig, SafetyGuard
 from robotcontrol.interfaces.base_interface import LowStateData
 
 ROOT = Path(__file__).resolve().parents[2]  # PoRobotTrain
-GLOBAL = ROOT.parent / "PoPunkouterSoftware/unite/creatures/unitree_r1_a5"
+GLOBAL = C.resolve_unite_dir() / "creatures" / "unitree_r1_a5"
 GOLDEN = GLOBAL / "golden_role_obs.npz"
 TOLERANCE = 1e-5
 

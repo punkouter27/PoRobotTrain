@@ -18,6 +18,7 @@ Nothing here imports mujoco or torch, so it is safe to import from web, test and
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +28,17 @@ LOCK_PATH = ROOT / "contracts.lock.json"
 # robot kit only (tools/robot_kit.py): the pinned creature contract, shipped because the Jetson has no UNITE checkout
 KIT_CONTRACT = ROOT / "unite_contract.json"
 CREATURE = "unitree_r1_a5"
+
+
+def resolve_unite_dir() -> Path:
+    """Path to the sibling PoPunkouterSoftware/unite checkout (overridable via POROBOT_UNITE_DIR)."""
+    override = os.environ.get("POROBOT_UNITE_DIR", "").strip()
+    if override:
+        return Path(override)
+    return ROOT.parent / "PoPunkouterSoftware" / "unite"
+
+
+UNITE_DIR = resolve_unite_dir()
 
 
 class ContractMismatch(RuntimeError):

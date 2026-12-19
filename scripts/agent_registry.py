@@ -158,7 +158,8 @@ def build() -> dict:
             status = "legacy" if match else "foreign"
             legacy_name = match[0]["name"] if match else None
         primary = e["paths"][0]
-        name = Path(primary).parent.name
+        pp = Path(primary)
+        name = f"{pp.parents[2].name}/{pp.parent.name}" if pp.parent.parent.name == "versions" else pp.parent.name
         out.append(
             {
                 "name": name,

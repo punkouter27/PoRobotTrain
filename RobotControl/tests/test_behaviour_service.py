@@ -266,7 +266,9 @@ def check_snapshot_reads_one_real_sample_over_http(svc, monkeypatch):
         srv.shutdown()
 
 
-def check_move_joint_safety_and_targets(svc):
+def check_move_joint_safety_and_targets(svc, monkeypatch):
+    from robotcontrol.tools import robot_kit as K
+
     # Legs are stand-locked read-only on physical robot
     with pytest.raises(ValueError):
         svc.move_joint("left_knee_joint", 10.0, target="real", confirm=True)
@@ -278,10 +280,52 @@ def check_move_joint_safety_and_targets(svc):
     assert svc.started[-1][0] == "move_virtual"
     assert "robotcontrol.behaviours.move_joint" in svc.started[-1][1]
     svc.job = None
-    # Confirmed physical move uses pty and sets job to move_real
+    # Outdated robot kit refuses physical move without starting a job
+    monkeypatch.setattr(K, "robot_kit_status", lambda host=None: {"current": False, "robot": "old", "laptop": "new"})
+    outdated = svc.move_joint("head_yaw_joint", 12.0, target="real", confirm=True)
+    assert outdated["ok"] is False and "older PoRobotTrain code" in outdated["error"]
+    # Current kit uses ./run.sh robotcontrol.behaviours.move_joint (no base64 exec injection) with pty
+    monkeypatch.setattr(K, "robot_kit_status", lambda host=None: {"current": True, "robot": "abc", "laptop": "abc"})
     assert svc.move_joint("head_yaw_joint", 12.0, target="real", confirm=True) == {"ok": True}
     job, cmd, pty = svc.started[-1]
-    assert job == "move_real" and pty is True and "move_joint" in cmd[-1]
+    assert job == "move_real" and pty is True
+    assert "./run.sh robotcontrol.behaviours.move_joint" in cmd[-1]
+    assert "base64" not in cmd[-1] and "exec(" not in cmd[-1]
+
+
+def check_http_body_limits(svc):
+    import http.client
+
+    srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(svc))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    try:
+        # Oversized Content-Length -> 413 Payload Too Large
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.putrequest("POST", "/stop")
+        conn.putheader("Content-Length", str(2 * 1024 * 1024 + 1))
+        conn.endheaders()
+        resp = conn.getresponse()
+        assert resp.status == 413
+        conn.close()
+        # Negative Content-Length -> 400 Bad Request
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.putrequest("POST", "/stop")
+        conn.putheader("Content-Length", "-5")
+        conn.endheaders()
+        resp = conn.getresponse()
+        assert resp.status == 400
+        conn.close()
+        # Invalid Content-Length -> 400 Bad Request
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.putrequest("POST", "/stop")
+        conn.putheader("Content-Length", "not-a-number")
+        conn.endheaders()
+        resp = conn.getresponse()
+        assert resp.status == 400
+        conn.close()
+    finally:
+        srv.shutdown()
 
 
 def check_robot_view_png_endpoint(svc):
@@ -370,6 +414,7 @@ def test_service_http_endpoints(checks):
         check_web_ui_served_and_sim_preview_option,
         check_snapshot_reads_one_real_sample_over_http,
         check_robot_view_png_endpoint,
+        check_http_body_limits,
     )
 
 

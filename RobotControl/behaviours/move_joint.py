@@ -56,7 +56,7 @@ def _read_telemetry(backend, jm: JointMap) -> dict:
             data = tel_fn() or {}
             if data:
                 return data
-        except Exception:
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
             pass
     msg = getattr(backend, "_msg", None)
     if msg is None:
@@ -77,7 +77,7 @@ def _read_telemetry(backend, jm: JointMap) -> dict:
             "mode_machine": int(msg.mode_machine),
             "active_motors": sum(1 for m in modes if m != 0),
         }
-    except Exception:
+    except (AttributeError, IndexError, TypeError, ValueError):
         return {}
 
 

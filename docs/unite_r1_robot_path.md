@@ -142,7 +142,7 @@ It is never `portable`; its evidence is `posture_portable`. It gets its own shor
 
 ### Lying-flat tests (leg calibration with nothing able to fall)
 
-`RobotControl/tools/supine_tests.py` (UI: Run > Lying flat > Leg sweeps, `/?posture=lying&do=sweeps`). So far the twin was fitted on the
+`RobotControl/tools/supine_tests.py` (CLI / API: `POST /supine/run`). So far the twin was fitted on the
 head only; these give the legs' armature, damping, friction and zero offset. One leg joint at a time, a slow small
 sine around the angle it lies at; every other joint holds its start at low gain.
 
@@ -167,8 +167,8 @@ Steps:
 1. On the twin first (no robot): `python -m robotcontrol.tools.supine_tests run --target sim` (all 12 pass in a few
    seconds).
 2. Lay the R1 flat on its back on a mat, legs straight, area clear, remote in hand (L2 + B is the hardware stop).
-3. Pre-flight complete, then on the Jetson: `./run.sh robotcontrol.tools.supine_tests run --target real` (or Start
-   on R1 under Leg sweeps); copy `logs/supine/*.npz` + `.json` back to the laptop.
+3. Pre-flight complete, then on the Jetson: `./run.sh robotcontrol.tools.supine_tests run --target real` (or via
+   `POST /supine/run`); copy `logs/supine/*.npz` + `.json` back to the laptop.
 4. Fit: `python -m robotcontrol.tools.calibrate_sim fit-supine logs/supine/<log>.npz --write` (writes the joint's
    entry and a `supine_fits` record into `sim_calibration.yaml`).
 5. Check: `python -m robotcontrol.tools.supine_tests diff logs/supine/<log>.npz [--brain <supine brain dir>]` replays

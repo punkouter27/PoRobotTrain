@@ -341,7 +341,7 @@
     private IReadOnlyList<SkillInfoDto> Skills =>
         [.. (Ui.Status?.Skills ?? []).Where(s => !string.Equals(s.State, "untrained", StringComparison.OrdinalIgnoreCase))];
 
-    // docs/prd.md F3: a skill is listed under every kind it has a session of (Hold Centre can hold stand and world sessions)
+    // docs/prd.md F3: a skill is listed under every kind it has a session of
     private static readonly (string Id, string Label)[] KindFilters =
         [("all", "All"), ("stand", "Stand behaviours"), ("world", "World behaviours"), ("legacy", "Legacy")];
 

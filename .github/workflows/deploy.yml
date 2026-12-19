@@ -41,6 +41,8 @@ jobs:
           ruff check .
           ruff format --check .
           python scripts/gen_joint_catalog.py --check  # C# joint table == r1_joint_map.yaml
+          python scripts/agent_registry.py --check     # agents/registry.json matches tracked ONNX files
+          python web/build.py --check                  # showcase build inputs & manifest are consistent
 
       - name: Tests
         env:

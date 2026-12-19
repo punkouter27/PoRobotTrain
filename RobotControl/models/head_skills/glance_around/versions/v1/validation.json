@@ -29,7 +29,7 @@
       "abort": "",
       "mean_err_deg": 0.824,
       "max_err_deg": 3.888,
-      "log": "C:\\Users\\punko\\Downloads\\_CODEMATT\\PoRobotTrain\\logs\\head_skills\\validate_glance_around.csv"
+      "log": "logs/head_skills/validate_glance_around.csv"
     },
     "track_err_deg": 0.824
   }

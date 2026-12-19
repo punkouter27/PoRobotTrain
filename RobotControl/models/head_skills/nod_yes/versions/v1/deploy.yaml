@@ -65,6 +65,6 @@ validation:
       abort: ''
       mean_err_deg: 0.397
       max_err_deg: 0.948
-      log: C:\Users\punko\Downloads\_CODEMATT\PoRobotTrain\logs\head_skills\validate_nod_yes.csv
+      log: logs/head_skills/validate_nod_yes.csv
     track_err_deg: 0.397
 version: 1

@@ -52,7 +52,7 @@ Where each piece lives:
 |---|---|
 | the pinned shape + hashes | `contracts.lock.json` (`scripts/pin_contract.py`) |
 | the one source of interface numbers | `RobotControl/configs/contract.py` |
-| the 131-float builder + action map | `RobotControl/execution/role_interface.py` (proved against the goldens in `tests/test_role_interface.py`) |
+| the 131-float builder + action map | `RobotControl/execution/role_interface.py` (proved against the goldens in `RobotControl/tests/test_role_interface.py`) |
 | watch a brain on the virtual R1 | `RobotControl/execution/unite_play.py` (`scripts/accept_brain.ps1` wraps it) |
 | the policy inventory | `agents/registry.json` (`scripts/agent_registry.py`) |
 | the reference builder + goldens | `PoPunkouterSoftware/unite/tools/role_obs.py`, `PoPunkouterSoftware/unite/creatures/*/golden_role_obs.npz` |
@@ -74,8 +74,8 @@ reorder an observation to make an old brain load, or invent a creature contract:
   checks and session limits may only add restrictions.
 - One client: the Blazor web app (`src/`) works with the R1 on its stand, lying flat, or in the open field: the
   consolidated **Run** page (`/`) holds the 3-step workflow (1 Physical Robot Diagnostics, 2 Virtual 3D Environment &
-  Copy to Robot, 3 Activate & Control on R1), the integrated **Library** view (installed head skills and whole-body
-  UNITE brains; no Train button), and **Tools** (One joint, Leg sweeps). **System** (`/system`) opens from the R1
+  Copy to Robot, 3 Activate & Control on R1) and the integrated **Library** view (installed head skills and whole-body
+  UNITE brains; no Train button). **System** (`/system`) opens from the R1
   status chip and **Help** from the `?` beside it. The public showcase (`web/`) is a static site.
 
 ### Blazor control UI (`src/`, Profile A)

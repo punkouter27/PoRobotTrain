@@ -32,10 +32,11 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .. import LOGS_DIR, PACKAGE_DIR, PROJECT_ROOT
+from ..configs import contract as C
 from ..configs import postures as P
 from ..utils import ROBOT_DIR, ROBOT_HOST, SSH_OPTS, remote_quote, sha256_file
 
-UNITE_DIR = PROJECT_ROOT.parent / "PoPunkouterSoftware" / "unite"
+UNITE_DIR = C.resolve_unite_dir()
 STORE_INDEX = UNITE_DIR / "brains.json"
 # The only library folder (owner decisions 2026-12-03, "Complete brains only", and 2026-12-06, one UNITE folder per repo,
 # UNITE R52): unite/brains is where PoPunkouterSoftware Step 6 "Export to repo" and ``brains.py fetch`` put brains,
@@ -807,7 +808,7 @@ class UniteDesk:
                 self._rtsp = H.RTSPCamera()
             data, ctype = self._rtsp.grab()
             return 200, data, ctype
-        except Exception:  # no ffmpeg, no PC1 feed: try the Jetson server below
+        except (ImportError, OSError, RuntimeError, ValueError):  # no ffmpeg, no PC1 feed: try the Jetson server below
             self._rtsp = None
         try:
             with urllib.request.urlopen(f"http://{robot_ip()}:{CAMERA_PORT}/frame.jpg", timeout=1.5) as r:
