@@ -316,7 +316,7 @@
 
                         <div class="btn-row">
                             <RadzenButton class="po-plain po-btn po-btn--teal" style="flex:1" Disabled="@(!CanReport)"
-                                          title="Save motor tracking + sim-to-real diagnostics bundle to logs/bringup/"
+                                          title="Save detailed .html visual report (diagrams &amp; graphs), .json data, and update the Analysis Library"
                                           Click="@(() => ReportAsync(null))">Save diagnostics</RadzenButton>
                             <RadzenButton class="po-plain po-btn" Disabled="@(!CanRecordPass(r))"
                                           title="Record stage as passed (requires every joint within 5° of preview)"
@@ -326,7 +326,19 @@
                                           Click="@(() => ReportAsync("fail"))">Mark Fail</RadzenButton>
                         </div>
 
-                        @if (r.SummaryFileRel is { Length: > 0 } rel)
+                        <div class="btn-row">
+                            @if (r.HtmlName is { Length: > 0 } hname)
+                            {
+                                <a class="po-plain po-chip" href="@($"/api/robot/bringup/file/{Uri.EscapeDataString(hname)}")" target="_blank" rel="noopener">Open HTML Analysis ↗</a>
+                            }
+                            <a class="po-plain po-chip" href="/api/robot/bringup/file/index.html" target="_blank" rel="noopener">Analysis Library ↗</a>
+                        </div>
+
+                        @if (r.HtmlFileRel is { Length: > 0 } hrel)
+                        {
+                            <div class="po-muted">✓ Saved: <code>@hrel</code> · <code>@r.SummaryFileRel</code></div>
+                        }
+                        else if (r.SummaryFileRel is { Length: > 0 } rel)
                         {
                             <div class="po-muted">✓ Saved: <code>@rel</code></div>
                         }
@@ -432,11 +444,21 @@
                         }
                         @if (_reports is { Reports.Count: > 0 })
                         {
-                            <div class="sub-title" style="margin-top:4px">EARLIER RESULTS</div>
+                            <div class="sub-title" style="margin-top:4px;display:flex;justify-content:space-between;align-items:center">
+                                <span>EARLIER RESULTS</span>
+                                <a href="/api/robot/bringup/file/index.html" target="_blank" rel="noopener" style="font-size:11px;text-transform:none">Open full library ↗</a>
+                            </div>
                             <div class="bench-list bench-list--short">
                                 @foreach (var x in _reports.Reports)
                                 {
-                                    <div class="bench-row"><span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span> @x.Stage · @x.Posture · @x.WrittenAt</div>
+                                    <div class="bench-row">
+                                        <span class="po-pill @(x.Outcome == "pass" ? "po-pill--ok" : x.Outcome == "fail" ? "po-pill--bad" : string.Empty)">@(x.Outcome ?? "compare")</span>
+                                        <span>@x.Stage · @x.Posture · @x.WrittenAt</span>
+                                        @if (x.HtmlName is { Length: > 0 } xh)
+                                        {
+                                            <a href="@($"/api/robot/bringup/file/{Uri.EscapeDataString(xh)}")" target="_blank" rel="noopener" style="margin-left:auto;font-size:11.5px">HTML ↗</a>
+                                        }
+                                    </div>
                                 }
                             </div>
                         }

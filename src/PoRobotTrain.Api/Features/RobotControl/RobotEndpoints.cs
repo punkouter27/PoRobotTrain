@@ -70,7 +70,7 @@ public static class RobotEndpoints
         "preflight", "docs", "docs/{name}", "diagnostics",
         "skills", "skills/detail",
         // UNITE brains and robot bench work (docs/service_api.md)
-        "unite/brains", "unite/accept", "unite/play", "unite/gate", "unite/runs", "bringup/reports", "robot/kit",
+        "unite/brains", "unite/accept", "unite/play", "unite/gate", "unite/runs", "bringup/reports", "bringup/file/{name}", "robot/kit",
     ];
 
     internal static readonly string[] ConsolePosts =

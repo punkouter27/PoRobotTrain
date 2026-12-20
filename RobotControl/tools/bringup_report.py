@@ -31,6 +31,7 @@ import numpy as np
 
 from .. import LOGS_DIR, PROJECT_ROOT
 from ..utils import sha256_file
+from . import bringup_html as BH
 from . import robot_gate as G
 
 REPORT_DIR = LOGS_DIR / "bringup"
@@ -230,6 +231,8 @@ def report(
     }
     stem = f"{sha[:16]}_{stage}_{time.strftime('%Y%m%d_%H%M%S')}"
     jp = out_dir / f"{stem}.json"
+    hp = jp.with_suffix(".html")
+    summary["html_name"] = hp.name
     jp.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     md = [
         f"# Bring-up {stage}: {recorded or 'not recorded'}",
@@ -270,8 +273,13 @@ def report(
         ]
     jp.with_suffix(".md").write_text("\n".join(md) + "\n", encoding="utf-8")
     summary["summary_file"] = str(jp)
+    summary["html_file"] = str(hp)
+    hp.write_text(BH.build_report_html(summary, real_log, sim_log), encoding="utf-8")
+    lib_path = BH.rebuild_library_index(out_dir)
     try:
         summary["summary_file_rel"] = str(jp.relative_to(PROJECT_ROOT))
+        summary["html_file_rel"] = str(hp.relative_to(PROJECT_ROOT))
+        summary["library_file_rel"] = str(lib_path.relative_to(PROJECT_ROOT))
     except ValueError:
         pass
     return summary

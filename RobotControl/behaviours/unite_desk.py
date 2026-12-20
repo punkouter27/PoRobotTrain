@@ -660,8 +660,32 @@ class UniteDesk:
             d = _read(p)
             keys = ("stage", "posture", "outcome", "tripped", "next_stage", "written_at", "real_log",
                     "measured_json_command")  # fmt: skip
-            rows.append({**{k: d.get(k) for k in keys}, "file": str(p)})
+            hp = p.with_suffix(".html")
+            rows.append({**{k: d.get(k) for k in keys}, "file": str(p), "html_name": hp.name if hp.is_file() else None})
         return {"ok": True, "reports": rows}
+
+    def bringup_file(self, name: str) -> tuple:
+        from ..tools import bringup_html as BH
+
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.(html|json|md)", name):
+            return 400, {"ok": False, "error": "invalid report file name"}
+        BRINGUP_DIR.mkdir(parents=True, exist_ok=True)
+        root = BRINGUP_DIR.resolve()
+        target = (root / name).resolve()
+        if target.parent != root:
+            return 400, {"ok": False, "error": "invalid report file name"}
+        if name == "index.html" and not target.is_file():
+            BH.rebuild_library_index(BRINGUP_DIR)
+        if not target.is_file():
+            return 404, {"ok": False, "error": f"report file not found: {name}"}
+        ctype = (
+            "text/html; charset=utf-8"
+            if target.suffix == ".html"
+            else "application/json; charset=utf-8"
+            if target.suffix == ".json"
+            else "text/markdown; charset=utf-8"
+        )
+        return 200, target.read_bytes(), ctype
 
     def runs(self) -> dict:
         d = LOGS_DIR / "unite_runs"
@@ -832,6 +856,8 @@ class UniteDesk:
             return 200, self.runs()
         if path == "/bringup/reports":
             return 200, self.reports()
+        if path.startswith("/bringup/file/"):
+            return self.bringup_file(path[len("/bringup/file/") :])
         if path == "/robot/kit":
             return 200, self.kit(refresh=qs.get("refresh") in ("1", "true"))
         if path == "/supine":

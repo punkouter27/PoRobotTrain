@@ -297,6 +297,9 @@ public sealed record BringupReportDto(
     [property: JsonPropertyName("measured_json_command")] string? MeasuredJsonCommand = null,
     [property: JsonPropertyName("summary_file")] string? SummaryFile = null,
     [property: JsonPropertyName("summary_file_rel")] string? SummaryFileRel = null,
+    [property: JsonPropertyName("html_name")] string? HtmlName = null,
+    [property: JsonPropertyName("html_file_rel")] string? HtmlFileRel = null,
+    [property: JsonPropertyName("library_file_rel")] string? LibraryFileRel = null,
     [property: JsonPropertyName("real_log")] string? RealLog = null,
     [property: JsonPropertyName("written_at")] string? WrittenAt = null,
     [property: JsonPropertyName("file")] string? File = null);
