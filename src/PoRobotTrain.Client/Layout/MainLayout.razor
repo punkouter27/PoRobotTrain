@@ -4,6 +4,7 @@
 @using PoRobotTrain.Shared
 @inject UiState Ui
 @inject NavigationManager Nav
+@inject DialogService Dialogs
 @inject BffAuthenticationStateProvider AuthProvider
 
 <RadzenComponents />
@@ -47,6 +48,12 @@
                     }
                 </NotAuthorized>
             </AuthorizeView>
+            <RadzenButton class="po-plain po-chip po-header__settings"
+                          Icon="settings"
+                          AriaLabel="Settings"
+                          title="Settings"
+                          data-test="open-settings"
+                          Click="OpenSettingsAsync" />
             <HelpDrawer />
             @* No STOP here: the red STOP lives in the Ready panel (step 1) of the Run page (docs/prd.md B1). *@
         </div>
@@ -90,6 +97,14 @@
         !string.Equals(user.FindFirst("auth_mode")?.Value, "local-loopback", StringComparison.OrdinalIgnoreCase);
 
     private Task SignOutAsync() => AuthProvider.SignOutAsync(Nav);
+
+    private Task OpenSettingsAsync() => Dialogs.OpenAsync<SettingsDialog>("Settings", options: new DialogOptions
+    {
+        Width = "min(380px, 92vw)",
+        CloseDialogOnOverlayClick = true,
+        CloseDialogOnEsc = true,
+        ShowClose = true
+    });
 
     protected override async Task OnInitializedAsync()
     {

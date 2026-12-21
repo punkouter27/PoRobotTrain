@@ -1,0 +1,45 @@
+@using Radzen
+@using Radzen.Blazor
+@inject UiState Ui
+@inject DialogService Dialogs
+@inject NavigationManager Nav
+
+<RadzenStack Gap="1rem">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+        <div>
+            <div style="font-weight:600;">Sync 3D cameras</div>
+            <div style="font-size:0.82rem;opacity:0.75;">Mirror orbit/zoom across viewports</div>
+        </div>
+        <RadzenSwitch Value="@Ui.SyncCameras"
+                      Change="@((bool v) => Ui.SetSyncCameras(v))"
+                      InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Sync 3D cameras" })" />
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+        <div>
+            <div style="font-weight:600;">Default skill step</div>
+            <div style="font-size:0.82rem;opacity:0.75;">Last used: @Ui.LastSkill (@Ui.LastSize°)</div>
+        </div>
+        <RadzenSlider TValue="double" Min="1" Max="30" Step="1"
+                      Value="@Ui.LastSize"
+                      Style="width:120px"
+                      Change="@(async (double v) => await Ui.SetSkillAsync(Ui.LastSkill, v))"
+                      InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Default skill step size" })" />
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+        <div>
+            <div style="font-weight:600;">Diagnostics</div>
+            <div style="font-size:0.82rem;opacity:0.75;">Inspect service and hardware probes</div>
+        </div>
+        <RadzenButton Text="Open /diag" Size="ButtonSize.Small" Variant="Variant.Outlined" Click="OpenDiag" />
+    </div>
+</RadzenStack>
+
+@code {
+    private void OpenDiag()
+    {
+        Dialogs.Close();
+        Nav.NavigateTo("/diag");
+    }
+}
