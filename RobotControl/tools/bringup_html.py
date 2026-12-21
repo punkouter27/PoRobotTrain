@@ -177,10 +177,18 @@ def _load_real_series(real_log: Optional[Path]) -> Optional[dict[str, Any]]:
             return None
         t = np.asarray(d["t"], dtype=np.float64) if "t" in d and len(d["t"]) == n else np.arange(n) * 0.02
         t = t - float(t[0])
-        tgt = np.degrees(np.asarray(d["target_q"], dtype=np.float64)) if "target_q" in d and d["target_q"].shape == q.shape else None
+        tgt = (
+            np.degrees(np.asarray(d["target_q"], dtype=np.float64))
+            if "target_q" in d and d["target_q"].shape == q.shape
+            else None
+        )
         dq = np.degrees(np.asarray(d["dq"], dtype=np.float64)) if "dq" in d and d["dq"].shape == q.shape else None
         tau = np.asarray(d["tau"], dtype=np.float64) if "tau" in d and d["tau"].shape == q.shape else None
-        flags = np.asarray(d["flags"], dtype=np.int64) if "flags" in d and len(d["flags"]) == n else np.zeros(n, dtype=np.int64)
+        flags = (
+            np.asarray(d["flags"], dtype=np.int64)
+            if "flags" in d and len(d["flags"]) == n
+            else np.zeros(n, dtype=np.int64)
+        )
         cmd = np.asarray(d["command"][0], dtype=np.float64).tolist() if "command" in d and len(d["command"]) else None
         names = [str(x) for x in d["joint_names"]]
         return {
@@ -206,7 +214,11 @@ def _load_sim_interp(sim_log: Optional[Path], target_t: np.ndarray, names: list[
             return None
         sq = np.degrees(np.asarray(d["q"], dtype=np.float64))
         snames = [str(x) for x in d["joint_names"]]
-        st = np.asarray(d["t"], dtype=np.float64) if "t" in d and len(d["t"]) == sq.shape[0] else np.arange(sq.shape[0]) * 0.02
+        st = (
+            np.asarray(d["t"], dtype=np.float64)
+            if "t" in d and len(d["t"]) == sq.shape[0]
+            else np.arange(sq.shape[0]) * 0.02
+        )
         st = st - float(st[0])
         idx_map = {nm: i for i, nm in enumerate(snames)}
         out = np.full((len(target_t), len(names)), np.nan, dtype=np.float64)
@@ -219,7 +231,9 @@ def _load_sim_interp(sim_log: Optional[Path], target_t: np.ndarray, names: list[
         return None
 
 
-def _series_from_replay(summary: dict[str, Any], names: list[str]) -> tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]:
+def _series_from_replay(
+    summary: dict[str, Any], names: list[str]
+) -> tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]:
     rep = ((summary.get("fidelity") or {}).get("replay")) or {}
     ts = rep.get("t") or []
     rq = rep.get("real_q_deg") or []
@@ -244,8 +258,17 @@ def _verdict_info(summary: dict[str, Any]) -> tuple[str, str, str]:
         return ("STOPPED", "bad", "Safety stop triggered during run")
     if motors_ok and srd.get("ok"):
         return ("PASSED", "ok", "Robot moved as expected (within 5° gate)")
-    if motors_ok and float(fid.get("shape_corr", 0)) >= 0.70 and float(fid.get("lag_adjusted_rms_deg", 99)) <= 6.0 and abs(float(fid.get("lag_ms", 0))) >= 100:
-        return ("GOOD MOTION", "ok", f"Robot moved as expected (~{abs(float(fid['lag_ms'])) / 1000.0:.2f} s behind preview)")
+    if (
+        motors_ok
+        and float(fid.get("shape_corr", 0)) >= 0.70
+        and float(fid.get("lag_adjusted_rms_deg", 99)) <= 6.0
+        and abs(float(fid.get("lag_ms", 0))) >= 100
+    ):
+        return (
+            "GOOD MOTION",
+            "ok",
+            f"Robot moved as expected (~{abs(float(fid['lag_ms'])) / 1000.0:.2f} s behind preview)",
+        )
     if motors_ok and float(fid.get("shape_corr", 0)) >= 0.70:
         return ("MOSTLY GOOD", "warn", "Motors tracked cleanly; minor amplitude/timing difference vs preview")
     if motors_ok:
@@ -253,7 +276,9 @@ def _verdict_info(summary: dict[str, Any]) -> tuple[str, str, str]:
     return ("CHECK JOINTS", "warn", "Motors lagged or hit rate-limit clamps on fast swings")
 
 
-def _joint_status_color(track_rms: Optional[float], sim_rms: Optional[float], lag_rms: Optional[float], cause: str, tripped: bool) -> str:
+def _joint_status_color(
+    track_rms: Optional[float], sim_rms: Optional[float], lag_rms: Optional[float], cause: str, tripped: bool
+) -> str:
     if tripped:
         return "#ff5c57"
     if cause == "phase lag" and (lag_rms is not None and lag_rms <= 6.0):
@@ -266,7 +291,9 @@ def _joint_status_color(track_rms: Optional[float], sim_rms: Optional[float], la
     return "#52d984"
 
 
-def _polyline_points(xs: np.ndarray, ys: np.ndarray, x0: float, y0: float, w: float, h: float, ymin: float, ymax: float, tmax: float) -> str:
+def _polyline_points(
+    xs: np.ndarray, ys: np.ndarray, x0: float, y0: float, w: float, h: float, ymin: float, ymax: float, tmax: float
+) -> str:
     span_y = max(1e-6, ymax - ymin)
     span_t = max(1e-6, tmax)
     step = max(1, len(xs) // 180)
@@ -314,15 +341,23 @@ def _render_anatomy_svg(joint_rows: list[dict[str, Any]], tripped: bool) -> str:
         if a in _ANAT_POS and b in _ANAT_POS:
             ax, ay, _ = _ANAT_POS[a]
             bx, by, _ = _ANAT_POS[b]
-            parts.append(f'<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="#334669" stroke-width="3" stroke-linecap="round"/>')
+            parts.append(
+                f'<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="#334669" stroke-width="3" stroke-linecap="round"/>'
+            )
     for nm, (cx, cy, _) in _ANAT_POS.items():
         row = by_name.get(nm, {})
-        col = _joint_status_color(row.get("track_rms"), row.get("sim_rms"), row.get("lag_rms"), row.get("cause", ""), tripped)
+        col = _joint_status_color(
+            row.get("track_rms"), row.get("sim_rms"), row.get("lag_rms"), row.get("cause", ""), tripped
+        )
         active = bool(row.get("active"))
         tip = f"{_pretty_joint(nm)}: track {row.get('track_rms_txt', '—')} | sim {row.get('sim_rms_txt', '—')} | {row.get('cause', 'ok')}"
         if active:
-            parts.append(f'<circle cx="{cx}" cy="{cy}" r="9" fill="none" stroke="{col}" stroke-opacity="0.45" stroke-width="2"/>')
-        parts.append(f'<circle cx="{cx}" cy="{cy}" r="5.5" fill="{col}" stroke="#0b101b" stroke-width="1.5"><title>{_esc(tip)}</title></circle>')
+            parts.append(
+                f'<circle cx="{cx}" cy="{cy}" r="9" fill="none" stroke="{col}" stroke-opacity="0.45" stroke-width="2"/>'
+            )
+        parts.append(
+            f'<circle cx="{cx}" cy="{cy}" r="5.5" fill="{col}" stroke="#0b101b" stroke-width="1.5"><title>{_esc(tip)}</title></circle>'
+        )
     parts.append("</svg>")
     return "".join(parts)
 
@@ -336,18 +371,26 @@ def _render_error_bars_svg(joint_rows: list[dict[str, Any]]) -> str:
     h = pad_t + pad_b + len(top) * row_h
     max_val = max(10.0, max((max(r.get("track_rms") or 0.0, r.get("sim_rms") or 0.0) for r in top), default=10.0) * 1.1)
     plot_w = w - pad_l - pad_r
-    parts = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Joint error comparison chart">']
+    parts = [
+        f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Joint error comparison chart">'
+    ]
     for deg in (0, 5, 10, 15, 20, 25):
         if deg > max_val:
             continue
         gx = pad_l + (deg / max_val) * plot_w
         stroke = "#ffbd42" if deg == 5 else "#24324d"
         dash = ' stroke-dasharray="4 3"' if deg == 5 else ""
-        parts.append(f'<line x1="{gx:.1f}" y1="{pad_t}" x2="{gx:.1f}" y2="{h - pad_b}" stroke="{stroke}" stroke-width="1"{dash}/>')
-        parts.append(f'<text x="{gx:.1f}" y="{h - 10}" text-anchor="middle" fill="#93a4c4" font-size="10">{deg}°</text>')
+        parts.append(
+            f'<line x1="{gx:.1f}" y1="{pad_t}" x2="{gx:.1f}" y2="{h - pad_b}" stroke="{stroke}" stroke-width="1"{dash}/>'
+        )
+        parts.append(
+            f'<text x="{gx:.1f}" y="{h - 10}" text-anchor="middle" fill="#93a4c4" font-size="10">{deg}°</text>'
+        )
     for idx, r in enumerate(top):
         y = pad_t + idx * row_h
-        parts.append(f'<text x="{pad_l - 8}" y="{y + 17}" text-anchor="end" fill="#e6edf7" font-size="11">{_esc(_pretty_joint(r["name"]))}</text>')
+        parts.append(
+            f'<text x="{pad_l - 8}" y="{y + 17}" text-anchor="end" fill="#e6edf7" font-size="11">{_esc(_pretty_joint(r["name"]))}</text>'
+        )
         bars = [
             (r.get("track_rms"), "#3dc7f2", y + 3, 6),
             (r.get("lag_rms"), "#52d984", y + 11, 6),
@@ -357,9 +400,13 @@ def _render_error_bars_svg(joint_rows: list[dict[str, Any]]) -> str:
             if val is None:
                 continue
             bw = max(2.0, (float(val) / max_val) * plot_w)
-            parts.append(f'<rect x="{pad_l}" y="{by}" width="{bw:.1f}" height="{bh}" rx="2" fill="{col}"><title>{val:.2f}°</title></rect>')
+            parts.append(
+                f'<rect x="{pad_l}" y="{by}" width="{bw:.1f}" height="{bh}" rx="2" fill="{col}"><title>{val:.2f}°</title></rect>'
+            )
         best_v = max((v for v in (r.get("track_rms"), r.get("sim_rms")) if v is not None), default=0.0)
-        parts.append(f'<text x="{pad_l + (best_v / max_val) * plot_w + 6:.1f}" y="{y + 17}" fill="#93a4c4" font-size="10">{best_v:.1f}°</text>')
+        parts.append(
+            f'<text x="{pad_l + (best_v / max_val) * plot_w + 6:.1f}" y="{y + 17}" fill="#93a4c4" font-size="10">{best_v:.1f}°</text>'
+        )
     parts.append("</svg>")
     return "".join(parts)
 
@@ -375,7 +422,9 @@ def _render_trajectories_html(
 ) -> str:
     if t is None or real_q is None or len(t) < 2:
         return '<p class="meta">Time-series arrays were not available for this run (archived log missing).</p>'
-    top = [r for r in joint_rows if r.get("active") and r["name"] in name_to_idx][:6] or [r for r in joint_rows if r["name"] in name_to_idx][:6]
+    top = [r for r in joint_rows if r.get("active") and r["name"] in name_to_idx][:6] or [
+        r for r in joint_rows if r["name"] in name_to_idx
+    ][:6]
     tmax = float(t[-1]) if float(t[-1]) > 0 else 1.0
     cards = []
     w, h, pl, pr, pt, pb = 380, 150, 36, 10, 10, 22
@@ -396,21 +445,33 @@ def _render_trajectories_html(
         # Guard tick vertical markers (downsampled)
         for gi in guard_idx[:: max(1, len(guard_idx) // 60 or 1)]:
             gx = pl + (float(t[gi]) / tmax) * pw
-            svg.append(f'<line x1="{gx:.1f}" y1="{pt}" x2="{gx:.1f}" y2="{pt + ph}" stroke="#ff5c57" stroke-opacity="0.22" stroke-width="2"/>')
+            svg.append(
+                f'<line x1="{gx:.1f}" y1="{pt}" x2="{gx:.1f}" y2="{pt + ph}" stroke="#ff5c57" stroke-opacity="0.22" stroke-width="2"/>'
+            )
         for val in (ymin, (ymin + ymax) / 2, ymax):
             py = pt + ph - ((val - ymin) / max(1e-6, ymax - ymin)) * ph
-            svg.append(f'<line x1="{pl}" y1="{py:.1f}" x2="{pl + pw}" y2="{py:.1f}" stroke="#24324d" stroke-width="1"/>')
-            svg.append(f'<text x="{pl - 4}" y="{py + 3:.1f}" text-anchor="end" fill="#93a4c4" font-size="9.5">{val:.0f}°</text>')
+            svg.append(
+                f'<line x1="{pl}" y1="{py:.1f}" x2="{pl + pw}" y2="{py:.1f}" stroke="#24324d" stroke-width="1"/>'
+            )
+            svg.append(
+                f'<text x="{pl - 4}" y="{py + 3:.1f}" text-anchor="end" fill="#93a4c4" font-size="9.5">{val:.0f}°</text>'
+            )
         if sim_q is not None and not np.all(np.isnan(sim_q[:, j])):
             pts_s = _polyline_points(t, sim_q[:, j], pl, pt, pw, ph, ymin, ymax, tmax)
-            svg.append(f'<polyline fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="2 3" points="{pts_s}"/>')
+            svg.append(
+                f'<polyline fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="2 3" points="{pts_s}"/>'
+            )
         if tgt_q is not None:
             pts_t = _polyline_points(t, tgt_q[:, j], pl, pt, pw, ph, ymin, ymax, tmax)
-            svg.append(f'<polyline fill="none" stroke="#ffbd42" stroke-width="1.5" stroke-dasharray="5 3" points="{pts_t}"/>')
+            svg.append(
+                f'<polyline fill="none" stroke="#ffbd42" stroke-width="1.5" stroke-dasharray="5 3" points="{pts_t}"/>'
+            )
         pts_r = _polyline_points(t, real_q[:, j], pl, pt, pw, ph, ymin, ymax, tmax)
         svg.append(f'<polyline fill="none" stroke="#52d984" stroke-width="2" points="{pts_r}"/>')
         svg.append(f'<text x="{pl}" y="{h - 5}" fill="#93a4c4" font-size="9.5">0s</text>')
-        svg.append(f'<text x="{pl + pw}" y="{h - 5}" text-anchor="end" fill="#93a4c4" font-size="9.5">{tmax:.1f}s</text>')
+        svg.append(
+            f'<text x="{pl + pw}" y="{h - 5}" text-anchor="end" fill="#93a4c4" font-size="9.5">{tmax:.1f}s</text>'
+        )
         svg.append("</svg>")
         badge = r.get("track_rms_txt", "—")
         cards.append(
@@ -436,12 +497,16 @@ def _render_torque_timeline_html(
     tmax = float(t[-1]) if float(t[-1]) > 0 else 1.0
     max_err = np.max(np.abs(real_q - tgt_q), axis=1) if tgt_q is not None else None
     max_tau = np.max(np.abs(tau), axis=1) if tau is not None else None
-    left_svg = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Torque and error timeline">']
+    left_svg = [
+        f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Torque and error timeline">'
+    ]
     if flags is not None and len(flags) == len(t):
         g_idx = np.where(flags != 0)[0]
         for gi in g_idx[:: max(1, len(g_idx) // 80 or 1)]:
             gx = pl + (float(t[gi]) / tmax) * pw
-            left_svg.append(f'<line x1="{gx:.1f}" y1="{pt}" x2="{gx:.1f}" y2="{pt + ph}" stroke="#ff5c57" stroke-opacity="0.24" stroke-width="2"/>')
+            left_svg.append(
+                f'<line x1="{gx:.1f}" y1="{pt}" x2="{gx:.1f}" y2="{pt + ph}" stroke="#ff5c57" stroke-opacity="0.24" stroke-width="2"/>'
+            )
     if max_tau is not None:
         tau_lim = max(10.0, float(np.max(max_tau)) * 1.15)
         pts_tau = _polyline_points(t, max_tau, pl, pt, pw, ph, 0.0, tau_lim, tmax)
@@ -451,10 +516,14 @@ def _render_torque_timeline_html(
         err_lim = max(10.0, float(np.max(max_err)) * 1.15)
         pts_err = _polyline_points(t, max_err, pl, pt, pw, ph, 0.0, err_lim, tmax)
         left_svg.append(f'<polyline fill="none" stroke="#3dc7f2" stroke-width="1.8" points="{pts_err}"/>')
-        left_svg.append(f'<text x="{pl - 4}" y="{pt + 10}" text-anchor="end" fill="#3dc7f2" font-size="10">{err_lim:.0f}°</text>')
+        left_svg.append(
+            f'<text x="{pl - 4}" y="{pt + 10}" text-anchor="end" fill="#3dc7f2" font-size="10">{err_lim:.0f}°</text>'
+        )
     left_svg.append(f'<line x1="{pl}" y1="{pt + ph}" x2="{pl + pw}" y2="{pt + ph}" stroke="#24324d"/>')
     left_svg.append(f'<text x="{pl}" y="{h - 6}" fill="#93a4c4" font-size="10">0.0 s</text>')
-    left_svg.append(f'<text x="{pl + pw}" y="{h - 6}" text-anchor="end" fill="#93a4c4" font-size="10">{tmax:.1f} s</text>')
+    left_svg.append(
+        f'<text x="{pl + pw}" y="{h - 6}" text-anchor="end" fill="#93a4c4" font-size="10">{tmax:.1f} s</text>'
+    )
     left_svg.append("</svg>")
 
     # Right: top 8 peak torque horizontal bars
@@ -466,16 +535,22 @@ def _render_torque_timeline_html(
         tmax_bar = max(5.0, float(peak_tau[order[0]]) * 1.15)
         bw_max, bh_row = 300, 24
         rw, rh = 520, 24 + len(order) * bh_row
-        rsvg = [f'<svg viewBox="0 0 {rw} {rh}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Peak joint torque chart">']
+        rsvg = [
+            f'<svg viewBox="0 0 {rw} {rh}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Peak joint torque chart">'
+        ]
         for k, idx in enumerate(order):
             y = 10 + k * bh_row
             val = float(peak_tau[idx])
             bw = max(2.0, (val / tmax_bar) * bw_max)
             col = "#ff5c57" if val >= 30.0 else "#ffbd42" if val >= 15.0 else "#52d984"
             vel_txt = f" · {float(peak_vel[idx]):.0f}°/s" if peak_vel is not None else ""
-            rsvg.append(f'<text x="150" y="{y + 14}" text-anchor="end" fill="#e6edf7" font-size="11">{_esc(_pretty_joint(names[idx]))}</text>')
+            rsvg.append(
+                f'<text x="150" y="{y + 14}" text-anchor="end" fill="#e6edf7" font-size="11">{_esc(_pretty_joint(names[idx]))}</text>'
+            )
             rsvg.append(f'<rect x="158" y="{y + 4}" width="{bw:.1f}" height="12" rx="3" fill="{col}"/>')
-            rsvg.append(f'<text x="{164 + bw:.1f}" y="{y + 14}" fill="#93a4c4" font-size="10.5">{val:.1f} Nm{vel_txt}</text>')
+            rsvg.append(
+                f'<text x="{164 + bw:.1f}" y="{y + 14}" fill="#93a4c4" font-size="10.5">{val:.1f} Nm{vel_txt}</text>'
+            )
         rsvg.append("</svg>")
         right_html = "".join(rsvg)
 
@@ -483,10 +558,10 @@ def _render_torque_timeline_html(
         '<div class="grid-2eq">'
         f'<div class="subchart"><div class="subchart__hdr"><b>Peak Motor Torque &amp; Tracking Error vs Time</b>'
         '<span class="meta">Cyan = max error (°) · Amber = max |τ| (Nm) · Red ticks = clamp</span></div>'
-        f'{"".join(left_svg)}</div>'
+        f"{''.join(left_svg)}</div>"
         f'<div class="subchart"><div class="subchart__hdr"><b>Top 8 Joints by Peak Torque</b>'
         '<span class="meta">with peak angular velocity</span></div>'
-        f'{right_html}</div></div>'
+        f"{right_html}</div></div>"
     )
 
 
@@ -576,7 +651,9 @@ def _findings_list(summary: dict[str, Any]) -> list[str]:
     fid = summary.get("fidelity") or {}
     srd = summary.get("sim_real_diff") or {}
     if summary.get("tripped"):
-        out.append("Safety trip fired during the run — inspect the red guard markers in the trajectory and torque timelines.")
+        out.append(
+            "Safety trip fired during the run — inspect the red guard markers in the trajectory and torque timelines."
+        )
     if mt:
         if float(mt.get("guard_pct", 0)) > 25.0:
             out.append(
@@ -584,14 +661,18 @@ def _findings_list(summary: dict[str, Any]) -> list[str]:
                 "which smooths rapid swings and adds ~0.3 s phase lag."
             )
         else:
-            out.append(f"On-robot motor tracking was clean: {mt.get('active_rms_deg', 0):.1f}° active RMS and {mt.get('guard_pct', 0)}% clamped ticks.")
+            out.append(
+                f"On-robot motor tracking was clean: {mt.get('active_rms_deg', 0):.1f}° active RMS and {mt.get('guard_pct', 0)}% clamped ticks."
+            )
         if mt.get("peak_torque_nm") is not None:
-            out.append(f"Peak actuator torque was {mt['peak_torque_nm']:.1f} Nm on {_pretty_joint(str(mt.get('peak_torque_joint') or ''))}.")
+            out.append(
+                f"Peak actuator torque was {mt['peak_torque_nm']:.1f} Nm on {_pretty_joint(str(mt.get('peak_torque_joint') or ''))}."
+            )
     if fid:
         lag = float(fid.get("lag_ms", 0))
         if abs(lag) >= 100 and float(fid.get("shape_corr", 0)) >= 0.70:
             out.append(
-                f"Motion shape closely matched the virtual twin (r={fid['shape_corr']:.2f}, {fid.get('amplitude_ratio', 0)*100:.0f}% size), "
+                f"Motion shape closely matched the virtual twin (r={fid['shape_corr']:.2f}, {fid.get('amplitude_ratio', 0) * 100:.0f}% size), "
                 f"shifted by {lag:+.0f} ms (lag-adjusted RMS drops to {fid.get('lag_adjusted_rms_deg', 0):.1f}°)."
             )
         elif fid.get("verdict"):
@@ -657,21 +738,23 @@ def build_report_html(
     findings_html = "".join(f"<li>{_esc(x)}</li>" for x in _findings_list(summary))
     table_rows = []
     for r in joint_rows:
-        cause_cls = "pill--ok" if r["cause"] in ("ok", "good") else "pill--blue" if r["cause"] == "phase lag" else "pill--warn"
+        cause_cls = (
+            "pill--ok" if r["cause"] in ("ok", "good") else "pill--blue" if r["cause"] == "phase lag" else "pill--warn"
+        )
         table_rows.append(
             f'<tr data-active="{1 if r["active"] else 0}" data-flagged="{1 if r["flagged"] else 0}">'
             f'<td><b>{_esc(_pretty_joint(r["name"]))}</b><br><small style="color:var(--muted)">{_esc(r["name"])}</small></td>'
-            f'<td>{_esc(r["group"])}</td>'
-            f'<td>{"Yes" if r["active"] else "No"}</td>'
-            f'<td>{_esc(r["real_range"])}</td>'
-            f'<td>{_esc(r["target_range"])}</td>'
-            f'<td>{_esc(r["track_rms_txt"])}</td>'
-            f'<td>{_esc(r["track_max_txt"])}</td>'
-            f'<td>{_esc(r["peak_tau_txt"])}</td>'
-            f'<td>{_esc(r["sim_rms_txt"])}</td>'
-            f'<td>{_esc(r["lag_rms_txt"])}</td>'
-            f'<td>{_esc(r["corr_txt"])}</td>'
-            f'<td>{_esc(r["lag_ms_txt"])}</td>'
+            f"<td>{_esc(r['group'])}</td>"
+            f"<td>{'Yes' if r['active'] else 'No'}</td>"
+            f"<td>{_esc(r['real_range'])}</td>"
+            f"<td>{_esc(r['target_range'])}</td>"
+            f"<td>{_esc(r['track_rms_txt'])}</td>"
+            f"<td>{_esc(r['track_max_txt'])}</td>"
+            f"<td>{_esc(r['peak_tau_txt'])}</td>"
+            f"<td>{_esc(r['sim_rms_txt'])}</td>"
+            f"<td>{_esc(r['lag_rms_txt'])}</td>"
+            f"<td>{_esc(r['corr_txt'])}</td>"
+            f"<td>{_esc(r['lag_ms_txt'])}</td>"
             f'<td><span class="pill {cause_cls}">{_esc(r["cause"])}</span></td>'
             "</tr>"
         )
@@ -725,7 +808,7 @@ def build_report_html(
     <div class="kpi">
       <span>Sim-to-Real Shape &amp; Lag</span>
       <b>{(f"r={fid['shape_corr']:.2f}" if "shape_corr" in fid else "—")}</b>
-      <small>{(f"{fid['amplitude_ratio']*100:.0f}% size · {fid['lag_ms']:+.0f} ms lag · {fid['lag_adjusted_rms_deg']:.1f}° adj" if "lag_ms" in fid else "—")}</small>
+      <small>{(f"{fid['amplitude_ratio'] * 100:.0f}% size · {fid['lag_ms']:+.0f} ms lag · {fid['lag_adjusted_rms_deg']:.1f}° adj" if "lag_ms" in fid else "—")}</small>
     </div>
     <div class="kpi">
       <span>Strict 5° Gate (Unaligned)</span>
@@ -839,13 +922,17 @@ def _render_library_trend_svg(records: list[dict[str, Any]]) -> str:
         if r.get("fidelity_score") is not None:
             y2 = pt + ph - (float(r["fidelity_score"]) / 100.0) * ph
             score_pts.append(f"{x:.1f},{y2:.1f}")
-    svg = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Historical bring-up trend">']
+    svg = [
+        f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Historical bring-up trend">'
+    ]
     svg.append(f'<line x1="{pl}" y1="{pt + ph}" x2="{pl + pw}" y2="{pt + ph}" stroke="#24324d"/>')
     if rms_pts:
         svg.append(f'<polyline fill="none" stroke="#3dc7f2" stroke-width="2" points="{" ".join(rms_pts)}"/>')
     if score_pts:
         svg.append(f'<polyline fill="none" stroke="#52d984" stroke-width="2" points="{" ".join(score_pts)}"/>')
-    svg.append(f'<text x="{pl - 4}" y="{pt + 10}" text-anchor="end" fill="#3dc7f2" font-size="10">{max_rms:.0f}° RMS</text>')
+    svg.append(
+        f'<text x="{pl - 4}" y="{pt + 10}" text-anchor="end" fill="#3dc7f2" font-size="10">{max_rms:.0f}° RMS</text>'
+    )
     svg.append(f'<text x="{pl + pw + 4}" y="{pt + 10}" fill="#52d984" font-size="10">100 Score</text>')
     svg.append(f'<text x="{pl}" y="{h - 6}" fill="#93a4c4" font-size="10">Oldest ({n} runs)</text>')
     svg.append(f'<text x="{pl + pw}" y="{h - 6}" text-anchor="end" fill="#93a4c4" font-size="10">Newest</text>')
@@ -907,15 +994,15 @@ def rebuild_library_index(report_dir: Path = REPORT_DIR) -> Path:
         lag_s = f"{r['lag_ms']:+.0f} ms" if r["lag_ms"] is not None else "—"
         rows_html.append(
             f'<tr data-brain="{_esc(r["brain"])}" data-stage="{_esc(r["stage"])}" data-pill="{_esc(r["pill"])}">'
-            f'<td>{_esc(r["written_at"].replace("T", " "))}</td>'
-            f'<td><b>{_esc(r["brain"])}</b></td>'
-            f'<td>{_esc(r["stage"])}</td>'
+            f"<td>{_esc(r['written_at'].replace('T', ' '))}</td>"
+            f"<td><b>{_esc(r['brain'])}</b></td>"
+            f"<td>{_esc(r['stage'])}</td>"
             f'<td><span class="pill pill--{r["pill_cls"]}">{_esc(r["pill"])}</span></td>'
-            f'<td>{rms_s}</td>'
-            f'<td>{grd_s}</td>'
-            f'<td>{tau_s}</td>'
-            f'<td>{shp_s}</td>'
-            f'<td>{lag_s}</td>'
+            f"<td>{rms_s}</td>"
+            f"<td>{grd_s}</td>"
+            f"<td>{tau_s}</td>"
+            f"<td>{shp_s}</td>"
+            f"<td>{lag_s}</td>"
             f'<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis">{_esc(r["note"] or "—")}</td>'
             f'<td><div style="display:flex;gap:6px">{html_link}{json_link}</div></td>'
             "</tr>"

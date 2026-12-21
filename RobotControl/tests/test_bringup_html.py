@@ -74,7 +74,15 @@ def test_build_report_html_and_library(tmp_path: Path) -> None:
             "active_rms_deg": 4.8,
             "passive_rms_deg": 0.4,
             "top_joints": [
-                {"name": "left_knee_joint", "active": True, "rms_deg": 4.8, "lag_rms_deg": 2.1, "corr": 0.95, "lag_ms": 140.0, "cause": "phase lag"}
+                {
+                    "name": "left_knee_joint",
+                    "active": True,
+                    "rms_deg": 4.8,
+                    "lag_rms_deg": 2.1,
+                    "corr": 0.95,
+                    "lag_ms": 140.0,
+                    "cause": "phase lag",
+                }
             ],
         },
         "motor_tracking": mt,
