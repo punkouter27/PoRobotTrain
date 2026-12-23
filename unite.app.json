@@ -4,7 +4,9 @@
   "no_index": "PoRobotTrain's agents/registry.json is generated (scripts/agent_registry.py there), so it is not edited from here",
   "runtime_lang": "py",
   "out_dir": "RobotControl/unite",
+  "allowed_creatures": ["unitree_r1_a5"],
   "accept_script": "scripts/accept_brain.ps1",
+  "accept_creatures": ["unitree_r1_a5"],
   "model_deploy_exclude": ["skin.glb", "meshes/*.STL"],
   "brain_deploy_exclude": ["train_log.csv"]
 }

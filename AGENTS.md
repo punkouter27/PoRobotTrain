@@ -4,7 +4,7 @@ Unitree R1 digital twin and hardware runner console. Full specs live in `docs/ag
 
 ## Owner Rules
 - **No training/eval here:** All RL training/eval lives in `../PoPunkouterSoftware` (`unite_train.py`, `unite_eval.py`). PoRobotTrain only plays finished brains, calibrates R1, runs stand moves, and deploys verified ONNX via `robot_gate`.
-- **Contracts & UNITE:** `RobotControl/configs/r1_joint_map.yaml` is joint truth; UNITE brains use 131-obs/28-act (`contract.py`, `contracts.lock.json`, plain-MLP ONNX). Deployed copies live in `unite/models/` and `unite/brains/` (Step 6 only; never hand-edit). Keep `agents/registry.json` legacy policies fenced.
+- **Contracts & UNITE:** `RobotControl/configs/r1_joint_map.yaml` is joint truth; UNITE brains use 131-obs/28-act (`contract.py`, `contracts.lock.json`, plain-MLP ONNX). PoRobotTrain only accepts UNITE exports for `unitree_r1_a5` (Unitree R1) models and behaviors — never export other creatures here. Deployed copies live in `unite/models/` and `unite/brains/` (Step 6 only; never hand-edit). Keep `agents/registry.json` legacy policies fenced.
 - **Physics & safety:** Headless MuJoCo (5 ms step, 50 Hz policy). Never start a real-robot session or weaken safety checks unless explicitly requested.
 
 ## Hotspot Map
