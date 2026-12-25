@@ -91,6 +91,26 @@ def build_robot(jm: dict, pelvis_z: float, with_stand: bool) -> ET.Element:
     opt = ET.Element("option", timestep="0.005", integrator="implicitfast", iterations="10", ls_iterations="20")
     mj.insert(1, opt)
 
+    # Preserve Unitree's joint armature/damping/frictionloss default even if BASE_XML comes from a revision that dropped it.
+    has_joint_default = any(
+        d.find("joint") is not None and d.find("joint").get("armature") is not None for d in mj.findall("default")
+    )
+    if not has_joint_default:
+        dflt = ET.Element("default")
+        ET.SubElement(dflt, "joint", damping="0.05", armature="0.01", frictionloss="0.2")
+        mj.insert(2, dflt)
+
+    # Normalize mesh filename casing against OUT_DIR/meshes if needed (Linux/case-sensitive safety).
+    mesh_dir = OUT_DIR / "meshes"
+    if mesh_dir.is_dir():
+        mesh_map = {p.name.lower(): p.name for p in mesh_dir.iterdir() if p.is_file()}
+        asset = mj.find("asset")
+        if asset is not None:
+            for m_el in asset.findall("mesh"):
+                f = m_el.get("file")
+                if f and f.lower() in mesh_map:
+                    m_el.set("file", mesh_map[f.lower()])
+
     # Drop contact excludes that reference wrist_pitch bodies absent from the A5 model.
     contact = mj.find("contact")
     for ex in list(contact):
