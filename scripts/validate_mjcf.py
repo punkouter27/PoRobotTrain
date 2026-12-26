@@ -8,6 +8,7 @@ import sys
 import mujoco
 import numpy as np
 import yaml
+from audit_urdf_mjcf_drift import audit_drift
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODELS = ROOT / "mjcf"
@@ -77,6 +78,15 @@ for name in ("r1_twin.xml", "r1_twin_stand.xml", "scene_ground.xml", "scene_stan
             "(falls later; expected without a balance policy)"
         )
     print(f"  info: dt {m.opt.timestep}, nbody {m.nbody}, ngeom {m.ngeom}")
+
+urdf_path = ROOT / "external/unitree_ros_r1/R1.urdf"
+print("\n== URDF/MJCF drift audit (optional local check)")
+if urdf_path.is_file():
+    deploy_yaml = ROOT / "RobotControl/models/r1_level0_upperbody/deploy.yaml"
+    res = audit_drift(urdf_path, MODELS / "r1_twin.xml", deploy_yaml_path=deploy_yaml)
+    check(res["passed"], f"URDF vs r1_twin.xml + deploy.yaml ({'; '.join(res['errors']) or 'no drift'})")
+else:
+    print(f"  WARN skipping optional URDF/MJCF drift audit: {urdf_path} not found")
 
 print("\nALL PASS" if ok else "\nFAILURES PRESENT")
 sys.exit(0 if ok else 1)

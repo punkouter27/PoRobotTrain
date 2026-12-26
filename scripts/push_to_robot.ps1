@@ -23,6 +23,18 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 if (-not $Kit) {
+    $urdfPath = Join-Path $root "external\unitree_ros_r1\R1.urdf"
+    if (Test-Path $urdfPath) {
+        Write-Host "Running URDF/MJCF drift audit against external\unitree_ros_r1\R1.urdf..."
+        & "$root\.venv\Scripts\python.exe" "$root\scripts\audit_urdf_mjcf_drift.py" `
+            --urdf $urdfPath `
+            --mjcf (Join-Path $root "mjcf\r1_twin.xml") `
+            --deploy-yaml (Join-Path $root "RobotControl\models\r1_level0_upperbody\deploy.yaml")
+        if ($LASTEXITCODE -ne 0) { throw "URDF/MJCF drift audit failed" }
+    } else {
+        Write-Warning "Skipping optional URDF/MJCF drift audit: $urdfPath not found."
+    }
+
     & "$root\.venv\Scripts\python.exe" -m robotcontrol.tools.robot_kit
     if ($LASTEXITCODE -ne 0) { throw "kit build failed" }
     $Kit = (Get-ChildItem "$root\dist\r1_robot_kit_*.tar.gz" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
