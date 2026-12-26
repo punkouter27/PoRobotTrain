@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import statistics
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -77,11 +78,20 @@ def _parse_urdf(urdf_path: Path) -> Dict[str, Any]:
                 masses[name] = float(mass_el.attrib["value"])
 
     joints: Dict[str, Dict[str, Any]] = {}
+    fixed_parents: Dict[str, str] = {}
     for jt in root.findall("joint"):
         name = (jt.attrib.get("name") or "").strip()
         if not name:
             continue
-        entry: Dict[str, Any] = {"type": jt.attrib.get("type", "")}
+        jtype = jt.attrib.get("type", "")
+        if jtype == "fixed":
+            parent_el = jt.find("parent")
+            child_el = jt.find("child")
+            parent_name = (parent_el.attrib.get("link") or "").strip() if parent_el is not None else ""
+            child_name = (child_el.attrib.get("link") or "").strip() if child_el is not None else ""
+            if parent_name and child_name:
+                fixed_parents[child_name] = parent_name
+        entry: Dict[str, Any] = {"type": jtype}
         origin = jt.find("origin")
         if origin is not None:
             xyz = _parse_floats(origin.attrib.get("xyz"))
@@ -97,7 +107,25 @@ def _parse_urdf(urdf_path: Path) -> Dict[str, Any]:
             entry["range"] = [float(lim.attrib["lower"]), float(lim.attrib["upper"])]
         joints[name] = entry
 
-    return {"masses": masses, "joints": joints}
+    return {"masses": masses, "joints": joints, "fixed_parents": fixed_parents}
+
+
+def _fold_urdf_fixed_masses(
+    urdf_masses: Dict[str, float], fixed_parents: Dict[str, str], mjcf_masses: Dict[str, float]
+) -> Dict[str, float]:
+    """Fold URDF fixed child link masses without a matching MJCF body into their nearest ancestor."""
+    folded = dict(urdf_masses)
+    for child in fixed_parents:
+        if child not in mjcf_masses and child in folded:
+            seen = {child}
+            anc = fixed_parents[child]
+            while anc in fixed_parents and anc not in mjcf_masses and anc not in seen:
+                seen.add(anc)
+                anc = fixed_parents[anc]
+            if anc not in seen:
+                mass = folded.pop(child)
+                folded[anc] = folded.get(anc, 0.0) + mass
+    return folded
 
 
 def _parse_mjcf(mjcf_path: Path) -> Dict[str, Any]:
@@ -110,35 +138,45 @@ def _parse_mjcf(mjcf_path: Path) -> Dict[str, Any]:
     positions: Dict[str, List[float]] = {}
     joints: Dict[str, Dict[str, Any]] = {}
 
-    for elem in root.iter():
+    def _walk(elem: ET.Element, body_pos: Optional[List[float]]) -> None:
         if elem.tag == "body":
             bname = (elem.attrib.get("name") or "").strip()
             pos = _parse_floats(elem.attrib.get("pos"))
+            cur_pos = pos if (pos and len(pos) == 3) else [0.0, 0.0, 0.0]
             if bname and pos and len(pos) == 3:
                 positions[bname] = pos
             inertial = elem.find("inertial")
             if bname and inertial is not None and "mass" in inertial.attrib:
                 masses[bname] = float(inertial.attrib["mass"])
-        elif elem.tag == "site":
+            for child in elem:
+                _walk(child, cur_pos)
+            return
+        if elem.tag == "site":
             sname = (elem.attrib.get("name") or "").strip()
             pos = _parse_floats(elem.attrib.get("pos"))
             if sname and pos and len(pos) == 3:
                 positions[sname] = pos
         elif elem.tag == "joint":
             jname = (elem.attrib.get("name") or "").strip()
-            if not jname:
-                continue
-            entry: Dict[str, Any] = {}
-            rng = _parse_floats(elem.attrib.get("range"))
-            if rng and len(rng) == 2:
-                entry["range"] = rng
-            axyz = _parse_floats(elem.attrib.get("axis"))
-            if axyz and len(axyz) == 3:
-                entry["axis"] = axyz
-            pos = _parse_floats(elem.attrib.get("pos"))
-            if pos and len(pos) == 3:
-                entry["xyz"] = pos
-            joints[jname] = entry
+            if jname:
+                entry: Dict[str, Any] = {}
+                rng = _parse_floats(elem.attrib.get("range"))
+                if rng and len(rng) == 2:
+                    entry["range"] = rng
+                axyz = _parse_floats(elem.attrib.get("axis"))
+                if axyz and len(axyz) == 3:
+                    entry["axis"] = axyz
+                jpos = _parse_floats(elem.attrib.get("pos"))
+                jxyz = jpos if (jpos and len(jpos) == 3) else None
+                if body_pos is not None or jxyz is not None:
+                    bp = body_pos if body_pos is not None else [0.0, 0.0, 0.0]
+                    jp = jxyz if jxyz is not None else [0.0, 0.0, 0.0]
+                    entry["xyz"] = [bp[0] + jp[0], bp[1] + jp[1], bp[2] + jp[2]]
+                joints[jname] = entry
+        for child in elem:
+            _walk(child, body_pos)
+
+    _walk(root, None)
 
     return {"masses": masses, "positions": positions, "joints": joints}
 
@@ -163,6 +201,8 @@ def audit_drift(
     pos_tol_m: float = 0.005,
     mass_tol_pct: float = 2.0,
     max_waist_action_scale: float = 0.35,
+    allow_uniform_mass_scale: bool = False,
+    body_aliases: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -225,20 +265,41 @@ def audit_drift(
                 )
 
     # Check body & total mass drift (unitree_mujoco#134)
-    matched_bodies = sorted(set(urdf["masses"]) & set(mjcf["masses"]))
+    aliases = {k.strip(): v.strip() for k, v in (body_aliases or {}).items() if k.strip() and v.strip()}
+    raw_urdf_masses: Dict[str, float] = {}
+    for lname, lmass in urdf["masses"].items():
+        mapped = aliases.get(lname, lname)
+        raw_urdf_masses[mapped] = raw_urdf_masses.get(mapped, 0.0) + lmass
+    mapped_fixed_parents = {aliases.get(c, c): aliases.get(p, p) for c, p in urdf.get("fixed_parents", {}).items()}
+    urdf_masses = _fold_urdf_fixed_masses(raw_urdf_masses, mapped_fixed_parents, mjcf["masses"])
+    matched_bodies = sorted(set(urdf_masses) & set(mjcf["masses"]))
+    mass_scale = 1.0
+    if allow_uniform_mass_scale and matched_bodies:
+        ratios = [mjcf["masses"][bn] / urdf_masses[bn] for bn in matched_bodies if urdf_masses[bn] > 0]
+        if ratios:
+            mass_scale = float(statistics.median(ratios))
+        if abs(mass_scale - 1.0) * 100.0 > mass_tol_pct:
+            warnings.append(
+                f"Uniform body mass scale factor {mass_scale:.6f} ({(mass_scale - 1.0) * 100.0:+.2f}%) "
+                f"applied relative to URDF; per-body checks validate ratio consistency within {mass_tol_pct}% "
+                f"while total mass stays within {mass_tol_pct}%."
+            )
+
     mass_drifts: List[Dict[str, Any]] = []
     for bn in matched_bodies:
-        um, mm = urdf["masses"][bn], mjcf["masses"][bn]
-        if um > 0:
-            pct = abs(um - mm) / um * 100.0
+        um, mm = urdf_masses[bn], mjcf["masses"][bn]
+        expected_mm = um * mass_scale
+        if expected_mm > 0:
+            pct = abs(expected_mm - mm) / expected_mm * 100.0
             if pct > mass_tol_pct:
                 mass_drifts.append({"body": bn, "urdf_kg": um, "mjcf_kg": mm, "delta_pct": round(pct, 2)})
+                scale_note = f", scaled={expected_mm:.3f} kg" if allow_uniform_mass_scale and mass_scale != 1.0 else ""
                 errors.append(
-                    f"Body mass drift on '{bn}': URDF={um:.3f} kg vs MJCF={mm:.3f} kg "
+                    f"Body mass drift on '{bn}': URDF={um:.3f} kg{scale_note} vs MJCF={mm:.3f} kg "
                     f"({pct:.2f}% > {mass_tol_pct}%; see unitree_mujoco#134)"
                 )
 
-    u_total = sum(urdf["masses"].values())
+    u_total = sum(urdf_masses.values())
     m_total = sum(mjcf["masses"].values())
     total_mass_pct = abs(u_total - m_total) / u_total * 100.0 if u_total > 0 else 0.0
     if u_total > 0 and total_mass_pct > mass_tol_pct:
@@ -297,6 +358,7 @@ def audit_drift(
         "matched_bodies_count": len(matched_bodies),
         "urdf_total_mass_kg": round(u_total, 4),
         "mjcf_total_mass_kg": round(m_total, 4),
+        "uniform_mass_scale": round(mass_scale, 6),
         "joint_drifts": joint_drifts,
         "extrinsic_drifts": extrinsic_drifts,
         "mass_drifts": mass_drifts,
@@ -323,7 +385,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--max-waist-scale", type=float, default=0.35, help="Max allowed waist action_scale (default: 0.35)"
     )
+    parser.add_argument(
+        "--allow-uniform-mass-scale",
+        action="store_true",
+        help=(
+            "Check per-body mass ratios relative to the median uniform MJCF/URDF scale factor while still "
+            "enforcing --mass-tol-pct on total mass and on every body ratio"
+        ),
+    )
+    parser.add_argument(
+        "--body-alias",
+        action="append",
+        default=[],
+        metavar="URDF_LINK=MJCF_BODY",
+        help="Map a renamed URDF link to its MJCF body name (repeatable, e.g. pelvis_link=pelvis)",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
+
+    body_aliases: Dict[str, str] = {}
+    for item in args.body_alias:
+        if "=" not in item:
+            parser.error(f"Invalid --body-alias '{item}'; expected URDF_LINK=MJCF_BODY")
+        src, dst = (part.strip() for part in item.split("=", 1))
+        if not src or not dst:
+            parser.error(f"Invalid --body-alias '{item}'; expected URDF_LINK=MJCF_BODY")
+        body_aliases[src] = dst
 
     res = audit_drift(
         Path(args.urdf),
@@ -333,6 +419,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pos_tol_m=args.pos_tol_m,
         mass_tol_pct=args.mass_tol_pct,
         max_waist_action_scale=args.max_waist_scale,
+        allow_uniform_mass_scale=args.allow_uniform_mass_scale,
+        body_aliases=body_aliases or None,
     )
     print(json.dumps(res, indent=2))
     return 0 if res["passed"] else 1

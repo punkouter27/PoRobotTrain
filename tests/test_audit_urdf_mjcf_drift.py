@@ -98,6 +98,103 @@ def test_audit_drift_pass_and_block_yaml(tmp_path: Path) -> None:
     assert isinstance(parsed.get("action_scale"), list) and len(parsed["action_scale"]) == 7
     assert isinstance(parsed.get("default_joint_pos"), list) and len(parsed["default_joint_pos"]) == 7
 
+    # Articulated joint offsets placed on child <body> pos (with joint pos="0 0 0" or omitted) match URDF origin.
+    body_offset_urdf = """<robot name="unitree_r1_body_offset">
+  <link name="pelvis"><inertial><mass value="6.0"/></inertial></link>
+  <link name="left_hip_pitch_link"><inertial><mass value="1.0"/></inertial></link>
+  <link name="head_pitch_link"><inertial><mass value="0.5"/></inertial></link>
+  <joint name="left_hip_pitch_joint" type="revolute">
+    <origin xyz="0.0325 0.07047 -0.09024"/>
+    <axis xyz="0 1 0"/><limit lower="-2.93" upper="2.54"/>
+  </joint>
+  <joint name="head_pitch_joint" type="revolute">
+    <origin xyz="-0.006 0.03155 0.255"/>
+    <axis xyz="0 1 0"/><limit lower="-0.62" upper="0.62"/>
+  </joint>
+</robot>
+"""
+    body_offset_mjcf = """<mujoco model="unitree_r1_body_offset">
+  <worldbody>
+    <body name="pelvis" pos="0 0 0.7332">
+      <inertial mass="6.0"/>
+      <body name="left_hip_pitch_link" pos="0.0325 0.07047 -0.09024">
+        <inertial mass="1.0"/>
+        <joint name="left_hip_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.93 2.54"/>
+      </body>
+      <body name="head_pitch_link" pos="-0.006 0.03155 0.255">
+        <inertial mass="0.5"/>
+        <joint name="head_pitch_joint" axis="0 1 0" range="-0.62 0.62"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    u_bo, m_bo, d_bo = _write_case(tmp_path, "body_offset", urdf=body_offset_urdf, mjcf=body_offset_mjcf)
+    res_bo = audit_drift(u_bo, m_bo, d_bo)
+    assert res_bo["passed"], res_bo
+    assert res_bo["extrinsic_drifts"] == []
+
+    # Fixed URDF child links fold into their nearest ancestor body, and uniform mass scaling passes only when opted in.
+    scaled_urdf = """<robot name="unitree_r1_scaled">
+  <link name="pelvis_link"><inertial><mass value="9.9"/></inertial></link>
+  <link name="imu_in_pelvis_link"><inertial><mass value="0.1"/></inertial></link>
+  <link name="left_hip_pitch_link"><inertial><mass value="5.0"/></inertial></link>
+  <link name="right_hip_pitch_link"><inertial><mass value="4.9"/></inertial></link>
+  <link name="ankle_constraint_link"><inertial><mass value="0.1"/></inertial></link>
+  <link name="waist_yaw_link"><inertial><mass value="9.1"/></inertial></link>
+  <joint name="imu_in_pelvis_joint" type="fixed">
+    <parent link="pelvis_link"/><child link="imu_in_pelvis_link"/>
+  </joint>
+  <joint name="left_hip_pitch_joint" type="revolute">
+    <axis xyz="0 1 0"/><limit lower="-1.5" upper="1.5"/>
+  </joint>
+  <joint name="ankle_constraint_joint" type="fixed">
+    <parent link="right_hip_pitch_link"/><child link="ankle_constraint_link"/>
+  </joint>
+</robot>
+"""
+    scaled_mjcf = """<mujoco model="unitree_r1_scaled">
+  <worldbody>
+    <body name="pelvis" pos="0 0 0.7332">
+      <inertial mass="9.6"/>
+      <body name="left_hip_pitch_link">
+        <inertial mass="4.8"/>
+        <joint name="left_hip_pitch_joint" axis="0 1 0" range="-1.5 1.5"/>
+      </body>
+      <body name="right_hip_pitch_link">
+        <inertial mass="4.8"/>
+      </body>
+      <body name="torso_link">
+        <inertial mass="9.8"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    u_sc, m_sc, d_sc = _write_case(tmp_path, "scaled_mass", urdf=scaled_urdf, mjcf=scaled_mjcf)
+    assert not audit_drift(u_sc, m_sc, d_sc)["passed"]
+    res_sc = audit_drift(u_sc, m_sc, d_sc, allow_uniform_mass_scale=True, body_aliases={"pelvis_link": "pelvis"})
+    assert res_sc["passed"], res_sc
+    assert res_sc["matched_bodies_count"] == 3
+    assert res_sc["uniform_mass_scale"] == 0.96
+    assert any("Uniform body mass scale factor" in w for w in res_sc["warnings"])
+    assert (
+        drift_main(
+            [
+                "--urdf",
+                str(u_sc),
+                "--mjcf",
+                str(m_sc),
+                "--deploy-yaml",
+                str(d_sc),
+                "--allow-uniform-mass-scale",
+                "--body-alias",
+                "pelvis_link=pelvis",
+            ]
+        )
+        == 0
+    )
+
 
 def test_audit_drift_rejects_all_failure_modes(tmp_path: Path) -> None:
     # 1. Joint limit drift (unitree_mujoco#136)
@@ -159,5 +256,94 @@ def test_audit_drift_rejects_all_failure_modes(tmp_path: Path) -> None:
     res = audit_drift(u, m, d)
     assert not res["passed"] and any("Zero matching joint names" in e for e in res["errors"])
 
-    # 9. Missing file exits non-zero
+    # 9. Child body offset drift on articulated joint caught via body_pos + joint_pos
+    bo_urdf = """<robot name="unitree_r1_body_offset">
+  <link name="pelvis"><inertial><mass value="6.0"/></inertial></link>
+  <link name="left_hip_pitch_link"><inertial><mass value="1.0"/></inertial></link>
+  <joint name="left_hip_pitch_joint" type="revolute">
+    <origin xyz="0.0325 0.07047 -0.09024"/>
+    <axis xyz="0 1 0"/><limit lower="-2.93" upper="2.54"/>
+  </joint>
+</robot>
+"""
+    bo_mjcf_bad = """<mujoco model="unitree_r1_body_offset">
+  <worldbody>
+    <body name="pelvis" pos="0 0 0.7332">
+      <inertial mass="6.0"/>
+      <body name="left_hip_pitch_link" pos="0.08 0.07047 -0.09024">
+        <inertial mass="1.0"/>
+        <joint name="left_hip_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.93 2.54"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    u, m, d = _write_case(tmp_path, "body_offset_drift", urdf=bo_urdf, mjcf=bo_mjcf_bad)
+    res = audit_drift(u, m, d)
+    assert not res["passed"] and any("left_hip_pitch_joint" in e and "xr_teleoperate#341" in e for e in res["errors"])
+
+    # 10. allow_uniform_mass_scale still rejects single-body ratio drift and total mass drift
+    scale_bad_urdf = """<robot name="unitree_r1_scale_bad">
+  <link name="pelvis"><inertial><mass value="10.0"/></inertial></link>
+  <link name="torso"><inertial><mass value="10.0"/></inertial></link>
+  <link name="head"><inertial><mass value="10.0"/></inertial></link>
+  <joint name="waist_yaw_joint" type="revolute">
+    <axis xyz="0 0 1"/><limit lower="-1.5" upper="1.5"/>
+  </joint>
+</robot>
+"""
+    scale_ratio_bad_mjcf = """<mujoco model="unitree_r1_scale_bad">
+  <worldbody>
+    <body name="pelvis"><inertial mass="9.6"/>
+      <body name="torso"><inertial mass="9.6"/>
+        <joint name="waist_yaw_joint" axis="0 0 1" range="-1.5 1.5"/>
+      </body>
+      <body name="head"><inertial mass="10.8"/></body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    u, m, d = _write_case(tmp_path, "scale_ratio_bad", urdf=scale_bad_urdf, mjcf=scale_ratio_bad_mjcf)
+    res = audit_drift(u, m, d, allow_uniform_mass_scale=True)
+    assert not res["passed"] and any("head" in e and "unitree_mujoco#134" in e for e in res["errors"])
+
+    scale_total_bad_mjcf = """<mujoco model="unitree_r1_scale_bad">
+  <worldbody>
+    <body name="pelvis"><inertial mass="10.5"/>
+      <body name="torso"><inertial mass="10.5"/>
+        <joint name="waist_yaw_joint" axis="0 0 1" range="-1.5 1.5"/>
+      </body>
+      <body name="head"><inertial mass="10.5"/></body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    u, m, d = _write_case(tmp_path, "scale_total_bad", urdf=scale_bad_urdf, mjcf=scale_total_bad_mjcf)
+    res = audit_drift(u, m, d, allow_uniform_mass_scale=True)
+    assert not res["passed"] and any("Total robot mass drift" in e for e in res["errors"])
+
+    # 11. Aliasing waist_yaw_link -> torso_link catches torso mass drift
+    alias_bad_urdf = """<robot name="unitree_r1_alias_bad">
+  <link name="pelvis"><inertial><mass value="10.0"/></inertial></link>
+  <link name="waist_yaw_link"><inertial><mass value="6.3"/></inertial></link>
+  <joint name="waist_yaw_joint" type="revolute">
+    <axis xyz="0 0 1"/><limit lower="-1.5" upper="1.5"/>
+  </joint>
+</robot>
+"""
+    alias_bad_mjcf = """<mujoco model="unitree_r1_alias_bad">
+  <worldbody>
+    <body name="pelvis"><inertial mass="10.0"/>
+      <body name="torso_link"><inertial mass="7.3"/>
+        <joint name="waist_yaw_joint" axis="0 0 1" range="-1.5 1.5"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    u, m, d = _write_case(tmp_path, "alias_bad", urdf=alias_bad_urdf, mjcf=alias_bad_mjcf)
+    res = audit_drift(u, m, d, body_aliases={"waist_yaw_link": "torso_link"})
+    assert not res["passed"] and any("torso_link" in e and "unitree_mujoco#134" in e for e in res["errors"])
+
+    # 12. Missing file exits non-zero
     assert drift_main(["--urdf", str(tmp_path / "missing.urdf"), "--mjcf", str(m)]) == 1

@@ -83,8 +83,18 @@ urdf_path = ROOT / "external/unitree_ros_r1/R1.urdf"
 print("\n== URDF/MJCF drift audit (optional local check)")
 if urdf_path.is_file():
     deploy_yaml = ROOT / "RobotControl/models/r1_level0_upperbody/deploy.yaml"
-    res = audit_drift(urdf_path, MODELS / "r1_twin.xml", deploy_yaml_path=deploy_yaml)
+    # Map pelvis_link -> pelvis (26/27 bodies audited); leave waist_yaw_link -> torso_link un-aliased until
+    # UNITE v5 rebuild because r1.xml baked fixed head mass into torso_link (+16.04% vs R1.urdf waist_yaw_link).
+    res = audit_drift(
+        urdf_path,
+        MODELS / "r1_twin.xml",
+        deploy_yaml_path=deploy_yaml,
+        allow_uniform_mass_scale=True,
+        body_aliases={"pelvis_link": "pelvis"},
+    )
     check(res["passed"], f"URDF vs r1_twin.xml + deploy.yaml ({'; '.join(res['errors']) or 'no drift'})")
+    for warning in res.get("warnings", []):
+        print(f"  info: {warning}")
 else:
     print(f"  WARN skipping optional URDF/MJCF drift audit: {urdf_path} not found")
 

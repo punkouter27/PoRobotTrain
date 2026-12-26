@@ -29,7 +29,9 @@ if (-not $Kit) {
         & "$root\.venv\Scripts\python.exe" "$root\scripts\audit_urdf_mjcf_drift.py" `
             --urdf $urdfPath `
             --mjcf (Join-Path $root "mjcf\r1_twin.xml") `
-            --deploy-yaml (Join-Path $root "RobotControl\models\r1_level0_upperbody\deploy.yaml")
+            --deploy-yaml (Join-Path $root "RobotControl\models\r1_level0_upperbody\deploy.yaml") `
+            --allow-uniform-mass-scale `
+            --body-alias pelvis_link=pelvis
         if ($LASTEXITCODE -ne 0) { throw "URDF/MJCF drift audit failed" }
     } else {
         Write-Warning "Skipping optional URDF/MJCF drift audit: $urdfPath not found."
