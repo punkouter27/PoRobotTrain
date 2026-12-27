@@ -46,11 +46,33 @@ def tcp_probe(host: str, port: int, timeout: float = 0.5) -> tuple[bool, float, 
         return False, (time.perf_counter() - t0) * 1000.0, f"{host}:{port} {type(e).__name__}"
 
 
-def level0_validation_passed(report: Path = LOGS_DIR / "level0_validation" / "report.md") -> tuple[bool, str]:
+_DEFAULT_L0_REPORT = LOGS_DIR / "level0_validation" / "report.md"
+_l0_onnx_cache: Optional[tuple[tuple[str, str], tuple[bool, str]]] = None
+
+
+def level0_validation_passed(report: Path = _DEFAULT_L0_REPORT) -> tuple[bool, str]:
+    global _l0_onnx_cache
     try:
         text = report.read_text(encoding="utf-8")
     except OSError:
-        return False, "no validation report (legacy policy: validated when it was trained)"
+        if report != _DEFAULT_L0_REPORT:
+            return False, "no validation report (legacy policy: validated when it was trained)"
+        model_dir = MODELS_DIR / "r1_level0_upperbody"
+        onnx, dep = model_dir / "policy.onnx", model_dir / "deploy.yaml"
+        if not onnx.is_file() or not dep.is_file():
+            return False, "no validation report (legacy policy: validated when it was trained)"
+        key = (sha256_file(onnx, cache=True), sha256_file(dep, cache=True))
+        if _l0_onnx_cache is None or _l0_onnx_cache[0] != key:
+            from ..tools import onnx_validate
+
+            errors, _ = onnx_validate.validate(onnx, dep)
+            res = (
+                (True, "onnx + deploy.yaml validated against joint map")
+                if not errors
+                else (False, "; ".join(errors[:2]))
+            )
+            _l0_onnx_cache = (key, res)
+        return _l0_onnx_cache[1]
     return ("ALL CHECKS PASSED" in text), ("report says ALL CHECKS PASSED" if "ALL CHECKS PASSED" in text
                                             else "report does not say ALL CHECKS PASSED")  # fmt: skip
 

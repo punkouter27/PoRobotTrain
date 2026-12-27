@@ -88,6 +88,43 @@ def check_a_stale_lock_is_refused(tmp_path, monkeypatch):
     assert "stale" in str(e.value)
 
 
+def check_v2_lock_format_is_also_supported(tmp_path, monkeypatch):
+    real = C.load()
+    v2 = {
+        "lock_version": 2,
+        "generated_by": {"tool": "emit_contract.py", "tool_version": "4.0.0"},
+        "creatures": [
+            {
+                "id": real.creature,
+                "contract_version": real.contract_version,
+                "path": f"PoPunkouterSoftware/unite/creatures/{real.creature}/contract.json",
+                "n_obs": real.n_obs,
+                "n_action": real.n_action,
+                "control_dt": real.control_dt,
+                "decimation": real.decimation,
+                "timestep": real.timestep,
+                "mujoco": real.mujoco,
+                "hardware": True,
+                "hashes": real.hashes,
+            }
+        ],
+        "legacy_interfaces": list(real.legacy_interfaces),
+    }
+    lock_file = tmp_path / "contracts.lock.json"
+    lock_file.write_text(json.dumps(v2), encoding="utf-8")
+    monkeypatch.setattr(C, "LOCK_PATH", lock_file)
+    loaded = C.load()
+    assert loaded.creature == real.creature
+    assert (loaded.n_obs, loaded.n_action) == (real.n_obs, real.n_action)
+    assert loaded.hashes == real.hashes
+    assert loaded.policy_rate_hz == pytest.approx(1.0 / real.control_dt)
+
+    v2["creatures"] = []
+    lock_file.write_text(json.dumps(v2), encoding="utf-8")
+    with pytest.raises(C.ContractMismatch, match="does not list"):
+        C.load()
+
+
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
@@ -101,4 +138,5 @@ def test_contract_lock_and_loader(checks):
         check_full_contract_exposes_roles_and_motor_slots,
         check_lock_only_mode_still_answers_shapes,
         check_a_stale_lock_is_refused,
+        check_v2_lock_format_is_also_supported,
     )

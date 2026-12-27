@@ -100,9 +100,13 @@ def _tracked_onnx():
         out = subprocess.run(
             ["git", "ls-files", "-z", "--", "*.onnx"], cwd=ROOT, capture_output=True, text=True, check=True
         ).stdout
-        return sorted(ROOT / f for f in out.split("\0") if f)
+        paths = {ROOT / f for f in out.split("\0") if f}
     except (OSError, subprocess.CalledProcessError):
         return sorted(ROOT.rglob("*.onnx"))
+    brains_dir = ROOT / "unite" / "brains"
+    if brains_dir.is_dir():
+        paths.update(brains_dir.glob("*/policy.onnx"))
+    return sorted(paths)
 
 
 def _note(status: str, legacy_name, c) -> str:

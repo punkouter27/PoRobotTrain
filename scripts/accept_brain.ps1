@@ -41,6 +41,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $Py = Join-Path $Root '.venv\Scripts\python.exe'
+if (-not (Test-Path $Py) -and $env:POROBOT_PYTHON -and (Test-Path $env:POROBOT_PYTHON)) {
+    $Py = $env:POROBOT_PYTHON
+}
 $BrainPath = (Resolve-Path $Brain).Path
 
 function Write-Verdict($obj, [int]$code) {

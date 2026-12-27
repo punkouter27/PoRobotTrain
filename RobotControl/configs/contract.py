@@ -150,11 +150,36 @@ class Contract:
         return "foreign"
 
 
+def _lock_entry(pinned: Dict[str, Any], creature: str) -> Dict[str, Any]:
+    """Normalize either a v1 single-creature lockfile or a v2 ``creatures[]`` lockfile."""
+    if "creature" in pinned:
+        if pinned["creature"] != creature:
+            raise ContractMismatch(f"lock pins {pinned['creature']!r}, asked for {creature!r}")
+        return pinned
+    creatures = pinned.get("creatures")
+    if isinstance(creatures, list):
+        entry = next((e for e in creatures if isinstance(e, dict) and e.get("id") == creature), None)
+        if entry is None:
+            raise ContractMismatch(f"lock does not list creature {creature!r}")
+        return {
+            "creature": creature,
+            "contract_version": entry["contract_version"],
+            "n_obs": entry["n_obs"],
+            "n_action": entry["n_action"],
+            "control_dt": entry["control_dt"],
+            "decimation": entry["decimation"],
+            "timestep": entry["timestep"],
+            "mujoco": entry["mujoco"],
+            "hashes": entry["hashes"],
+            "legacy_interfaces": pinned.get("legacy_interfaces", []),
+            "hardware": {},
+        }
+    raise ContractMismatch("contracts.lock.json has neither 'creature' nor a 'creatures' array")
+
+
 def load(creature: str = CREATURE) -> Contract:
     """Load the pinned contract. Raises ContractMismatch when the lock is stale or missing."""
-    pinned = read_lock()
-    if pinned["creature"] != creature:
-        raise ContractMismatch(f"lock pins {pinned['creature']!r}, asked for {creature!r}")
+    pinned = _lock_entry(read_lock(), creature)
 
     full = _full_contract(pinned)
     if full is not None:

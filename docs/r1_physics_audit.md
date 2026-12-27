@@ -185,3 +185,10 @@ supine and stand logs are captured:
 4. **Step D (hash impact):**
    - Joints-only `measured.json` (`mass.total_kg: null`) updates `physics_sha256` only (`interface_sha256` stays unchanged); retrain all R1 brains.
    - Changing weighed `mass.total_kg` updates `physics_sha256`, `morphology_sha256`, **and** `interface_sha256` (`roles.morphology_desc[0]`), requiring a UNITE v5 major bump, retrain, and Step 6 re-deploy to `PoRobotTrain`, `PoBoxUnreal`, `PoHillKingUnreal`, and `PoOlympicUnreal`.
+
+### Hardware Profile & URDF Drift Note (R1 EDU 40 TOPS)
+
+- **Target hardware:** Unitree R1 EDU Standard (40 TOPS compute module, 26 DOF), published weight **~29 kg with battery**, matching `MASS_TARGET_KG = 29.0` in `scripts/build_mjcf.py` and pinned UNITE v4 (`unitree_r1_a5`).
+- **URDF drift audit (`external/unitree_ros_r1/R1.urdf`):** 26/26 joint limits, axes, and parent-frame origins match `mjcf/r1_twin.xml`, and `deploy.yaml` passes. With `--allow-uniform-mass-scale --body-alias pelvis_link=pelvis`, 26/27 bodies pass ratio consistency within 2.0% under the uniform scale `0.961852` (`-3.81%`), and total mass (`29.1379` vs `29.0 kg`, `0.47%`) is within 2.0%.
+- **`torso_link` note (deferred to v5):** `r1.xml`'s `torso_link` (`7.3387 kg`, scaled `7.0587 kg`) already baked in fixed head mass (`+16.04%` vs `R1.urdf`'s `waist_yaw_link` `6.3242 kg`, scaled `6.0829 kg`). Leave `waist_yaw_link -> torso_link` un-aliased on UNITE v4 so pinned hashes stay intact.
+- **When to bump v5:** Do **not** cut a v5 just for `torso_link`. Bundle pulling `waist_yaw_link` mass/inertia directly from `R1.urdf` (and re-enabling `--body-alias waist_yaw_link=torso_link`) into the single combined UNITE v5 bump after physically weighing the R1 and capturing R51 supine/stand `measured.json` logs.
