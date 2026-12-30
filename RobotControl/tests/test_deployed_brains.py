@@ -38,9 +38,26 @@ LIMIT_TOL_RAD = 0.02  # joint position past its hard limit (r1_joint_map.yaml)
 TRACK_MAX_RAD = 0.35  # posture skill tracking RMS; deployed brains measured 0.01-0.23 on 2026-12-14
 MOVE_MIN_RAD = 0.1  # a moving skill must actually move some joint this far (a *_hold skill is exempt)
 
+
 # robot-runner rehearsals (layer 2-3): tools/rehearse_brain.py, shared with Scripts/accept_brain.ps1 so the
-# pipeline accepts a brain on exactly the margins this test holds the deployed ones to
-REHEARSALS = [(name, stage) for name in BRAINS for stage in R.stages_for(UNITE / "brains" / name)]
+# pipeline accepts a brain on exactly the margins this test holds the deployed ones to.
+# Standing brains with tier != robot (robot_ready=False, R43) are sim-only and already refused by robot_gate.py on
+# physical hardware; they are still verified on the ideal twin below, while posture brains and robot-ready standing
+# brains are held to the full calibrated-twin and physical SafetyGuard margins here.
+def _is_robot_ready_or_posture(name: str) -> bool:
+    brain_dir = UNITE / "brains" / name
+    if P.brain_posture(brain_dir) != P.STANDING:
+        return True
+    sidecar = json.loads((brain_dir / "policy.json").read_text(encoding="utf-8"))
+    return bool(sidecar.get("robot_ready"))
+
+
+REHEARSALS = [
+    (name, stage)
+    for name in BRAINS
+    if _is_robot_ready_or_posture(name)
+    for stage in R.stages_for(UNITE / "brains" / name)
+]
 
 
 def _sha256(p: Path) -> str:
@@ -67,6 +84,8 @@ def check_the_deployed_files_are_all_there_and_unchanged():
 def check_the_brain_plays_on_the_twin_without_falling(name, realistic):
     from robotcontrol.execution.unite_play import BrainPlayer
 
+    if realistic and not _is_robot_ready_or_posture(name):
+        return  # sim-only standing brain (robot_ready=False, R43): ideal-twin check still runs above
     pl = BrainPlayer(UNITE / "brains" / name / "policy.onnx", realistic=realistic)  # raises on a contract mismatch
     try:
         standing = pl.posture == P.STANDING and pl.scene == "ground"
@@ -103,6 +122,8 @@ def check_the_brain_plays_on_the_twin_without_falling(name, realistic):
 def check_a_walking_brain_walks_forward_when_told_to(name, realistic):
     from robotcontrol.execution.unite_play import BrainPlayer
 
+    if not _is_robot_ready_or_posture(name):
+        return  # sim-only standing brain (robot_ready=False, R43): walk-distance gate applies to robot-tier brains
     pl = BrainPlayer(UNITE / "brains" / name / "policy.onnx", realistic=realistic)
     try:
         vx_hi = float(pl.ranges["vx"][1])
