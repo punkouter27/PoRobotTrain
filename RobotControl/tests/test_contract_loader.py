@@ -76,7 +76,8 @@ def check_lock_only_mode_still_answers_shapes(monkeypatch):
 
 def check_a_stale_lock_is_refused(tmp_path, monkeypatch):
     pinned = json.loads(C.LOCK_PATH.read_text(encoding="utf-8"))
-    pinned["hashes"]["interface_sha256"] = "0" * 64
+    target = pinned["creatures"][0] if "creatures" in pinned else pinned
+    target["hashes"]["interface_sha256"] = "0" * 64
     bad = tmp_path / "contracts.lock.json"
     bad.write_text(json.dumps(pinned), encoding="utf-8")
     monkeypatch.setattr(C, "LOCK_PATH", bad)

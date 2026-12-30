@@ -13,6 +13,9 @@ public sealed class LibraryKindTests(BrowserFixture fx)
         try
         {
             await page.GotoAsync(BrowserFixture.BaseUrl + "/library", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            var libToggle = page.Locator(".hs-col--virtual .step2-lib summary").First;
+            await libToggle.WaitForAsync(new() { Timeout = 15_000 });
+            await libToggle.ClickAsync();
             var filters = page.Locator(".lib-kinds .po-chip");
             await filters.First.WaitForAsync();
             Assert.Equal(4, await filters.CountAsync());
