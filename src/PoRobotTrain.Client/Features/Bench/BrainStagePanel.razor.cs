@@ -83,6 +83,7 @@ public partial class BrainStagePanel
     private double _duration = 10;
 
     private string BrainTitle => Brain is { } b ? BehaviourCatalog.FriendlyName(b) : "brain";
+    private bool CommandsAllowed => Brain is { } b && (b.Posture != "standing" || _stage == "free");
     private bool HasLeftRightVy => Brain?.CommandMeaning?.GetValueOrDefault("vy") is { } m
         && m.Contains("left", StringComparison.OrdinalIgnoreCase)
         && m.Contains("right", StringComparison.OrdinalIgnoreCase);
@@ -522,12 +523,22 @@ public partial class BrainStagePanel
         _gateError = err;
         _stage = g?.NextStage ?? g?.StageList?.FirstOrDefault();
         await OnStageChanged.InvokeAsync(_stage);
+        ResetCommandForStage();
+    }
+
+    private void ResetCommandForStage()
+    {
+        if (!CommandsAllowed)
+        {
+            Array.Clear(_cmd);
+            return;
+        }
         var b = Brain;
         for (var i = 0; i < Axes.Length; i++)
         {
             var range = b?.CommandRanges?.GetValueOrDefault(Axes[i]);
             _cmd[i] = range is { Count: 2 } r
-                ? (i == 1 && r[0] < 0 && r[1] > 0 ? Math.Round(r[1] * 0.5, 2) : Math.Round((r[0] + r[1]) / 2, 2))
+                ? (i == 1 && HasLeftRightVy && r[0] < 0 && r[1] > 0 ? Math.Round(r[1] * 0.5, 2) : Math.Round((r[0] + r[1]) / 2, 2))
                 : 0;
         }
     }
@@ -648,6 +659,7 @@ public partial class BrainStagePanel
             return;
         }
         _stage = s;
+        ResetCommandForStage();
         _previewedOk = false;
         _observedOk = false;
         _observedAt = null;
@@ -722,7 +734,7 @@ public partial class BrainStagePanel
     }
 
     private StageStartRequest StageRequest(string target, bool Observe = false, double? durationOverride = null) =>
-        new(_path!, _stage!, target, [.. _cmd], target == "real" && !Observe ? _confirm : null, durationOverride ?? _duration, Observe, ActiveJointNames, _gainScale, ActiveBalancePath, ActiveBalancePath is not null ? _balanceHoldS : null);
+        new(_path!, _stage!, target, CommandsAllowed ? [.. _cmd] : [0, 0, 0], target == "real" && !Observe ? _confirm : null, durationOverride ?? _duration, Observe, ActiveJointNames, _gainScale, ActiveBalancePath, ActiveBalancePath is not null ? _balanceHoldS : null);
 
     private Task ResetVirtualPoseAsync() => _virtualTwin is not null ? _virtualTwin.ResetNeutralAsync() : Task.CompletedTask;
 

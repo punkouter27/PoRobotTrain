@@ -133,7 +133,7 @@ def contract_files() -> dict:
     problems = C.verify_lock()
     if problems:
         raise RuntimeError(f"contract lock is not valid here, kit not built: {problems[0]}")
-    pinned = C.read_lock()
+    pinned = C._lock_entry(C.read_lock(), C.CREATURE)
     full = C._model_contract_path(pinned)
     if not full.is_file():
         raise FileNotFoundError(

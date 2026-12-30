@@ -91,8 +91,10 @@
                     @foreach (var axis in Axes)
                     {
                         var i = Array.IndexOf(Axes, axis);
-                        var hint = Brain?.CommandMeaning?.GetValueOrDefault(axis);
-                        <label title="@hint">@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
+                        var hint = CommandsAllowed
+                            ? Brain?.CommandMeaning?.GetValueOrDefault(axis)
+                            : "Zero command on this stage; velocity commands start at stage 'free'";
+                        <label title="@hint">@axis <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Step="0.05" Disabled="@(!CommandsAllowed)" @bind-Value="_cmd[i]" aria-label="@($"Command {axis}")" /></label>
                     }
                     <label>sec <RadzenNumeric TValue="double" class="assist-input" ShowUpDown="false" Min="2" Max="120" @bind-Value="_duration" aria-label="Stage duration in seconds" /></label>
                 </div>
