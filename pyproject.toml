@@ -18,7 +18,7 @@ markers = ["integration: loads MuJoCo, runs physics, starts an HTTP server or a 
 [tool.ruff]
 target-version = "py311"
 line-length = 120
-extend-exclude = ["external", "vendor", "node_modules", "dist", ".venv*", "logs"]
+extend-exclude = ["external", "vendor", "node_modules", "dist", ".venv*", "logs", "unite/*.gen.py"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP"]

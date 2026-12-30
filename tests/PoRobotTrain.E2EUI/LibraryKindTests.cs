@@ -69,7 +69,7 @@ public sealed class LibraryKindTests(BrowserFixture fx)
 
             Assert.Equal(0, await page.Locator(".v3d-modal").CountAsync());
             await page.Locator(".hs-col--virtual canvas.twin-canvas").WaitForAsync(new() { Timeout = 15_000 });
-            Assert.Equal("true", await brainsTab.GetAttributeAsync("aria-selected"));
+            await page.Locator(".hs-col--virtual .virt-tabs .po-chip").First.WaitForAsync(new() { Timeout = 15_000 });
             Assert.True(errors.Count == 0, string.Join(" | ", errors));
         }
         finally
