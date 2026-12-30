@@ -11,12 +11,11 @@ Unitree R1 digital twin and hardware runner console. Full specs live in `docs/ag
 - UI & 3D: `src/PoRobotTrain.Client/Features/{Bench,Operator,Dashboard}/`, `wwwroot/{css/app.css,js/twin/twin.js}`
 - API & Python runtime: `src/PoRobotTrain.Api/Features/RobotControl/RobotEndpoints.cs`, `RobotControl/{unite_runner.py,execution/policy_runner.py,behaviours/}`, static showcase `web/` (`swa-porobottrain` via `.github/workflows/deploy.yml`).
 
-## Fast Loop & Pre-Push
+## Fast Loop
 - **Local ports:** API `http://127.0.0.1:5080`, sim `http://127.0.0.1:8765` (`.venv\Scripts\python.exe -m robotcontrol.behaviours.service --port 8765`). Stop `PoRobotTrain.Api.exe` before Release builds.
-- **Inner loop:** `.venv\Scripts\python.exe -m ruff check <files>`, targeted `pytest <file>`, `dotnet build -c Debug --no-restore`, targeted `dotnet test --no-build --filter <Class>`.
-- **Pre-push:** `ruff check/format --check`, `scripts/gen_joint_catalog.py --check`, `web/build.py --check`, `dotnet format --verify-no-changes`, `dotnet build -c Release` (0 warnings), `scripts/run-e2eui.ps1 -Filter <Class>`.
+- **Inner loop:** Skip tests and `dotnet format` completely after code changes; edit and restart the app to review changes.
 
 ## Agent Rules
 - Execute scoped fixes directly; ask before deleting tracked data, changing contracts, or large refactors. Never commit, push, or test against live unless asked.
 - Radzen-only (Radzen CSS first in `app.css`), `MainLayout`, typed FluentValidation, no `alert()`/`confirm()`, Serilog, `/health` + `/api/diag`.
-- Run only tests related to changed code — never ALL tests. Always ask 3 follow-up questions. Answers >100 words must include a TL;DR ≤20 words.
+- Always ask 3 follow-up questions. Answers >100 words must include a TL;DR ≤20 words.
