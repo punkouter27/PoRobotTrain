@@ -1,6 +1,6 @@
 {
   "creature": "unitree_r1_a5",
-  "model_sha256": "e1da38813dcb3c3e769168cfbd4a571093fb31991095c1db1e0f1860cb1522ae",
+  "model_sha256": "20e0fb6c9456ea1f9f6515ee879b4bd238b4d02dadd2ed5d133ead0e6d96c1c1",
   "interface_sha256_16": "bc754c0dd849d42e",
   "morphology_sha256_16": "e3390c0543a0f42b",
   "physics_sha256_16": "04910ad7bdb703e5",
@@ -24,6 +24,11 @@
       "path": "hardware.json",
       "sha256": "78f04033fb4467c922d296bedfeec309b71e85bc848776563ba412dd38794bd3",
       "bytes": 8280
+    },
+    {
+      "path": "README.md",
+      "sha256": "71120d1491525dbfdbc9ae7a1c02ac1cab6a81d2c4ae0fd870a5c6fef5f35bc6",
+      "bytes": 8111
     },
     {
       "path": "role_map.json",
