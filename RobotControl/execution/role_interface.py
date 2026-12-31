@@ -309,6 +309,7 @@ def sidecar_problems(onnx_path: str | Path, contract: C.Contract, *, foreign: bo
         if not isinstance(sc_gc, dict) or not sc_gc_sha:
             problems.append("sidecar graph_contract and graph_contract_sha256 must both be present")
         else:
+
             def _strip(o):
                 if isinstance(o, dict):
                     return {k: _strip(v) for k, v in o.items() if not str(k).startswith("_")}
