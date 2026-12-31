@@ -13,7 +13,9 @@ import json
 import math
 import time
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
+
+from ..execution.safety_guard import LoopTimingStats
 
 FRESH_S = 60.0  # the readings must be at most this old (take Read pose right before)
 LIMIT_MARGIN_DEG = 3.0  # within this of a joint limit: warn
@@ -26,6 +28,11 @@ def _row(rid: str, label: str, status: str, detail: str) -> dict:
     return {"id": rid, "label": label, "status": status, "detail": detail}
 
 
+def summarize_loop_jitter(loop_ms: Sequence[float], budget_ms: float = 20.0) -> dict:
+    """Compute p50/p95/p99/max control-loop jitter metrics matching the real-robot 50 Hz budget."""
+    return LoopTimingStats.from_samples(loop_ms, budget_ms=budget_ms)
+
+
 def evaluate(
     real: dict,
     joint_names: List[str],
@@ -35,6 +42,7 @@ def evaluate(
     imu: dict,
     critical_events: int,
     now: Optional[float] = None,
+    loop_timing: Optional[dict] = None,
 ) -> dict:
     """One diagnostics report from the latest real telemetry (no I/O; the console gathers the inputs)."""
     now = time.time() if now is None else now
@@ -93,6 +101,26 @@ def evaluate(
 
     rows.append(_row("events", "No critical events (10 min)", "pass" if critical_events == 0 else "fail",
                      f"{critical_events} critical"))  # fmt: skip
+
+    if loop_timing is not None:
+        samples = int(loop_timing.get("samples", 0))
+        budget = float(loop_timing.get("budget_ms", 20.0))
+        p50 = float(loop_timing.get("p50_ms", 0.0))
+        p95 = float(loop_timing.get("p95_ms", 0.0))
+        p99 = float(loop_timing.get("p99_ms", 0.0))
+        overruns = int(loop_timing.get("overrun_count", 0))
+        if samples <= 0:
+            rows.append(_row("loop_timing", "Control loop jitter (p50/p95/p99)", "warn", "no timing samples"))
+        else:
+            st = "fail" if p99 > budget * 1.5 else "warn" if (p95 > budget or overruns > 0) else "pass"
+            rows.append(
+                _row(
+                    "loop_timing",
+                    "Control loop jitter (p50/p95/p99)",
+                    st,
+                    f"p50={p50:.1f}ms p95={p95:.1f}ms p99={p99:.1f}ms (budget {budget:.0f}ms, overruns={overruns})",
+                )
+            )
 
     worst = (
         "fail"

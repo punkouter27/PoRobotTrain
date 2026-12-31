@@ -21,8 +21,9 @@ On a trip (latched until :meth:`reset`) the guard returns a damping-only command
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
-from typing import Optional, Tuple
+from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -47,6 +48,11 @@ class SafetyConfig:
     trip_on_stale: bool = False
     # the robot's own reading: older than this and the loop is running blind (the stand behaviours abort at 0.1 s too)
     max_state_age_s: float = 0.1
+    max_loop_dt_s: Optional[float] = None  # optional control-loop overrun watchdog (e.g. 0.04 s for 50 Hz)
+    trip_on_overrun: bool = False
+    max_joint_vel: Optional[float] = None  # optional measured |dq| rad/s safety cap
+    trip_on_vel: bool = False
+    trip_ramp_ticks: int = 1  # 1 = immediate kp=0 on trip tick; >1 = linear kp ramp-down over N ticks
     latch_trips: bool = True
     max_slew: Optional[np.ndarray] = None  # explicit per-joint override
     trip_kd: Optional[np.ndarray] = None  # damping used after a trip (default: joint map kd)
@@ -57,10 +63,12 @@ class SafetyReport:
     tripped: bool = False
     trip_reason: Optional[str] = None
     stale: bool = False
+    overrun: bool = False
     limit_clipped: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     slew_limited: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     torque_clipped: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     accel_flag: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
+    vel_flag: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     roll_deg: float = 0.0
     pitch_deg: float = 0.0
     tilt_deg: float = 0.0
@@ -74,10 +82,12 @@ class SafetyReport:
         return bool(
             self.tripped
             or self.stale
+            or self.overrun
             or self.limit_clipped.any()
             or self.slew_limited.any()
             or self.torque_clipped.any()
             or self.accel_flag.any()
+            or self.vel_flag.any()
         )
 
     def summary(self) -> str:
@@ -86,6 +96,8 @@ class SafetyReport:
         parts = []
         if self.stale:
             parts.append("stale")
+        if self.overrun:
+            parts.append("overrun")
         if self.limit_clipped.any():
             parts.append(f"lim{np.flatnonzero(self.limit_clipped).tolist()}")
         if self.slew_limited.any():
@@ -94,7 +106,58 @@ class SafetyReport:
             parts.append(f"tau{np.flatnonzero(self.torque_clipped).tolist()}")
         if self.accel_flag.any():
             parts.append(f"acc{np.flatnonzero(self.accel_flag).tolist()}")
+        if self.vel_flag.any():
+            parts.append(f"vel{np.flatnonzero(self.vel_flag).tolist()}")
         return " ".join(parts) if parts else "ok"
+
+
+class LoopTimingStats:
+    """Rolling control-loop latency/jitter histogram (p50/p95/p99/max) for real-robot diagnostics."""
+
+    def __init__(self, maxlen: int = 2000):
+        self._loop_ms: deque[float] = deque(maxlen=max(1, int(maxlen)))
+        self._infer_ms: deque[float] = deque(maxlen=max(1, int(maxlen)))
+        self.overrun_count: int = 0
+
+    def record(self, loop_ms: float, infer_ms: float = 0.0, *, budget_ms: float = 20.0) -> None:
+        if math.isfinite(loop_ms) and loop_ms >= 0.0:
+            self._loop_ms.append(float(loop_ms))
+            if budget_ms > 0.0 and loop_ms > budget_ms:
+                self.overrun_count += 1
+        if math.isfinite(infer_ms) and infer_ms >= 0.0:
+            self._infer_ms.append(float(infer_ms))
+
+    def summary(self, budget_ms: float = 20.0) -> dict:
+        if not self._loop_ms:
+            return {
+                "samples": 0,
+                "budget_ms": float(budget_ms),
+                "p50_ms": 0.0,
+                "p95_ms": 0.0,
+                "p99_ms": 0.0,
+                "max_ms": 0.0,
+                "infer_p95_ms": 0.0,
+                "overrun_count": int(self.overrun_count),
+            }
+        arr = np.asarray(self._loop_ms, dtype=np.float64)
+        inf = np.asarray(self._infer_ms, dtype=np.float64) if self._infer_ms else np.zeros(1, dtype=np.float64)
+        return {
+            "samples": int(arr.size),
+            "budget_ms": float(budget_ms),
+            "p50_ms": round(float(np.percentile(arr, 50)), 3),
+            "p95_ms": round(float(np.percentile(arr, 95)), 3),
+            "p99_ms": round(float(np.percentile(arr, 99)), 3),
+            "max_ms": round(float(np.max(arr)), 3),
+            "infer_p95_ms": round(float(np.percentile(inf, 95)), 3),
+            "overrun_count": int(self.overrun_count),
+        }
+
+    @staticmethod
+    def from_samples(loop_ms: Sequence[float], budget_ms: float = 20.0) -> dict:
+        st = LoopTimingStats(maxlen=max(1, len(loop_ms)))
+        for x in loop_ms:
+            st.record(float(x), budget_ms=budget_ms)
+        return st.summary(budget_ms=budget_ms)
 
 
 def posture_tilt_deg(quat_wxyz, up_axis_body) -> float:
@@ -131,6 +194,7 @@ class SafetyGuard:
     def reset(self) -> None:
         self.tripped = False
         self.trip_reason: Optional[str] = None
+        self._trip_ticks: int = 0
         self._last_target: Optional[np.ndarray] = None
         self._last_fresh_t: Optional[float] = None
         self._last_t: Optional[float] = None
@@ -163,14 +227,31 @@ class SafetyGuard:
             slew_limited=np.zeros(n, dtype=bool),
             torque_clipped=np.zeros(n, dtype=bool),
             accel_flag=np.zeros(n, dtype=bool),
+            vel_flag=np.zeros(n, dtype=bool),
         )
         dt = 0.0 if self._last_t is None else max(0.0, t - self._last_t)
         rep.dt = dt
         q = np.asarray(state.q, dtype=np.float64)
+        dq = np.asarray(state.dq, dtype=np.float64)
+        quat = np.asarray(state.imu_quat, dtype=np.float64)
+        safe_q_fallback = (
+            q.copy()
+            if np.all(np.isfinite(q))
+            else (self._last_target.copy() if self._last_target is not None else self.jm.defaults.copy())
+        )
+        if not (np.all(np.isfinite(q)) and np.all(np.isfinite(dq)) and np.all(np.isfinite(quat))):
+            if not self.tripped:
+                self.trip("non_finite_state")
 
         # 0. robot state staleness: the readings stopped arriving, so q, dq and the IMU are frozen
         if state_age_s is not None and float(state_age_s) > self.cfg.max_state_age_s and not self.tripped:
             self.trip(f"stale_state {float(state_age_s) * 1000:.0f} ms (> {self.cfg.max_state_age_s * 1000:.0f} ms)")
+
+        # 0b. policy loop overrun watchdog
+        if self.cfg.max_loop_dt_s is not None and self._last_t is not None and dt > float(self.cfg.max_loop_dt_s):
+            rep.overrun = True
+            if self.cfg.trip_on_overrun and not self.tripped:
+                self.trip(f"loop_overrun {dt * 1000:.1f} ms (> {float(self.cfg.max_loop_dt_s) * 1000:.1f} ms)")
 
         # 1. staleness watchdog
         if target_q is None:
@@ -191,22 +272,27 @@ class SafetyGuard:
                 target = q.copy()
             self._last_fresh_t = t
 
-        # 5. acceleration estimate (from measured velocities)
-        if self._last_dq is not None and dt > 1e-6:
-            acc = (np.asarray(state.dq) - self._last_dq) / dt
-            rep.accel_flag = np.abs(acc) > self.cfg.max_accel
-            rep.max_accel = float(np.max(np.abs(acc)))
-            if self.cfg.trip_on_accel and rep.accel_flag.any() and not self.tripped:
-                self.trip(f"accel>{self.cfg.max_accel}")
-        self._last_dq = np.asarray(state.dq, dtype=np.float64).copy()
+        # 5. acceleration & velocity checks (from measured velocities)
+        if np.all(np.isfinite(dq)):
+            if self.cfg.max_joint_vel is not None:
+                rep.vel_flag = np.abs(dq) > float(self.cfg.max_joint_vel)
+                if self.cfg.trip_on_vel and rep.vel_flag.any() and not self.tripped:
+                    self.trip(f"joint_vel>{self.cfg.max_joint_vel}")
+            if self._last_dq is not None and dt > 1e-6:
+                acc = (dq - self._last_dq) / dt
+                rep.accel_flag = np.abs(acc) > self.cfg.max_accel
+                rep.max_accel = float(np.max(np.abs(acc)))
+                if self.cfg.trip_on_accel and rep.accel_flag.any() and not self.tripped:
+                    self.trip(f"accel>{self.cfg.max_accel}")
+            self._last_dq = dq.copy()
 
         # 6. tilt
-        if self.cfg.check_tilt:
-            rpy = quat_to_rpy(state.imu_quat)
+        if self.cfg.check_tilt and np.all(np.isfinite(quat)):
+            rpy = quat_to_rpy(quat)
             rep.roll_deg = math.degrees(rpy[0])
             rep.pitch_deg = math.degrees(rpy[1])
             if self.cfg.up_axis_body is not None:
-                rep.tilt_deg = posture_tilt_deg(state.imu_quat, self.cfg.up_axis_body)
+                rep.tilt_deg = posture_tilt_deg(quat, self.cfg.up_axis_body)
                 if rep.tilt_deg > self.cfg.max_tilt_deg and not self.tripped:
                     self.trip(f"tilt {rep.tilt_deg:.1f} deg away from the posture's up axis")
             else:
@@ -217,15 +303,19 @@ class SafetyGuard:
                     self.trip(f"tilt roll={rep.roll_deg:.1f} pitch={rep.pitch_deg:.1f} deg")
 
         if self.tripped:
+            self._trip_ticks += 1
+            ramp = max(1, int(self.cfg.trip_ramp_ticks))
+            kp_scale = max(0.0, 1.0 - self._trip_ticks / ramp)
             rep.tripped = True
             rep.trip_reason = self.trip_reason
-            rep.kp = np.zeros(n)
+            rep.kp = kp_in * kp_scale if kp_scale > 0.0 else np.zeros(n)
             rep.kd = self.trip_kd.copy()
             self._last_t = t
-            self._last_target = q.copy()
-            safe = q.copy()
+            self._last_target = safe_q_fallback.copy()
+            safe = np.clip(safe_q_fallback, self.soft_lo, self.soft_hi) if not np.all(np.isfinite(q)) else q.copy()
             if not self.cfg.latch_trips:
                 self.tripped = False
+                self._trip_ticks = 0
             return safe, rep
 
         # 2. soft limits

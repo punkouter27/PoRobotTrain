@@ -10,6 +10,7 @@ from __future__ import annotations
 import collections
 import json
 import math
+import struct
 import threading
 import time
 from pathlib import Path
@@ -333,3 +334,42 @@ def scan_telemetry(
     bus_v = pkt.get("bus_v")
     if isinstance(bus_v, (int, float)) and bus_v > 1.0 and bus_v / max(1, series_cells) < 3.5:
         log.record("warn", "power", f"bus voltage low: {bus_v:.1f} V", who, None, f"lowv:{who}", dedup_s=300.0)
+
+
+MCAP_MAGIC = b"\x89MCAP0\r\n"
+
+
+def export_mcap(path: Path, frames: Sequence[dict], *, topic: str = "/porobottrain/telemetry") -> Path:
+    """Export synchronized real-R1 / twin telemetry frames to spec-compliant MCAP v0 (Rerun/Foxglove readable)."""
+
+    def _str(s: str) -> bytes:
+        b = s.encode("utf-8")
+        return struct.pack("<I", len(b)) + b
+
+    def _rec(op: int, body: bytes) -> bytes:
+        return struct.pack("<BQ", op, len(body)) + body
+
+    schema = json.dumps({"type": "object"}).encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as f:
+        f.write(MCAP_MAGIC)
+        f.write(_rec(0x01, _str("porobottrain") + _str("porobottrain-telemetry")))
+        f.write(
+            _rec(
+                0x03,
+                struct.pack("<H", 1)
+                + _str("TelemetryFrame")
+                + _str("jsonschema")
+                + struct.pack("<I", len(schema))
+                + schema,
+            )
+        )
+        f.write(_rec(0x04, struct.pack("<HH", 1, 1) + _str(topic) + _str("json") + struct.pack("<I", 0)))
+        for seq, frame in enumerate(frames):
+            ts_ns = int(round(float(frame.get("t_s", frame.get("at", seq * 0.02))) * 1e9))
+            payload = json.dumps(frame, separators=(",", ":")).encode("utf-8")
+            f.write(_rec(0x05, struct.pack("<HIQQ", 1, seq, ts_ns, ts_ns) + payload))
+        f.write(_rec(0x0F, struct.pack("<I", 0)))
+        f.write(_rec(0x02, struct.pack("<QQI", 0, 0, 0)))
+        f.write(MCAP_MAGIC)
+    return path

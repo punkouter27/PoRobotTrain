@@ -25,7 +25,7 @@ from ..configs.deploy_config import DeployConfig, find_deploy_yaml
 from ..configs.joint_map import JointMap
 from ..interfaces.base_interface import LowStateData, RobotHardwareInterface
 from . import role_interface
-from .safety_guard import SafetyConfig, SafetyGuard, SafetyReport
+from .safety_guard import LoopTimingStats, SafetyConfig, SafetyGuard, SafetyReport
 
 log = logging.getLogger(__name__)
 
@@ -476,6 +476,7 @@ class PolicyRunner:
         self.jm = joint_map or interface.joint_map
         self.command_fn = command_fn
         self.safety = safety or SafetyGuard(self.jm, SafetyConfig())
+        self.timing = LoopTimingStats()
         self.realtime = realtime
         self.status_hz = status_hz
         self.status_fn = status_fn or (lambda d: print(format_status(d), flush=True))
@@ -702,6 +703,7 @@ class PolicyRunner:
 
     # ------------------------------------------------------------------ loop
     def step_once(self, t: float) -> dict:
+        t_tick0 = time.perf_counter()
         state = self.itf.get_low_state()
         self.last_state = state
 
@@ -802,6 +804,11 @@ class PolicyRunner:
         self.tripped = rep.tripped
         if self.logger is not None:
             self.logger.add(t, state, safe_q, action, obs, self.command, rep.kp, rep.kd, rep)
+        self.timing.record(
+            (time.perf_counter() - t_tick0) * 1e3,
+            self.policy.last_infer_ms,
+            budget_ms=self.dt * 1e3,
+        )
         self.step_count += 1
         return {
             "t": t,
@@ -953,6 +960,7 @@ class PolicyRunner:
             "hz_min": self.loop_hz_min,
             "slow_seconds": self.slow_seconds,
             "infer_ms": self.policy.last_infer_ms,
+            "loop_timing": self.timing.summary(budget_ms=self.dt * 1e3),
             "command": self.command.copy(),
             "q_act": None if st is None else st.q[self.act_idx].copy(),
             "target_act": self.last_target[self.act_idx].copy(),

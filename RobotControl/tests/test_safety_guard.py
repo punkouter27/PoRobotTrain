@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from robotcontrol.configs.joint_map import JointMap
-from robotcontrol.execution.safety_guard import SafetyConfig, SafetyGuard
+from robotcontrol.execution.safety_guard import LoopTimingStats, SafetyConfig, SafetyGuard
 from robotcontrol.interfaces.base_interface import LowStateData, projected_gravity_from_quat, quat_to_rpy
 
 
@@ -125,11 +125,67 @@ def check_quaternion_helpers():
     assert np.allclose(projected_gravity_from_quat(qp), [1, 0, 0], atol=1e-9)
 
 
+def check_fault_injection_supervisor_shutdown(jm):
+    """Fault injection: NaN action, NaN state, loop overrun, velocity cap, and ramp-down."""
+    lo, hi = jm.soft_limits(0.9)
+
+    # 1. NaN action trips immediately within 1 tick with finite in-range target and kp=0
+    g1 = SafetyGuard(jm, SafetyConfig())
+    bad_tgt = jm.defaults.copy()
+    bad_tgt[2] = float("nan")
+    safe, rep = g1.apply(bad_tgt, _state(jm, t=0.0), t=0.0)
+    assert rep.tripped and rep.trip_reason == "non_finite_target"
+    assert np.all(rep.kp == 0.0) and np.all(np.isfinite(safe))
+
+    # 2. Corrupted IMU/encoder reading (NaN) trips immediately with finite in-range safe target
+    g2 = SafetyGuard(jm, SafetyConfig())
+    g2.apply(jm.defaults.copy(), _state(jm, t=0.0), t=0.0)
+    bad_st = _state(jm, t=0.02)
+    bad_st.q[0] = float("nan")
+    bad_st.imu_quat[0] = float("nan")
+    safe2, rep2 = g2.apply(jm.defaults.copy(), bad_st, t=0.02)
+    assert rep2.tripped and rep2.trip_reason == "non_finite_state"
+    assert np.all(rep2.kp == 0.0) and np.all(np.isfinite(safe2))
+    assert np.all((safe2 >= lo - 1e-12) & (safe2 <= hi + 1e-12))
+
+    # 3. Control loop overrun (> 40 ms = 2 ticks) trips to damping
+    g3 = SafetyGuard(jm, SafetyConfig(max_loop_dt_s=0.04, trip_on_overrun=True))
+    _, rep_ok = g3.apply(jm.defaults.copy(), _state(jm, t=0.0), t=0.0)
+    assert not rep_ok.tripped
+    _, rep_ovr = g3.apply(jm.defaults.copy(), _state(jm, t=0.06), t=0.06)
+    assert rep_ovr.tripped and rep_ovr.overrun and "loop_overrun" in rep_ovr.trip_reason
+    assert np.all(rep_ovr.kp == 0.0)
+
+    # 4. Joint velocity ceiling trips to damping
+    g4 = SafetyGuard(jm, SafetyConfig(max_joint_vel=12.0, trip_on_vel=True))
+    dq_fast = np.zeros(jm.num_joints)
+    dq_fast[4] = 18.0
+    _, rep_vel = g4.apply(jm.defaults.copy(), _state(jm, t=0.0, dq=dq_fast), t=0.0)
+    assert rep_vel.tripped and rep_vel.vel_flag[4] and np.all(rep_vel.kp == 0.0)
+
+    # 5. Progressive damping ramp-down reaches kp=0 within trip_ramp_ticks (2 ticks = 40 ms)
+    g5 = SafetyGuard(jm, SafetyConfig(trip_ramp_ticks=2))
+    roll = math.radians(35.0)
+    tilted = _state(jm, t=0.0, quat=(math.cos(roll / 2), math.sin(roll / 2), 0.0, 0.0))
+    _, r1 = g5.apply(jm.defaults.copy(), tilted, t=0.0)
+    _, r2 = g5.apply(jm.defaults.copy(), _state(jm, t=0.02), t=0.02)
+    assert r1.tripped and np.allclose(r1.kp, 0.5 * jm.kp)
+    assert r2.tripped and np.all(r2.kp == 0.0) and np.allclose(r2.kd, jm.kd)
+
+    # 6. Loop timing jitter histogram (p50/p95/p99)
+    stats = LoopTimingStats()
+    for ms in [10.0, 12.0, 14.0, 15.0, 18.0, 22.5]:
+        stats.record(ms, infer_ms=1.5, budget_ms=20.0)
+    s = stats.summary(budget_ms=20.0)
+    assert s["samples"] == 6 and s["overrun_count"] == 1
+    assert s["p50_ms"] <= s["p95_ms"] <= s["p99_ms"] <= s["max_ms"]
+
+
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
 def test_safety_guard(checks):
-    """Soft limits, slew, torque clip, tilt trip, stale hold, accel flag and quaternions."""
+    """Soft limits, slew, torque clip, tilt trip, stale hold, accel flag, fault injection and quaternions."""
     checks(
         check_soft_limit_clip,
         check_slew_rate_limit,
@@ -139,4 +195,5 @@ def test_safety_guard(checks):
         check_stale_hold,
         check_accel_flag,
         check_quaternion_helpers,
+        check_fault_injection_supervisor_shutdown,
     )

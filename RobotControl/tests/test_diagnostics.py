@@ -117,16 +117,37 @@ def check_joint_messages_name_the_value_and_tell_missing_from_out_of_range():
     assert missing["status"] == "fail" and "no reading for: head_yaw" in missing["detail"]
 
 
+def check_loop_jitter_diagnostics(tmp_path):
+    from robotcontrol.behaviours.telemetry_log import MCAP_MAGIC, export_mcap
+
+    good = D.summarize_loop_jitter([10.0, 11.0, 12.0, 13.0, 14.0], budget_ms=20.0)
+    rep_ok = D.evaluate(real(), NAMES, LIMITS, (True, "ok"), GOOD_POWER, GOOD_IMU, 0, NOW, loop_timing=good)
+    assert status(rep_ok, "loop_timing") == "pass"
+
+    warn = D.summarize_loop_jitter([10.0, 12.0, 15.0, 18.0, 22.0], budget_ms=20.0)
+    rep_warn = D.evaluate(real(), NAMES, LIMITS, (True, "ok"), GOOD_POWER, GOOD_IMU, 0, NOW, loop_timing=warn)
+    assert status(rep_warn, "loop_timing") == "warn"
+
+    bad = D.summarize_loop_jitter([12.0, 15.0, 35.0, 42.0], budget_ms=20.0)
+    rep_bad = D.evaluate(real(), NAMES, LIMITS, (True, "ok"), GOOD_POWER, GOOD_IMU, 0, NOW, loop_timing=bad)
+    assert status(rep_bad, "loop_timing") == "fail" and not rep_bad["passed"]
+
+    mcap_file = export_mcap(tmp_path / "run.mcap", [{"t_s": 0.0, "q": [0.0]}, {"t_s": 0.02, "q": [0.1]}])
+    raw = mcap_file.read_bytes()
+    assert raw.startswith(MCAP_MAGIC) and raw.endswith(MCAP_MAGIC) and b"/porobottrain/telemetry" in raw
+
+
 # ------------------------------------------------------------ collected tests: one per behaviour; each check gets fresh fixtures
 
 
 def test_robot_diagnostics_rules(checks):
-    """Each diagnostic check, warnings and the joint messages."""
+    """Each diagnostic check, warnings, loop jitter histograms and the joint messages."""
     checks(
         check_a_healthy_robot_passes,
         check_each_check,
         check_a_warning_still_passes,
         check_joint_messages_name_the_value_and_tell_missing_from_out_of_range,
+        check_loop_jitter_diagnostics,
     )
 
 

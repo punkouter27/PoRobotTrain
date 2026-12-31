@@ -51,6 +51,11 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libosmesa6
           python -m pytest
 
+      - name: C++20 hardware safety supervisor tests (Linux/Jetson parity)
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror RobotControl/native/safety_supervisor_test.cpp -o /tmp/safety_supervisor_test
+          /tmp/safety_supervisor_test
+
       - name: Test-tier caps (Unit <= 100, Integration <= 50)
         run: |
           python - <<'PY'
