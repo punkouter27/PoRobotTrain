@@ -194,6 +194,31 @@ class RoleActionMap:
             q[j] = min(max(self.q_default[j] + a[i] * self.scale[j], self.lo[j]), self.hi[j])
         return q
 
+    def targets_from_joint_targets(self, role_targets: np.ndarray) -> np.ndarray:
+        """Map ONNX outputs already in joint-target space (action_space='joint_targets') without double-scaling."""
+        t = np.asarray(role_targets, dtype=np.float64).reshape(-1)
+        if t.shape[0] != self.n_roles:
+            raise ValueError(f"joint target vector has {t.shape[0]} values, the role interface wants {self.n_roles}")
+        q = self.q_default.copy()
+        for i, role in enumerate(self.roles):
+            j = self.joint_of_role.get(role)
+            if j is None or self.mask[i] == 0:
+                continue
+            q[j] = min(max(t[i], self.lo[j]), self.hi[j])
+        return q
+
+    def raw_action_from_joint_targets(self, role_targets: np.ndarray) -> np.ndarray:
+        """Recover raw role-action vector for prev_action obs feedback when ONNX outputs joint targets."""
+        t = np.asarray(role_targets, dtype=np.float64).reshape(-1)
+        out = np.zeros(self.n_roles, dtype=np.float32)
+        for i, role in enumerate(self.roles):
+            j = self.joint_of_role.get(role)
+            if j is None or self.mask[i] == 0:
+                continue
+            s = self.scale[j]
+            out[i] = float((t[i] - self.q_default[j]) / s) if abs(s) > 1e-8 else 0.0
+        return out
+
 
 class RoleInterface:
     """Both halves plus the gains, ready for ``PolicyRunner``."""
@@ -227,6 +252,12 @@ class RoleInterface:
 
     def targets(self, action: np.ndarray) -> np.ndarray:
         return self.action.targets(action)
+
+    def targets_from_joint_targets(self, role_targets: np.ndarray) -> np.ndarray:
+        return self.action.targets_from_joint_targets(role_targets)
+
+    def raw_action_from_joint_targets(self, role_targets: np.ndarray) -> np.ndarray:
+        return self.action.raw_action_from_joint_targets(role_targets)
 
 
 def _sha256(path: Path) -> str:
@@ -272,6 +303,28 @@ def sidecar_problems(onnx_path: str | Path, contract: C.Contract, *, foreign: bo
         problems.append(
             f"sidecar io {sc.get('n_obs')}/{sc.get('n_action')} != contract {contract.n_obs}/{contract.n_action}"
         )
+    sc_gc = sc.get("graph_contract")
+    sc_gc_sha = sc.get("graph_contract_sha256")
+    if sc_gc is not None or sc_gc_sha is not None:
+        if not isinstance(sc_gc, dict) or not sc_gc_sha:
+            problems.append("sidecar graph_contract and graph_contract_sha256 must both be present")
+        else:
+            def _strip(o):
+                if isinstance(o, dict):
+                    return {k: _strip(v) for k, v in o.items() if not str(k).startswith("_")}
+                if isinstance(o, list):
+                    return [_strip(v) for v in o]
+                return o
+
+            want_gc = hashlib.sha256(
+                json.dumps(_strip(sc_gc), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            if sc_gc_sha != want_gc:
+                problems.append(
+                    f"sidecar graph_contract_sha256 mismatch ({str(sc_gc_sha)[:16]}... != {want_gc[:16]}...)"
+                )
+            if sc_gc.get("interface_sha256") != contract.hashes["interface_sha256"]:
+                problems.append("sidecar graph_contract interface_sha256 disagrees with contract")
     return problems
 
 

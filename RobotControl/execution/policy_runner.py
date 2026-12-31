@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import json
 import logging
 import math
 import threading
@@ -28,6 +30,19 @@ from .safety_guard import SafetyConfig, SafetyGuard, SafetyReport
 log = logging.getLogger(__name__)
 
 CommandFn = Callable[[float, LowStateData], np.ndarray]
+
+
+def _strip_notes(obj):
+    if isinstance(obj, dict):
+        return {k: _strip_notes(v) for k, v in obj.items() if not str(k).startswith("_")}
+    if isinstance(obj, list):
+        return [_strip_notes(v) for v in obj]
+    return obj
+
+
+def _graph_contract_sha256(gc: dict) -> str:
+    raw = json.dumps(_strip_notes(gc), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 # ============================================================================
@@ -93,6 +108,66 @@ class OnnxPolicy:
             self._io = None
         self.infer_count = 0
         self.last_infer_ms = 0.0
+        self.graph_contract: Optional[dict] = None
+        self.graph_contract_sha256: Optional[str] = None
+        self.obs_norm: str = "none"
+        self.action_space: str = "raw_action"
+        self._load_graph_contract()
+
+    def _load_graph_contract(self) -> None:
+        """Read and verify optional UNITE self-contained graph contract from ONNX metadata_props and sidecar."""
+        meta = getattr(self.session.get_modelmeta(), "custom_metadata_map", None) or {}
+        onnx_gc = None
+        onnx_sha = meta.get("unite.graph_contract_sha256")
+        if "unite.graph_contract" in meta:
+            try:
+                onnx_gc = json.loads(meta["unite.graph_contract"])
+            except ValueError as exc:
+                raise ValueError(f"{self.path.name}: invalid ONNX metadata unite.graph_contract ({exc})") from exc
+        if onnx_gc is not None or onnx_sha is not None:
+            if not isinstance(onnx_gc, dict) or not onnx_sha:
+                raise ValueError(f"{self.path.name}: ONNX metadata missing graph_contract or graph_contract_sha256")
+            want = _graph_contract_sha256(onnx_gc)
+            if onnx_sha != want:
+                raise ValueError(
+                    f"{self.path.name}: ONNX graph_contract_sha256 mismatch ({onnx_sha[:16]} != {want[:16]})"
+                )
+
+        sc_gc = None
+        sc_sha = None
+        sidecar = self.path.with_suffix(".json")
+        if sidecar.is_file():
+            try:
+                sc = json.loads(sidecar.read_text(encoding="utf-8"))
+                sc_gc = sc.get("graph_contract")
+                sc_sha = sc.get("graph_contract_sha256")
+            except ValueError as exc:
+                raise ValueError(f"{sidecar.name}: invalid JSON ({exc})") from exc
+        if sc_gc is not None or sc_sha is not None:
+            if not isinstance(sc_gc, dict) or not sc_sha:
+                raise ValueError(f"{sidecar.name}: sidecar missing graph_contract or graph_contract_sha256")
+            want = _graph_contract_sha256(sc_gc)
+            if sc_sha != want:
+                raise ValueError(
+                    f"{sidecar.name}: sidecar graph_contract_sha256 mismatch ({sc_sha[:16]} != {want[:16]})"
+                )
+        if onnx_sha and sc_sha and onnx_sha != sc_sha:
+            raise ValueError(
+                f"{self.path.name}: ONNX graph_contract_sha256 ({onnx_sha[:16]}) != sidecar ({sc_sha[:16]})"
+            )
+
+        gc = onnx_gc if isinstance(onnx_gc, dict) else sc_gc
+        if isinstance(gc, dict):
+            obs_norm = str(gc.get("obs_norm") or "none")
+            action_space = str(gc.get("action_space") or "raw_action")
+            if obs_norm not in ("none", "rms"):
+                raise ValueError(f"{self.path.name}: unsupported graph_contract obs_norm={obs_norm!r}")
+            if action_space not in ("raw_action", "joint_targets"):
+                raise ValueError(f"{self.path.name}: unsupported graph_contract action_space={action_space!r}")
+            self.graph_contract = gc
+            self.graph_contract_sha256 = onnx_sha or sc_sha
+            self.obs_norm = obs_norm
+            self.action_space = action_space
 
     def infer(self, obs: np.ndarray) -> np.ndarray:
         """Returns a (A,) float32 view into the internal output buffer (copy it if you keep it)."""
@@ -592,6 +667,18 @@ class PolicyRunner:
         else:
             obs = self.obs_builder.build(state, self.last_action, self.command, t)
         action = self.policy.infer(obs).copy()
+        baked_targets = getattr(self.policy, "action_space", "raw_action") == "joint_targets"
+        if baked_targets:
+            if self.role is not None:
+                target = self.role.targets_from_joint_targets(action)
+                action = self.role.raw_action_from_joint_targets(action)
+            else:
+                target_act = np.clip(action.astype(np.float64), self.soft_lo[self.act_idx], self.soft_hi[self.act_idx])
+                target = self.hold_full.copy() if self.hold_non_policy else state.q.copy()
+                target[self.act_idx] = target_act
+                safe_scale = np.where(np.abs(self.scale_act) > 1e-8, self.scale_act, 1.0)
+                action = ((target_act - self.default_act) / safe_scale).astype(np.float32)
+            return target, action, obs
         if self.clip_act is not None:
             np.clip(action, -self.clip_act, self.clip_act, out=action)
         if self.role is not None:
